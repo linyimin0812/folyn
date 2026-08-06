@@ -16,6 +16,9 @@
     "build": "tsc",
     "clean": "rm -rf dist"
   },
+  "dependencies": {
+    "@quill/plugin-sdk": "workspace:*"
+  },
   "peerDependencies": {
     "react": "^18.0.0",
     "mermaid": "^11.0.0"
