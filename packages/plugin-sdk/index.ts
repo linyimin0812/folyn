@@ -1,0 +1,43 @@
+export type { Disposable } from './src/Disposable';
+export { disposable } from './src/Disposable';
+export { validateManifest, definePlugin } from './src/definePlugin';
+export type {
+  Plugin,
+  PluginContext,
+  PluginLoader,
+  PluginManifest,
+  PluginPermissions,
+  PluginRecord,
+  PluginState,
+  PluginTier,
+  ContributionPoints,
+  CommandContribution,
+  FileTypeContribution,
+  ContainerContribution,
+  FeatureContribution,
+  ToolContribution,
+  ExporterContribution,
+  FileTemplateContribution,
+  KeybindingContribution,
+  ActivationEvents,
+  PluginAiCapability,
+  PluginAiChatParams,
+  PluginAiAgentParams,
+  PluginAiEditFileParams,
+  PluginAiCreateFileParams,
+  PluginAiStreamEvent,
+  PluginAiEventType,
+  PluginAiEventHandler,
+} from './src/types';
+export type {
+  ViewMode,
+  EditorProps,
+  PreviewProps,
+  FileTypeHandler,
+  ContainerProps,
+  ContainerCategory,
+  ContainerPlugin,
+  PluginModule,
+  ExporterContext,
+  ExporterHandler,
+} from './src/contracts';
