@@ -4,17 +4,21 @@
  * target (download locally — default, or upload to a configured storage
  * provider). Drives {@link exportVaultToHtml} / {@link uploadVaultSingleToCloud}.
  *
- * Upload is single-mode only (folder is multi-file); choosing upload locks
- * the shape to single. Surfaces per-document progress, a final summary, and
- * the uploaded URL (copy + open).
+ * Upload is single-only — an HTML folder is multi-file and object stores
+ * don't serve it as one shareable URL — so picking folder greys out the
+ * upload target (and resets it to download). Surfaces per-document progress,
+ * a final summary, and the uploaded URL (copy + open).
  */
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Copy, ExternalLink, Check } from 'lucide-react';
+import { Copy, ExternalLink, Check, Settings } from 'lucide-react';
 import { useVaultStore } from '@/store/vaultStore';
 import { useStorageConfigStore } from '@/services/storage/storageConfigStore';
-import { getProvider } from '@/services/storage/registry';
-import { exportVaultToHtml, uploadVaultSingleToCloud, uploadVaultFolderToCloud, type VaultExportMode } from '@/services/export/vaultExport';
+import { getProvider, getAllProviders } from '@/services/storage/registry';
+import { IconSelect } from '@/components/common/IconSelect';
+import { useNavStore } from '@/store/navStore';
+import { exportVaultToHtml, uploadVaultSingleToCloud, type VaultExportMode } from '@/services/export/vaultExport';
+import type { HtmlImageMode } from '@/services/export/shared';
 
 interface VaultExportDialogProps {
   onClose: () => void;
@@ -27,12 +31,34 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
   const { t } = useTranslation();
   const currentVault = useVaultStore((s) => s.currentVault);
 
-  const activeProvider = useStorageConfigStore((s) => s.activeProvider);
-  const activeCfg = useStorageConfigStore((s) => s.configs[s.activeProvider] ?? null);
-  const shareEnabled = activeCfg ? getProvider(activeProvider).isConfigured(activeCfg) : false;
+  const configs = useStorageConfigStore((s) => s.configs);
+  // Configured providers for the pickers — based on what's actually filled
+  // in, NOT on which provider the Storage & Sharing page happens to have
+  // selected as active.
+  const providers = getAllProviders();
+  const configuredProviders = providers.filter((p) =>
+    (configs[p.id] ? p.isConfigured(configs[p.id]!) : false));
+  // File upload and image upload may use different providers; each picker
+  // is its own per-export choice. No default — the user picks; nothing is
+  // pre-selected (independent of the global activeProvider selection).
+  const [fileProviderId, setFileProviderId] = useState<string | null>(null);
+  const [imageProviderId, setImageProviderId] = useState<string | null>(null);
 
+  const [imageMode, setImageMode] = useState<HtmlImageMode>('inline');
   const [mode, setMode] = useState<VaultExportMode>('single');
   const [output, setOutput] = useState<Output>('download');
+  // Upload is single-only: a folder is multi-file and can't be one shareable
+  // URL on an object store. Grey out the upload target while folder is picked.
+  const uploadDisabled = mode === 'folder';
+  const fileUpload = output === 'upload' && !uploadDisabled;
+  const imageUpload = imageMode === 'upload';
+  // Whether the chosen provider for each stream is configured.
+  const fileReady = (() => { if (!fileProviderId) return false; const c = configs[fileProviderId] ?? null; return c ? getProvider(fileProviderId).isConfigured(c) : false; })();
+  const imageReady = (() => { if (!imageProviderId) return false; const c = configs[imageProviderId] ?? null; return c ? getProvider(imageProviderId).isConfigured(c) : false; })();
+  // Whether an upload stream is selected but its provider isn't picked.
+  const fileMissing = fileUpload && !fileReady;
+  const imageMissing = imageUpload && !imageReady;
+  const [showProviderError, setShowProviderError] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,9 +66,14 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [urlCopied, setUrlCopied] = useState(false);
 
-  const vaultName = currentVault?.name ?? '';
-
   const handleExport = useCallback(async () => {
+    // If an upload stream is on but its provider isn't picked, flag the
+    // pickers red instead of exporting (provider is required for upload).
+    if (fileMissing || imageMissing) {
+      setShowProviderError(true);
+      return;
+    }
+    setShowProviderError(false);
     setPhase('exporting');
     setProgress({ done: 0, total: 0 });
     setError(null);
@@ -50,15 +81,15 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
     setShareUrl(null);
     try {
       if (output === 'upload') {
-        const url = mode === 'folder'
-          ? await uploadVaultFolderToCloud({ onProgress: (done, total) => setProgress({ done, total }) })
-          : await uploadVaultSingleToCloud({ onProgress: (done, total) => setProgress({ done, total }) });
+        const url = await uploadVaultSingleToCloud({ imageMode, imageProviderId: imageProviderId ?? undefined, fileProviderId: fileProviderId ?? undefined, onProgress: (done, total) => setProgress({ done, total }) });
         await navigator.clipboard.writeText(url).catch(() => {});
         setShareUrl(url);
         setPhase('done');
         return;
       }
       const r = await exportVaultToHtml(mode, {
+        imageMode,
+        imageProviderId: imageProviderId ?? undefined,
         onProgress: (done, total) => setProgress({ done, total }),
       });
       if (r.docCount === 0 && r.mode === 'folder') {
@@ -83,16 +114,57 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
       );
       setPhase('error');
     }
-  }, [mode, output, onClose, t]);
+  }, [mode, output, imageMode, fileMissing, imageMissing, onClose, t]);
+
+  // Jump to Settings → Storage & Sharing so the user can configure a
+  // provider, then close this dialog.
+  const goToSettings = useCallback(() => {
+    useNavStore.getState().setCurrentPage('settings');
+    useNavStore.getState().setSettingsTab('storage');
+    onClose();
+  }, [onClose]);
+
+  // A provider picker for one upload stream (file or image). Always shown;
+  // greyed when that stream isn't uploading. When no provider is configured
+  // at all, show the config-required hint + go-to-settings instead.
+  const providerPicker = (label: string, value: string | null, onChange: (v: string) => void, enabled: boolean, missing: boolean) => {
+    if (configuredProviders.length === 0) {
+      return (
+        <div className="flex items-center gap-2 py-1.5 px-2.5 rounded-[5px] border border-brd2 bg-surf">
+          <span className="text-[11px] text-t3 flex-1">{t('editor:export.provider.notConfigured')}</span>
+          <button className="btn btn-g btn-sm shrink-0" onClick={goToSettings}>
+            <Settings size={13} className="inline mr-1 -mt-px" />
+            {t('editor:export.provider.goToSettings')}
+          </button>
+        </div>
+      );
+    }
+    const showErr = showProviderError && missing;
+    return (
+      <div className={enabled ? '' : 'opacity-50 pointer-events-none'} style={showErr ? { outline: '1.5px solid var(--danger, #d33)', borderRadius: 5 } : undefined}>
+        <IconSelect
+          value={value ?? ''}
+          onChange={onChange}
+          ariaLabel={label}
+          placeholder={t('editor:export.provider.selectPlaceholder')}
+          options={configuredProviders.map((p) => ({
+            value: p.id,
+            label: t(p.labelKey),
+            icon: <span className="text-[14px] leading-none">{p.icon}</span>,
+          }))}
+        />
+        {showErr && (
+          <div style={{ fontSize: 11, color: 'var(--danger, #d33)', marginTop: 4 }}>{t('editor:export.provider.required')}</div>
+        )}
+      </div>
+    );
+  };
 
   return (
-    <div className="dlg-overlay" onClick={phase === 'exporting' ? undefined : onClose}>
-      <div className="dlg" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
-        <div className="dlg-hd">
+    <div className="dlg-overlay" data-tauri-drag-region={false} onClick={phase === 'exporting' ? undefined : onClose}>
+      <div className="dlg" data-tauri-drag-region={false} onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+        <div className="dlg-hd" onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
           <h3>{t('editor:export.vault.title')}</h3>
-          {phase !== 'exporting' && (
-            <button className="dlg-close" onClick={onClose}>✕</button>
-          )}
         </div>
 
         <div className="dlg-body">
@@ -129,7 +201,7 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
                     type="radio"
                     name="vault-export-mode"
                     checked={mode === 'folder'}
-                    onChange={() => setMode('folder')}
+                    onChange={() => { setMode('folder'); if (output === 'upload') setOutput('download'); }}
                     className="mt-0.5 accent-[var(--acc)]"
                   />
                   <span className="flex flex-col gap-px">
@@ -156,7 +228,7 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
                 </label>
 
                 <label
-                  className={`flex items-start gap-2.5 py-1.5 px-2.5 rounded-[5px] transition-[background] duration-100 ${shareEnabled ? 'cursor-pointer hover:bg-hov' : 'opacity-50 pointer-events-none'}`}
+                  className={`flex items-start gap-2.5 py-1.5 px-2.5 rounded-[5px] transition-[background] duration-100 ${uploadDisabled ? 'opacity-50 pointer-events-none' : 'cursor-pointer hover:bg-hov'}`}
                   style={{ outline: output === 'upload' ? '1.5px solid var(--acc)' : '1px solid var(--brd2)' }}
                 >
                   <input
@@ -164,17 +236,46 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
                     name="vault-output"
                     checked={output === 'upload'}
                     onChange={() => setOutput('upload')}
-                    disabled={!shareEnabled}
+                    disabled={uploadDisabled}
                     className="mt-0.5 accent-[var(--acc)]"
                   />
                   <span className="flex flex-col gap-px">
                     <span className="text-xs font-medium text-t1">{t('editor:export.vault.output.upload')}</span>
-                    <span className="text-[10px] text-t3">
-                      {shareEnabled ? t('editor:export.vault.output.uploadDesc') : t('editor:export.vault.output.uploadDisabled')}
-                    </span>
+                    <span className="text-[10px] text-t3">{t('editor:export.vault.output.uploadDesc')}</span>
                   </span>
                 </label>
               </div>
+
+              {/* File upload provider — under the output target. */}
+              <div className="text-[10px] text-t3" style={{ margin: '8px 0 4px' }}>{t('editor:export.provider.fileLabel')}</div>
+              {providerPicker(t('editor:export.provider.fileLabel'), fileProviderId, setFileProviderId, fileUpload, fileMissing)}
+
+              {/* Image handling */}
+              <div className="text-[10px] text-t3" style={{ margin: '12px 0 4px' }}>{t('editor:export.vault.imageMode.label')}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label
+                  className="flex items-start gap-2.5 py-1.5 px-2.5 rounded-[5px] cursor-pointer transition-[background] duration-100 hover:bg-hov"
+                  style={{ outline: imageMode === 'inline' ? '1.5px solid var(--acc)' : '1px solid var(--brd2)' }}
+                >
+                  <input type="radio" name="vault-image-mode" checked={imageMode === 'inline'} onChange={() => setImageMode('inline')} className="mt-0.5 accent-[var(--acc)]" />
+                  <span className="flex flex-col gap-px">
+                    <span className="text-xs font-medium text-t1">{t('editor:export.vault.imageMode.inline')}</span>
+                  </span>
+                </label>
+                <label
+                  className="flex items-start gap-2.5 py-1.5 px-2.5 rounded-[5px] cursor-pointer transition-[background] duration-100 hover:bg-hov"
+                  style={{ outline: imageMode === 'upload' ? '1.5px solid var(--acc)' : '1px solid var(--brd2)' }}
+                >
+                  <input type="radio" name="vault-image-mode" checked={imageMode === 'upload'} onChange={() => setImageMode('upload')} className="mt-0.5 accent-[var(--acc)]" />
+                  <span className="flex flex-col gap-px">
+                    <span className="text-xs font-medium text-t1">{t('editor:export.vault.imageMode.upload')}</span>
+                  </span>
+                </label>
+              </div>
+
+              {/* Image upload provider — under the image-mode group. */}
+              <div className="text-[10px] text-t3" style={{ margin: '8px 0 4px' }}>{t('editor:export.provider.imageLabel')}</div>
+              {providerPicker(t('editor:export.provider.imageLabel'), imageProviderId, setImageProviderId, imageUpload, imageMissing)}
 
               {phase === 'exporting' && progress && (
                 <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -239,18 +340,20 @@ export function VaultExportDialog({ onClose }: VaultExportDialogProps): React.JS
         </div>
 
         <div className="dlg-ft">
-          <button
-            className="btn btn-g btn-sm"
-            onClick={onClose}
-            disabled={phase === 'exporting'}
-          >
-            {t('editor:export.vault.close')}
-          </button>
+          {phase !== 'done' && phase !== 'error' && (
+            <button
+              className="btn btn-g btn-sm"
+              onClick={onClose}
+              disabled={phase === 'exporting'}
+            >
+              {t('editor:export.vault.close')}
+            </button>
+          )}
           {phase !== 'done' && phase !== 'error' && (
             <button
               className="btn btn-p btn-sm"
               onClick={handleExport}
-              disabled={phase === 'exporting' || !currentVault || (output === 'upload' && !shareEnabled)}
+              disabled={phase === 'exporting' || !currentVault || (output === 'upload' && uploadDisabled)}
             >
               {phase === 'exporting'
                 ? t('editor:export.vault.exporting')
