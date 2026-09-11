@@ -1,15 +1,16 @@
-import { generateHTML } from '@tiptap/react';
 import katex from 'katex';
 // ponytail: Vite `?inline` returns the raw CSS text (not a <link>), so the
 // standalone export can embed KaTeX's layout rules without a CDN stylesheet
 // or an extra network dependency. Font files stay external (CDN below) —
 // KaTeX falls back to system serif glyphs if fonts can't load.
 import katexCss from 'katex/dist/katex.min.css?inline';
-import { getRichTextExtensions, richTextLowlight } from '@/components/file-types/rich-text/richTextExtensions';
-import { deserializeToContent, emptyDoc } from '@/components/file-types/rich-text/richTextContent';
+// ponytail: rich-text relocated to @folyn/extension-rich-text (Phase 3).
+// generateHTML + getRichTextExtensions + richTextLowlight all re-exported
+// from the extension so the host no longer needs @tiptap/* as a direct dep.
+import { generateHTML, getRichTextExtensions, richTextLowlight } from '@folyn/extension-rich-text/src/richTextExtensions';
+import { deserializeToContent, emptyDoc, isLoadableUrlScheme } from '@folyn/extension-rich-text/src/richTextContent';
 import { readImageAsDataUrl, escapeHtml } from './shared';
 import { resolveBasePath } from '@/utils/pathResolver';
-import { isLoadableUrlScheme } from '@/components/file-types/rich-text/richTextContent';
 
 // ponytail: hand-rolled CSS mirroring the editor's Tailwind classes. The
 // editor styles via `[&_.ProseMirror_…]` arbitrary variants on a wrapper
