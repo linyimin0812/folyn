@@ -1409,3 +1409,39 @@ Files 面板工作区空状态从一行灰字升级为中央空状态：logo + �
 ### Next Steps
 
 - None - task complete
+
+
+## Session 40: 拖拽外部文件/文件夹导入到 vault 文件夹
+
+**Date**: 2026-11-29
+**Task**: 拖拽外部文件/文件夹导入到 vault 文件夹
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+Files 面板「外部」区块四类行(外部文件夹根行、树子目录/子文件行、MRU 文件行)支持鼠标拖拽到 vault 树文件夹行或根空白区直接导入,跳过目录选择弹窗。useDragDrop 单一鼠标拖拽体系扩展 origin 分发('vault'→moveFiles / 'external'→startImportTo),落点检测限定 .sb-vault-tree 容器(顺带修掉 vault 拖拽悬停外部行误设目标的旧问题),ghost 标签改用 leafName(分隔符无关,兼容 Windows 外部路径);importFlowStore 抽出共享导入循环 runImportLoop 并新增 startImportTo(无 picker 直入循环,''=根),冲突/目录/文件路由与 startImport 完全一致。R7 视觉隔离:外部区块根节点 bg-surf 色带 + 上下 border-brd 发丝线 + pb-1 呼吸空间,sticky 头同步 bg-surf 防内部滚动透出,空区块随组件卸载不留分隔痕迹,i18n 零新增。测试 ExternalSection 13 / useDragDrop 9(新文件)/ importFlowStore 18 全绿;spec file-type-editors.md 记录 Drag-to-import contract 与 visual isolation。提交拆 3 笔:c124903d(R1–R6 拖拽导入)、a9d9a450(R7 色带)、e03bd240(spec,与并行任务的 demo-example hunk 用 git apply --cached 索引级拆分)。插曲:并行会话的 journal 提交 4a172539 曾把本任务目录提前夹带入库,归档 move 正常;明确不做 OS 级拖放按落点导入、外部条目多选拖拽、导入后自动 reveal、反向导出。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c124903d` | (see git log) |
+| `a9d9a450` | (see git log) |
+| `e03bd240` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

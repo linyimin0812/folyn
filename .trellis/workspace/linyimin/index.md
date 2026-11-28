@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 39
+- **Total Sessions**: 40
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1411 | Active |
+| `journal-1.md` | ~1447 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 40 | 2026-11-29 | 拖拽外部文件/文件夹导入到 vault 文件夹 | `c124903d`, `a9d9a450`, `e03bd240` | `master` |
 | 39 | 2026-11-29 | 编辑器空状态：中央打开入口 + Mermaid 试用示例 | `481183de`, `d5851468` | `master` |
 | 38 | 2026-11-29 | 富文本粘贴 markdown 源码:转富文本/保留原文对话框 | `ee5757ef`, `620a88d0` | `master` |
 | 37 | 2026-11-28 | 外部路径打开 + Files 面板外部区块 | `5c377ae9`, `12a46470`, `a4731609`, `aa2f7b14` | `master` |
