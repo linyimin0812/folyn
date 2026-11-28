@@ -57,6 +57,11 @@ const foldersList: Array<{ path: string }> = [];
 vi.mock('@/store/externalFolderStore', () => ({
   useExternalFolderStore: { getState: () => ({ addFolder: addFolderMock, folders: foldersList }) },
 }));
+// Sidebar MRU registration (file branch of openExternalPaths).
+const addFileMock = vi.fn(() => {});
+vi.mock('@/store/externalFileStore', () => ({
+  useExternalFileStore: { getState: () => ({ addFile: addFileMock }) },
+}));
 const toastPushes: string[] = [];
 vi.mock('@/store/toastStore', () => ({
   useToastStore: { getState: () => ({ push: (m: string) => toastPushes.push(m) }) },
@@ -100,6 +105,7 @@ beforeEach(() => {
   editorState.diffReviewMode = false;
   foldersList.length = 0;
   toastPushes.length = 0;
+  addFileMock.mockClear();
 });
 
 describe('editorIoService — signatures exist', () => {
@@ -152,6 +158,9 @@ describe('editorIoService.openExternalPaths', () => {
     const n = await openExternalPaths(['/Users/x/note.md']);
     expect(n).toBe(1);
     expect(externalFileProvider.readFile).toHaveBeenCalledWith('/Users/x/note.md');
+    // Sidebar registration: every external FILE open lands in the Files
+    // panel's External section (MRU) — the follow-up v3 hook point.
+    expect(addFileMock).toHaveBeenCalledWith('/Users/x/note.md');
   });
 
   it('derives the tab name separator-agnostically (Windows backslash path)', async () => {
@@ -191,6 +200,8 @@ describe('editorIoService.openExternalPaths', () => {
     const { externalFileProvider } = await import('@/services/externalFileProvider');
     expect(externalFileProvider.readFile).not.toHaveBeenCalled();
     expect(toastPushes).toEqual([]);
+    // Folders are NOT registered in the external-file MRU list.
+    expect(addFileMock).not.toHaveBeenCalled();
   });
 
   it('duplicate folder failure → folderAlreadyAdded toast, never silent', async () => {

@@ -10,6 +10,7 @@ import { getHandlerById, getDefaultMode, usesShellEditor } from "@/components/fi
 import { suppressWatcherFor } from '@/utils/fileWatcher';
 import { externalFileProvider } from '@/services/externalFileProvider';
 import { isExternalPath } from '@/utils/isExternalPath';
+import { leafName } from '@/utils/leafName';
 import {
   flushAllAutoSaves,
 } from '@/store/editorAutoSave';
@@ -589,6 +590,11 @@ export async function openExternalPaths(paths: string[]): Promise<number> {
   const { useExternalFolderStore } = await import(
     '@/store/externalFolderStore',
   );
+  // Sidebar MRU list: every external FILE open registers here so the Files
+  // panel's External section can show it (folders are their own rows).
+  const { useExternalFileStore } = await import(
+    '@/store/externalFileStore',
+  );
   let opened = 0;
   for (const p of paths) {
     // Route file vs folder: stat → dir registers as an external folder,
@@ -618,9 +624,17 @@ export async function openExternalPaths(paths: string[]): Promise<number> {
     // Separator-agnostic leaf extraction: a Windows path (typed as `C:\…`
     // in path mode / delivered by OS drag-drop) has no `/`, so a
     // `/`-only lastIndexOf would hand openFile the FULL path as the tab
-    // name. No separator at all → the whole string (unchanged fallback).
-    const name = p.substring(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
+    // name (see utils/leafName — the shared implementation of this rule).
+    const name = leafName(p);
     await openFile(p, name);
+    // Register in the sidebar's External section (MRU move-to-front). Best
+    // effort — the file open is the primary outcome; registration is
+    // wrapped so any failure stays non-blocking for the open flow.
+    try {
+      useExternalFileStore.getState().addFile(p);
+    } catch (err) {
+      console.warn('[editorIoService] external file registration failed:', err);
+    }
     opened++;
   }
   return opened;

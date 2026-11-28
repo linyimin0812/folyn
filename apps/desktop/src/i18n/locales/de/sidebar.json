@@ -14,9 +14,14 @@
       "hideSidebar": "Seitenleiste ausblenden",
       "importFiles": "Importieren…"
     },
-    "externalFolders": {
-      "title": "Externe Ordner",
-      "remove": "Externen Ordner entfernen"
+    "external": {
+      "title": "Extern",
+      "folderCount_one": "1 Ordner",
+      "folderCount_other": "{{count}} Ordner",
+      "fileCount_one": "1 Datei",
+      "fileCount_other": "{{count}} Dateien",
+      "removeFolder": "Externen Ordner entfernen",
+      "removeFile": "Externe Datei entfernen"
     },
     "search": {
       "placeholder": "Dateien suchen..."

@@ -14,9 +14,14 @@
       "hideSidebar": "隐藏侧边栏",
       "importFiles": "导入…"
     },
-    "externalFolders": {
-      "title": "外部文件夹",
-      "remove": "移除外部文件夹"
+    "external": {
+      "title": "外部",
+      "folderCount_one": "{{count}} 个文件夹",
+      "folderCount_other": "{{count}} 个文件夹",
+      "fileCount_one": "{{count}} 个文件",
+      "fileCount_other": "{{count}} 个文件",
+      "removeFolder": "移除外部文件夹",
+      "removeFile": "移除外部文件"
     },
     "search": {
       "placeholder": "搜索文件..."

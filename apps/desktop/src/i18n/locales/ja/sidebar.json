@@ -14,9 +14,14 @@
       "hideSidebar": "サイドバーを隠す",
       "importFiles": "インポート…"
     },
-    "externalFolders": {
-      "title": "外部フォルダー",
-      "remove": "外部フォルダーを削除"
+    "external": {
+      "title": "外部",
+      "folderCount_one": "{{count}} フォルダ",
+      "folderCount_other": "{{count}} フォルダ",
+      "fileCount_one": "{{count}} ファイル",
+      "fileCount_other": "{{count}} ファイル",
+      "removeFolder": "外部フォルダーを削除",
+      "removeFile": "外部ファイルを削除"
     },
     "search": {
       "placeholder": "ファイルを検索..."

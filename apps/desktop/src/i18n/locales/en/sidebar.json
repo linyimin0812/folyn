@@ -14,9 +14,14 @@
       "hideSidebar": "Hide sidebar",
       "importFiles": "Import…"
     },
-    "externalFolders": {
-      "title": "External Folders",
-      "remove": "Remove external folder"
+    "external": {
+      "title": "External",
+      "folderCount_one": "1 folder",
+      "folderCount_other": "{{count}} folders",
+      "fileCount_one": "1 file",
+      "fileCount_other": "{{count}} files",
+      "removeFolder": "Remove external folder",
+      "removeFile": "Remove external file"
     },
     "search": {
       "placeholder": "Search files..."

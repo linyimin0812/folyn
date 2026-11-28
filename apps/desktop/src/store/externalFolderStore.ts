@@ -21,6 +21,7 @@ import { create } from 'zustand';
 import type { VaultEntry } from '@folyn/vault-provider';
 import { storageClient } from '@/utils/storageClient';
 import { isExternalPath } from '@/utils/isExternalPath';
+import { leafName } from '@/utils/leafName';
 import { isTauri } from '@/utils/platform';
 
 const STORAGE_KEY = 'externalFolders';
@@ -64,12 +65,6 @@ interface DirEntry {
   isDirectory: boolean;
   isFile: boolean;
   isSymlink: boolean;
-}
-
-function lastName(absPath: string): string {
-  const trimmed = absPath.replace(/[/\\]+$/, '');
-  const i = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
-  return i === -1 ? trimmed : trimmed.substring(i + 1) || trimmed;
 }
 
 /** Recursive listing → VaultEntry tree. Dirs first, then case-insensitive
@@ -121,7 +116,7 @@ async function persistPaths(paths: string[]): Promise<void> {
 async function loadOne(absPath: string): Promise<ExternalFolder | null> {
   const { exists } = await import('@tauri-apps/plugin-fs');
   if (!(await exists(absPath))) return null;
-  return { path: absPath, name: lastName(absPath), tree: await buildTree(absPath) };
+  return { path: absPath, name: leafName(absPath), tree: await buildTree(absPath) };
 }
 
 export const useExternalFolderStore = create<ExternalFolderState>((set, get) => ({

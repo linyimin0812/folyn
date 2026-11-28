@@ -1,16 +1,29 @@
 /**
- * External-folder section — renders the externalFolderStore folders under the
- * vault tree in the Files panel. Owns its expand/collapse state (separate from
- * the vault tree's) and its row rendering (lighter than FileTreeItem: no
- * rename/pin/drag-drop — external folders are read-browse only; files still
- * open fully-featured external tabs). Right-click rows get a compact context
- * menu (open / copy paths / reveal in file manager / root: refresh + remove)
- * — deliberately NOT the vault ContextMenu, whose actions (new/rename/move/
- * delete/hide/pin) are all vault-FS operations with no external equivalent.
+ * External section — the unified "External" block pinned between the search
+ * block and the vault tree in the Files panel. Holds the externalFolderStore
+ * folders (read-browse trees) AND the externalFileStore files (MRU list of
+ * every externally opened file; rows persist until manually removed).
  *
- * Rows reuse FileTreeItem's ft-item visual classes so both trees read as one
- * design language. The folder root row carries a remove (×) button; the
- * section is hidden entirely when no folders are open.
+ * The whole section is pinned (rendered OUTSIDE the vault tree's scroll
+ * container — FilesPanel wraps it in a shrink-0 max-h container with its own
+ * scroll), so it stays reachable no matter how long the vault tree grows;
+ * the header is sticky so it stays visible while the section itself scrolls.
+ *
+ * Folder rows keep their pre-unification behavior: own expand/collapse
+ * state (separate from the vault tree's), read-browse tree, × remove, and a
+ * compact context menu (deliberately NOT the vault ContextMenu, whose
+ * actions are vault-FS operations with no external equivalent). File rows
+ * are lighter still: click re-opens/activates the `ext:` tab (openFile is
+ * idempotent), × removes the row only (never the tab), right-click reuses
+ * the same file menu items.
+ *
+ * Render filter: file rows whose path sits under a registered folder path
+ * are hidden (the folder's tree already reaches them; removing the folder
+ * makes them reappear).
+ *
+ * Rows reuse FileTreeItem's ft-item visual classes so the section reads as
+ * the same design language as the vault tree. The section is hidden
+ * entirely when no folders AND no files are registered.
  */
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
@@ -19,13 +32,18 @@ import { X, SquareArrowOutUpRight } from 'lucide-react';
 import { ChevronRight } from 'lucide-react';
 import type { VaultEntry } from '@folyn/vault-provider';
 import { useExternalFolderStore } from '@/store/externalFolderStore';
+import { useExternalFileStore } from '@/store/externalFileStore';
 import { useImportFlowStore } from '@/store/importFlowStore';
 import { useEditorStore } from '@/store/editorStore';
 import { openFile } from '@/services/editorIoService';
 import { FileIcon } from '@/components/icons/FileIcon';
 import { ThemeIcon } from '@/components/icons/ThemeIcon';
 
-/** Item row padding mirrors FileTreeItem: base 12px + 16px per depth. */
+/** Item row padding mirrors FileTreeItem: base 12px + 16px per depth.
+ *  Top-level external file rows sit at 28px — one chevron column in — so
+ *  their icon aligns with the folder roots' icon column (files inside a
+ *  folder tree use the same offset relative to their parent dir). */
+const FILE_ROW_PADDING = 28;
 
 /** Which row the menu targets. `root` = a registered external folder (refresh/
  *  remove apply); `dir` = a subdirectory inside it; `file` = an openable file. */
@@ -37,14 +55,28 @@ interface ExternalMenuData {
   kind: 'root' | 'dir' | 'file';
 }
 
-export function ExternalFolderSection(): React.JSX.Element | null {
+/** True when `p` is `folderPath` itself or nested under it. Separator-
+ *  agnostic — a Windows-typed file path must still match a `/`-separated
+ *  folder root and vice versa. */
+function isUnderFolder(p: string, folderPath: string): boolean {
+  return (
+    p === folderPath ||
+    p.startsWith(folderPath + '/') ||
+    p.startsWith(folderPath + '\\')
+  );
+}
+
+export function ExternalSection(): React.JSX.Element | null {
   const { t } = useTranslation();
   const folders = useExternalFolderStore((s) => s.folders);
   const removeFolder = useExternalFolderStore((s) => s.removeFolder);
   const refreshFolder = useExternalFolderStore((s) => s.refreshFolder);
+  const files = useExternalFileStore((s) => s.files);
+  const removeFile = useExternalFileStore((s) => s.removeFile);
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState(false);
   const [menu, setMenu] = useState<ExternalMenuData | null>(null);
 
   // Close the context menu on click outside (same pattern as ContextMenu).
@@ -79,7 +111,7 @@ export function ExternalFolderSection(): React.JSX.Element | null {
       }
       await openPath(target);
     } catch (err) {
-      console.warn('[ExternalFolderSection] open in file manager failed:', err);
+      console.warn('[ExternalSection] open in file manager failed:', err);
     }
     setMenu(null);
   }, []);
@@ -95,6 +127,7 @@ export function ExternalFolderSection(): React.JSX.Element | null {
 
   const handleFileClick = useCallback(
     (path: string, name: string) => {
+      // Idempotent: an existing ext tab is activated, not duplicated.
       void openFile(path, name);
     },
     [],
@@ -150,51 +183,112 @@ export function ExternalFolderSection(): React.JSX.Element | null {
     [expandedDirs, tabs, activeTabId, handleToggleDir, handleFileClick, handleOpenMenu],
   );
 
-  if (folders.length === 0) return null;
+  // Files already reachable through a registered folder's tree are hidden
+  // (the folder row covers them; remove the folder and they reappear).
+  const visibleFiles = useMemo(
+    () => files.filter((f) => !folders.some((fo) => isUnderFolder(f.path, fo.path))),
+    [files, folders],
+  );
+
+  // Hidden entirely when nothing is registered (unfiltered — a file under a
+  // folder still counts: its folder alone keeps the section alive).
+  if (folders.length === 0 && files.length === 0) return null;
 
   return (
     <div className="mt-1">
-      <div className="px-3 pt-1 pb-[2px] text-[calc(var(--ui-font-size)-4px)] text-t3 uppercase tracking-wide select-none">
-        {t('sidebar:filesPanel.externalFolders.title')}
+      {/* Header: icon + accent label + count chip + collapse chevron. Sticky
+          so it stays visible while the section's own container scrolls. */}
+      <div
+        className="sticky top-0 z-[5] bg-panel px-3 pt-1 pb-[2px] flex items-center gap-[5px] cursor-pointer select-none text-[calc(var(--ui-font-size)-4px)]"
+        onClick={() => setCollapsed((v) => !v)}
+      >
+        <SquareArrowOutUpRight size={12} className="shrink-0 text-acc" />
+        <span className="font-semibold text-acc">{t('sidebar:filesPanel.external.title')}</span>
+        <span className="text-t3 truncate">
+          <span>{t('sidebar:filesPanel.external.folderCount', { count: folders.length })}</span>
+          {' \u00b7 '}
+          <span>{t('sidebar:filesPanel.external.fileCount', { count: visibleFiles.length })}</span>
+        </span>
+        <ChevronRight
+          size={12}
+          className={`ml-auto shrink-0 text-t3 transition-transform duration-[120ms]${collapsed ? '' : ' rotate-90'}`}
+        />
       </div>
-      {folders.map((folder) => (
-        <div key={folder.path} className="mb-[2px]">
-          <div
-            className="ft-item group flex items-center gap-[5px] py-1 cursor-pointer text-[calc(var(--ui-font-size)-2px)] select-none relative font-medium text-t2 hover:bg-hov hover:text-t1"
-            style={{ paddingLeft: '12px', paddingRight: '12px' }}
-            data-dirpath={folder.path}
-            onClick={() => handleToggleDir(folder.path)}
-            onContextMenu={(e) => handleOpenMenu(e, folder.path, folder.name, 'root')}
-            title={folder.path}
-          >
-            <ChevronRight
-              size={12}
-              className={`shrink-0 transition-transform duration-[120ms]${expandedDirs.has(folder.path) ? ' rotate-90' : ''}`}
-            />
-            <span className="ft-ico shrink-0 w-4 h-4 flex items-center justify-center [&>svg]:block [&>svg]:shrink-0">
-              <FileIcon filename={folder.name} isDir />
-            </span>
-            <span className="truncate">{folder.name}</span>
-            <button
-              className="ml-auto shrink-0 w-5 h-5 rounded-[4px] border-none bg-transparent text-t3 cursor-pointer flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-hov hover:text-t1"
-              title={t('sidebar:filesPanel.externalFolders.remove')}
-              aria-label={t('sidebar:filesPanel.externalFolders.remove')}
-              onClick={(e) => {
-                e.stopPropagation();
-                removeFolder(folder.path);
-              }}
-            >
-              <X size={12} />
-            </button>
-          </div>
-          {folder.error && (
-            <div className="px-3 py-1 text-[calc(var(--ui-font-size)-4px)] text-t3 italic">
-              {folder.error}
+      {!collapsed && (
+        <>
+          {folders.map((folder) => (
+            <div key={folder.path} className="mb-[2px]">
+              <div
+                className="ft-item group flex items-center gap-[5px] py-1 cursor-pointer text-[calc(var(--ui-font-size)-2px)] select-none relative font-medium text-t2 hover:bg-hov hover:text-t1"
+                style={{ paddingLeft: '12px', paddingRight: '12px' }}
+                data-dirpath={folder.path}
+                onClick={() => handleToggleDir(folder.path)}
+                onContextMenu={(e) => handleOpenMenu(e, folder.path, folder.name, 'root')}
+                title={folder.path}
+              >
+                <ChevronRight
+                  size={12}
+                  className={`shrink-0 transition-transform duration-[120ms]${expandedDirs.has(folder.path) ? ' rotate-90' : ''}`}
+                />
+                <span className="ft-ico shrink-0 w-4 h-4 flex items-center justify-center [&>svg]:block [&>svg]:shrink-0">
+                  <FileIcon filename={folder.name} isDir />
+                </span>
+                <span className="truncate">{folder.name}</span>
+                <button
+                  className="ml-auto shrink-0 w-5 h-5 rounded-[4px] border-none bg-transparent text-t3 cursor-pointer flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-hov hover:text-t1"
+                  title={t('sidebar:filesPanel.external.removeFolder')}
+                  aria-label={t('sidebar:filesPanel.external.removeFolder')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeFolder(folder.path);
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+              {folder.error && (
+                <div className="px-3 py-1 text-[calc(var(--ui-font-size)-4px)] text-t3 italic">
+                  {folder.error}
+                </div>
+              )}
+              {expandedDirs.has(folder.path) && renderTree(folder.tree, 1)}
             </div>
-          )}
-          {expandedDirs.has(folder.path) && renderTree(folder.tree, 1)}
-        </div>
-      ))}
+          ))}
+
+          {/* External file rows (MRU order). × removes the ROW only — the
+              open tab is untouched. */}
+          {visibleFiles.map((item) => {
+            const isActive =
+              tabs.find((t) => t.path === item.path)?.id === activeTabId;
+            return (
+              <div
+                key={item.path}
+                className={`ft-item group flex items-center gap-[5px] py-1 cursor-pointer text-[calc(var(--ui-font-size)-2px)] select-none relative${isActive ? ' active bg-accdim text-acc' : ' text-t2 hover:bg-hov hover:text-t1'}`}
+                style={{ paddingLeft: `${FILE_ROW_PADDING}px`, paddingRight: '12px' }}
+                onClick={() => handleFileClick(item.path, item.name)}
+                onContextMenu={(e) => handleOpenMenu(e, item.path, item.name, 'file')}
+                title={item.path}
+              >
+                <span className="ft-ico shrink-0 w-4 h-4 flex items-center justify-center [&>svg]:block [&>svg]:shrink-0">
+                  <FileIcon filename={item.name} />
+                </span>
+                <span className="truncate">{item.name}</span>
+                <button
+                  className="ml-auto shrink-0 w-5 h-5 rounded-[4px] border-none bg-transparent text-t3 cursor-pointer flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-hov hover:text-t1"
+                  title={t('sidebar:filesPanel.external.removeFile')}
+                  aria-label={t('sidebar:filesPanel.external.removeFile')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeFile(item.path);
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            );
+          })}
+        </>
+      )}
 
       {menu && (
         <div
@@ -271,7 +365,7 @@ export function ExternalFolderSection(): React.JSX.Element | null {
                   setMenu(null);
                 }}
               >
-                <ThemeIcon name="delete" size={14} /> {t('sidebar:filesPanel.externalFolders.remove')}
+                <ThemeIcon name="delete" size={14} /> {t('sidebar:filesPanel.external.removeFolder')}
               </button>
             </>
           )}
