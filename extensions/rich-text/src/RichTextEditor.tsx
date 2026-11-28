@@ -158,7 +158,8 @@ export function RichTextEditor({ content, onChange, filePath, vaultRoot = '' }: 
   onTablePasteRef.current = (payload) => {
     const mode = tablePasteModeRef.current;
     if (mode === 'convert') {
-      dispatchTableNode(payload.view, payload.tableNode);
+      // Single dispatch site: the extension owns the dispatch on remembered
+      // 'convert'; the host dispatches only on dialog resolve (resolveTableConvert).
       return 'convert';
     }
     if (mode === 'text') {

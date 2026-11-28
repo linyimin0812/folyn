@@ -103,13 +103,16 @@ export function detectPasteTable(
 /**
  * Host hook for the rich-text table-paste flow. Called synchronously from
  * handlePaste when a table is detected and the host must decide:
- *   'convert' — insert the native table now (host already has the node).
+ *   'convert' — the host just reports the mode; the plugin inserts
+ *               (dispatches) the native table itself.
  *   'text'    — paste as plain text (host returns false so default paste runs).
  *   'ask'     — host shows the confirmation dialog, then dispatches the table
  *               or replays the raw text once the user resolves.
  *
- * The host receives the resolved view + tableNode + rawText + summary so it
- * can perform the dispatch itself (it owns the editor + dialog state).
+ * The host receives the payload (view + tableNode + rawText + summary) so it
+ * can hold dialog state on 'ask' and replay on resolve; on remembered
+ * 'convert' the plugin is the single dispatch site (the host must NOT also
+ * dispatch — that double-inserted the table before the fix).
  */
 export type TablePasteDecision = 'convert' | 'text' | 'ask';
 export interface TablePasteHostPayload {
