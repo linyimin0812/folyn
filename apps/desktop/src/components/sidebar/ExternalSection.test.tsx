@@ -172,3 +172,72 @@ describe('ExternalSection', () => {
     expect(screen.getByText('notes.md')).toBeTruthy();
   });
 });
+
+describe('ExternalSection — drag-to-import row sources', () => {
+  it('mousedown on a folder root row calls onExternalDragStart with its path', () => {
+    seedStores();
+    const onExternalDragStart = vi.fn();
+    render(<ExternalSection onExternalDragStart={onExternalDragStart} />);
+
+    fireEvent.mouseDown(screen.getByTitle('/mock/docs'));
+
+    expect(onExternalDragStart).toHaveBeenCalledTimes(1);
+    expect(onExternalDragStart.mock.calls[0]![1]).toBe('/mock/docs');
+    // The event object (arg 0) is whatever mousedown produced.
+    expect(onExternalDragStart.mock.calls[0]![0]).toBeTruthy();
+  });
+
+  it('mousedown on an external file row calls onExternalDragStart with its path', () => {
+    seedStores();
+    const onExternalDragStart = vi.fn();
+    render(<ExternalSection onExternalDragStart={onExternalDragStart} />);
+
+    fireEvent.mouseDown(screen.getByTitle('/mock/notes.md'));
+
+    expect(onExternalDragStart.mock.calls[0]![1]).toBe('/mock/notes.md');
+  });
+
+  it('mousedown on tree sub-rows (sub-dir + sub-file) calls onExternalDragStart with their paths', () => {
+    useExternalFolderStore.setState({
+      folders: [
+        {
+          path: '/mock/docs',
+          name: 'docs',
+          tree: [
+            {
+              name: 'sub',
+              path: '/mock/docs/sub',
+              type: 'dir' as const,
+              children: [
+                { name: 'deep.md', path: '/mock/docs/sub/deep.md', type: 'file' as const },
+              ],
+            },
+            { name: 'inside.md', path: '/mock/docs/inside.md', type: 'file' as const },
+          ],
+        },
+      ],
+    });
+    const onExternalDragStart = vi.fn();
+    render(<ExternalSection onExternalDragStart={onExternalDragStart} />);
+
+    // Expand the folder root → sub-rows render.
+    fireEvent.click(screen.getByTitle('/mock/docs'));
+    fireEvent.mouseDown(screen.getByTitle('/mock/docs/inside.md'));
+    expect(onExternalDragStart.mock.calls[0]![1]).toBe('/mock/docs/inside.md');
+
+    // Expand the sub-dir → its file row is a drag source too.
+    onExternalDragStart.mockClear();
+    fireEvent.click(screen.getByText('sub'));
+    fireEvent.mouseDown(screen.getByTitle('/mock/docs/sub/deep.md'));
+    expect(onExternalDragStart.mock.calls[0]![1]).toBe('/mock/docs/sub/deep.md');
+  });
+
+  it('row click-open still works with the drag handler wired (threshold tolerates clicks)', () => {
+    seedStores();
+    render(<ExternalSection onExternalDragStart={vi.fn()} />);
+
+    fireEvent.click(screen.getByText('notes.md'));
+
+    expect(openFileMock).toHaveBeenCalledWith('/mock/notes.md', 'notes.md');
+  });
+});

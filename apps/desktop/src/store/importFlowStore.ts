@@ -10,6 +10,14 @@
  *   • The Files panel「导入…」menu action / palette command — calls
  *     `startImportFromDialog()` (native mixed picker, then this flow).
  *   • External-folder right-click「导入到仓库」— calls `startImport([path])`.
+ *   • Dragging an external row onto a vault folder (useDragDrop) — calls
+ *     `startImportTo([path], targetDir)`: the drop point IS the target, so
+ *     it skips the folder picker and runs the same import loop.
+ *
+ * `startImport` = vault guard + folder picker + the shared import loop;
+ * `startImportTo` = vault guard + the shared import loop directly. The loop
+ * itself (statKind routing → conflict resolution → copy series → toast) is
+ * a module-level helper so both entry points share one implementation.
  *
  * Extracted from useOsFilePasteImport so non-App components can trigger it;
  * App renders the dialogs (MoveDialog + PasteConflictDialog) from this
@@ -35,6 +43,11 @@ interface ImportFlowState {
   conflictRemaining: number;
   /** Whole flow: pick target dir → import each src (file or dir tree). */
   startImport: (srcPaths: string[]) => Promise<void>;
+  /** Import straight into `targetDir` (vault-relative, `''` = root) — the
+   *  drag-external-row-onto-vault-folder path: same statKind routing, conflict
+   *  dialog, copy series and toast as `startImport`, minus the folder picker
+   *  (the drop point already names the target). */
+  startImportTo: (srcPaths: string[], targetDir: string) => Promise<void>;
   /** Native mixed picker (files + folders), then startImport. macOS uses the
    *  custom Rust panel; elsewhere (command unsupported) it falls back to the
    *  plugin's files-only dialog — same fallback shape as openExternalFile. */
@@ -43,6 +56,9 @@ interface ImportFlowState {
   onPickerCancel: () => void;
   onConflictResolve: (res: ConflictResolution) => void;
 }
+
+/** Zustand `set`, narrowed to the partial form the import loop uses. */
+type ImportFlowSet = (partial: Partial<ImportFlowState>) => void;
 
 let pickerResolver: ((dir: string | null) => void) | null = null;
 let conflictResolver: ((res: ConflictResolution) => void) | null = null;
@@ -76,6 +92,84 @@ async function pickExternalPaths(): Promise<string[] | null> {
   }
 }
 
+/** The shared import loop behind both entry points: for each src, statKind
+ *  routes file vs dir, file conflicts resolve through the module-level
+ *  `conflictResolver` (PasteConflictDialog, applyToAll-aware), then the copy
+ *  series runs and the result toast lands. `relDir` is the vault-relative
+ *  target dir (`''` = root). */
+async function runImportLoop(
+  srcPaths: string[],
+  relDir: string,
+  set: ImportFlowSet,
+): Promise<void> {
+  const vault = useVaultStore.getState();
+  let imported = 0;
+  let skipped = 0;
+  let batchChoice: ConflictChoice | null = null;
+  let applyToAll = false;
+  for (let i = 0; i < srcPaths.length; i++) {
+    const src = srcPaths[i];
+    // ponytail: split on both separators — arboard/Windows return
+    // backslash paths (`C:\Users\…`); `/`-only split left the whole drive
+    // path as baseName → invalid vault filename.
+    const baseName = src.split(/[\\/]/).pop()!;
+    const remaining = srcPaths.length - i - 1;
+    let choice: ConflictChoice | 'write' | 'dir';
+    const kind = await statKind(src);
+    if (kind === 'dir') {
+      // Directory import: no per-file conflict UI — the top-level name
+      // auto-suffixes (副本) on collision inside copyExternalDirToVault.
+      choice = 'dir';
+    } else {
+      const exists = await vault.externalFileExistsAt(relDir, baseName);
+      if (!exists) {
+        choice = 'write';
+      } else if (applyToAll && batchChoice) {
+        choice = batchChoice;
+      } else {
+        set({ conflictFile: baseName, conflictRemaining: remaining });
+        const res = await new Promise<ConflictResolution>((resolve) => {
+          conflictResolver = resolve;
+        });
+        conflictResolver = null;
+        set({ conflictFile: null, conflictRemaining: 0 });
+        applyToAll = res.applyToAll;
+        if (applyToAll) batchChoice = res.choice;
+        choice = res.choice;
+      }
+    }
+    try {
+      if (choice === 'skip') {
+        skipped++;
+        continue;
+      }
+      if (choice === 'overwrite') {
+        await vault.overwriteExternalFileToVault(src, relDir);
+      } else if (choice === 'dir') {
+        await vault.copyExternalDirToVault(src, relDir);
+      } else {
+        // 'write' (no conflict) or 'rename' — copyExternalFileToVault uses
+        // the original name when free, ` 副本` suffix on collision, so it
+        // covers both cases (the choice is already resolved upstream).
+        await vault.copyExternalFileToVault(src, relDir);
+      }
+      imported++;
+    } catch (err) {
+      console.error('[import] import failed', src, err);
+    }
+  }
+  if (imported > 0) {
+    useToastStore.getState().push(
+      i18n.t('editor:filePaste.imported', {
+        count: imported,
+        where: relDir || i18n.t('editor:filePaste.vaultRoot'),
+      }),
+    );
+  } else if (skipped > 0) {
+    useToastStore.getState().push(i18n.t('editor:filePaste.allSkipped', { count: skipped }));
+  }
+}
+
 export const useImportFlowStore = create<ImportFlowState>((set, get) => ({
   pickerVisible: false,
   pickerFileTree: [],
@@ -96,73 +190,16 @@ export const useImportFlowStore = create<ImportFlowState>((set, get) => ({
     });
     pickerResolver = null;
     if (relDir === null) return; // user cancelled the folder picker
+    await runImportLoop(srcPaths, relDir, set);
+  },
 
-    const vault = useVaultStore.getState();
-    let imported = 0;
-    let skipped = 0;
-    let batchChoice: ConflictChoice | null = null;
-    let applyToAll = false;
-    for (let i = 0; i < srcPaths.length; i++) {
-      const src = srcPaths[i];
-      // ponytail: split on both separators — arboard/Windows return
-      // backslash paths (`C:\Users\…`); `/`-only split left the whole drive
-      // path as baseName → invalid vault filename.
-      const baseName = src.split(/[\\/]/).pop()!;
-      const remaining = srcPaths.length - i - 1;
-      let choice: ConflictChoice | 'write' | 'dir';
-      const kind = await statKind(src);
-      if (kind === 'dir') {
-        // Directory import: no per-file conflict UI — the top-level name
-        // auto-suffixes (副本) on collision inside copyExternalDirToVault.
-        choice = 'dir';
-      } else {
-        const exists = await vault.externalFileExistsAt(relDir, baseName);
-        if (!exists) {
-          choice = 'write';
-        } else if (applyToAll && batchChoice) {
-          choice = batchChoice;
-        } else {
-          set({ conflictFile: baseName, conflictRemaining: remaining });
-          const res = await new Promise<ConflictResolution>((resolve) => {
-            conflictResolver = resolve;
-          });
-          conflictResolver = null;
-          set({ conflictFile: null, conflictRemaining: 0 });
-          applyToAll = res.applyToAll;
-          if (applyToAll) batchChoice = res.choice;
-          choice = res.choice;
-        }
-      }
-      try {
-        if (choice === 'skip') {
-          skipped++;
-          continue;
-        }
-        if (choice === 'overwrite') {
-          await vault.overwriteExternalFileToVault(src, relDir);
-        } else if (choice === 'dir') {
-          await vault.copyExternalDirToVault(src, relDir);
-        } else {
-          // 'write' (no conflict) or 'rename' — copyExternalFileToVault uses
-          // the original name when free, ` 副本` suffix on collision, so it
-          // covers both cases (the choice is already resolved upstream).
-          await vault.copyExternalFileToVault(src, relDir);
-        }
-        imported++;
-      } catch (err) {
-        console.error('[import] import failed', src, err);
-      }
+  startImportTo: async (srcPaths, targetDir) => {
+    if (srcPaths.length === 0) return;
+    if (!useVaultStore.getState().currentVault?.basePath) {
+      useToastStore.getState().push(i18n.t('editor:filePaste.openVaultFirst'));
+      return;
     }
-    if (imported > 0) {
-      useToastStore.getState().push(
-        i18n.t('editor:filePaste.imported', {
-          count: imported,
-          where: relDir || i18n.t('editor:filePaste.vaultRoot'),
-        }),
-      );
-    } else if (skipped > 0) {
-      useToastStore.getState().push(i18n.t('editor:filePaste.allSkipped', { count: skipped }));
-    }
+    await runImportLoop(srcPaths, targetDir, set);
   },
 
   startImportFromDialog: async () => {

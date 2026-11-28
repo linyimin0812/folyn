@@ -166,6 +166,96 @@ describe('importFlowStore.startImport', () => {
   });
 });
 
+describe('importFlowStore.startImportTo', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    toastMock.pushes.length = 0;
+    vaultState.currentVault = { basePath: '/Users/t/vault' };
+    vaultState.externalFileExistsAt.mockResolvedValue(false);
+    statImpl.impl.mockResolvedValue({ isDirectory: false, isFile: true });
+    useImportFlowStore.setState({ pickerVisible: false, pickerFileTree: [], conflictFile: null, conflictRemaining: 0 });
+  });
+
+  it('imports straight into targetDir — the picker never opens', async () => {
+    await useImportFlowStore.getState().startImportTo(['/Users/x/a.md'], 'docs');
+
+    expect(useImportFlowStore.getState().pickerVisible).toBe(false);
+    expect(vaultState.copyExternalFileToVault).toHaveBeenCalledWith('/Users/x/a.md', 'docs');
+    expect(toastMock.pushes).toEqual(['editor:filePaste.imported:{"count":1,"where":"docs"}']);
+  });
+
+  it("'' target dir = vault root", async () => {
+    await useImportFlowStore.getState().startImportTo(['/Users/x/a.md'], '');
+
+    expect(vaultState.copyExternalFileToVault).toHaveBeenCalledWith('/Users/x/a.md', '');
+    expect(toastMock.pushes).toEqual(['editor:filePaste.imported:{"count":1,"where":"editor:filePaste.vaultRoot"}']);
+  });
+
+  it('routes directories to copyExternalDirToVault (no conflict dialog)', async () => {
+    statImpl.impl.mockResolvedValue({ isDirectory: true, isFile: false });
+    await useImportFlowStore.getState().startImportTo(['/Users/x/proj'], 'docs');
+
+    expect(vaultState.copyExternalDirToVault).toHaveBeenCalledWith('/Users/x/proj', 'docs');
+    expect(vaultState.copyExternalFileToVault).not.toHaveBeenCalled();
+    expect(useImportFlowStore.getState().conflictFile).toBeNull();
+  });
+
+  it('existing name in the target dir → conflict dialog → overwrite', async () => {
+    vaultState.externalFileExistsAt.mockResolvedValue(true);
+    const p = useImportFlowStore.getState().startImportTo(['/Users/x/a.md'], 'docs');
+    await flush();
+    expect(useImportFlowStore.getState().conflictFile).toBe('a.md');
+    resolveConflict('overwrite');
+    await p;
+
+    expect(vaultState.overwriteExternalFileToVault).toHaveBeenCalledWith('/Users/x/a.md', 'docs');
+    expect(vaultState.copyExternalFileToVault).not.toHaveBeenCalled();
+  });
+
+  it('applyToAll carries the batch choice across sources', async () => {
+    vaultState.externalFileExistsAt.mockResolvedValue(true);
+    const p = useImportFlowStore.getState().startImportTo(['/Users/x/a.md', '/Users/x/b.md'], '');
+    await flush();
+    resolveConflict('skip', true);
+    await p;
+
+    expect(useImportFlowStore.getState().conflictFile).toBeNull(); // no second dialog for b.md
+    expect(vaultState.copyExternalFileToVault).not.toHaveBeenCalled();
+    expect(toastMock.pushes).toEqual(['editor:filePaste.allSkipped:{"count":2}']);
+  });
+
+  it('no vault open → openVaultFirst toast, nothing imported', async () => {
+    vaultState.currentVault = { basePath: '' };
+    await useImportFlowStore.getState().startImportTo(['/Users/x/a.md'], 'docs');
+
+    expect(vaultState.copyExternalFileToVault).not.toHaveBeenCalled();
+    expect(toastMock.pushes).toEqual(['editor:filePaste.openVaultFirst']);
+  });
+
+  it('empty srcPaths → no-op (no toast, no import)', async () => {
+    await useImportFlowStore.getState().startImportTo([], 'docs');
+
+    expect(vaultState.copyExternalFileToVault).not.toHaveBeenCalled();
+    expect(toastMock.pushes).toEqual([]);
+  });
+
+  it('copy failure → error logged, no success toast, loop continues to the next source', async () => {
+    vaultState.copyExternalFileToVault.mockRejectedValueOnce(new Error('disk full'));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await useImportFlowStore.getState().startImportTo(['/Users/x/a.md', '/Users/x/b.md'], 'docs');
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    // The failed source logged and did not abort the loop — b.md still ran.
+    expect(vaultState.copyExternalFileToVault).toHaveBeenCalledTimes(2);
+    expect(vaultState.copyExternalFileToVault).toHaveBeenLastCalledWith('/Users/x/b.md', 'docs');
+    // imported === 1 → the toast reports the one success, not the failure.
+    expect(toastMock.pushes).toEqual(['editor:filePaste.imported:{"count":1,"where":"docs"}']);
+  });
+});
+
 describe('importFlowStore.startImportFromDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();

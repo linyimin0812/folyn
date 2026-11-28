@@ -24,6 +24,13 @@
  * Rows reuse FileTreeItem's ft-item visual classes so the section reads as
  * the same design language as the vault tree. The section is hidden
  * entirely when no folders AND no files are registered.
+ *
+ * Drag-to-import: every item row (folder root, tree sub-row, MRU file row)
+ * forwards mousedown to `onExternalDragStart` (FilesPanel's useDragDrop
+ * handleExternalMouseDown) so dragging a row onto a vault folder imports
+ * it there. Clicks/context-menu/× keep working — useDragDrop's 5px drag
+ * threshold tolerates click jitter, and its interactive-element guard
+ * ignores mousedown on the × button.
  */
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
@@ -55,6 +62,12 @@ interface ExternalMenuData {
   kind: 'root' | 'dir' | 'file';
 }
 
+export interface ExternalSectionProps {
+  /** Mouse-drag source for import-to-vault: FilesPanel's useDragDrop
+   *  `handleExternalMouseDown`, wired on every draggable item row. */
+  onExternalDragStart?: (e: React.MouseEvent, path: string) => void;
+}
+
 /** True when `p` is `folderPath` itself or nested under it. Separator-
  *  agnostic — a Windows-typed file path must still match a `/`-separated
  *  folder root and vice versa. */
@@ -66,7 +79,7 @@ function isUnderFolder(p: string, folderPath: string): boolean {
   );
 }
 
-export function ExternalSection(): React.JSX.Element | null {
+export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const folders = useExternalFolderStore((s) => s.folders);
   const removeFolder = useExternalFolderStore((s) => s.removeFolder);
@@ -149,6 +162,7 @@ export function ExternalSection(): React.JSX.Element | null {
                   className="ft-item flex items-center gap-[5px] py-1 cursor-pointer text-[calc(var(--ui-font-size)-2px)] select-none relative font-medium text-t2 hover:bg-hov hover:text-t1"
                   style={{ paddingLeft, paddingRight: '12px' }}
                   data-dirpath={item.path}
+                  onMouseDown={(e) => onExternalDragStart?.(e, item.path)}
                   onClick={() => handleToggleDir(item.path)}
                   onContextMenu={(e) => handleOpenMenu(e, item.path, item.name, 'dir')}
                 >
@@ -172,6 +186,7 @@ export function ExternalSection(): React.JSX.Element | null {
               className={`ft-item flex items-center gap-[5px] py-1 cursor-pointer text-[calc(var(--ui-font-size)-2px)] select-none relative${isActive ? ' active bg-accdim text-acc' : ' text-t2 hover:bg-hov hover:text-t1'}`}
               style={{ paddingLeft: `${28 + depth * 16}px`, paddingRight: '12px' }}
               onClick={() => handleFileClick(item.path, item.name)}
+              onMouseDown={(e) => onExternalDragStart?.(e, item.path)}
               onContextMenu={(e) => handleOpenMenu(e, item.path, item.name, 'file')}
               title={item.path}
             >
@@ -180,7 +195,7 @@ export function ExternalSection(): React.JSX.Element | null {
             </div>
           );
         }),
-    [expandedDirs, tabs, activeTabId, handleToggleDir, handleFileClick, handleOpenMenu],
+    [expandedDirs, tabs, activeTabId, handleToggleDir, handleFileClick, handleOpenMenu, onExternalDragStart],
   );
 
   // Files already reachable through a registered folder's tree are hidden
@@ -222,6 +237,7 @@ export function ExternalSection(): React.JSX.Element | null {
                 className="ft-item group flex items-center gap-[5px] py-1 cursor-pointer text-[calc(var(--ui-font-size)-2px)] select-none relative font-medium text-t2 hover:bg-hov hover:text-t1"
                 style={{ paddingLeft: '12px', paddingRight: '12px' }}
                 data-dirpath={folder.path}
+                onMouseDown={(e) => onExternalDragStart?.(e, folder.path)}
                 onClick={() => handleToggleDir(folder.path)}
                 onContextMenu={(e) => handleOpenMenu(e, folder.path, folder.name, 'root')}
                 title={folder.path}
@@ -266,6 +282,7 @@ export function ExternalSection(): React.JSX.Element | null {
                 className={`ft-item group flex items-center gap-[5px] py-1 cursor-pointer text-[calc(var(--ui-font-size)-2px)] select-none relative${isActive ? ' active bg-accdim text-acc' : ' text-t2 hover:bg-hov hover:text-t1'}`}
                 style={{ paddingLeft: `${FILE_ROW_PADDING}px`, paddingRight: '12px' }}
                 onClick={() => handleFileClick(item.path, item.name)}
+                onMouseDown={(e) => onExternalDragStart?.(e, item.path)}
                 onContextMenu={(e) => handleOpenMenu(e, item.path, item.name, 'file')}
                 title={item.path}
               >

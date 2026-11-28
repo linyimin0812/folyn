@@ -1,9 +1,14 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import i18n from '@/i18n';
+import { leafName } from '@/utils/leafName';
 
 interface UseDragDropOptions {
   selectedPaths: Set<string>;
   moveFiles: (paths: string[], targetDir: string) => Promise<void>;
+  /** External-origin drag dispatch: import the dragged external paths into
+   *  `targetDir` (vault-relative, `''` = root). FilesPanel wires this to
+   *  `useImportFlowStore.getState().startImportTo`. */
+  importToDir: (paths: string[], targetDir: string) => Promise<void>;
   onSelectionClear: () => void;
 }
 
@@ -14,11 +19,20 @@ interface UseDragDropReturn {
    *  under the cursor doesn't flash a hover bg. */
   suppressHover: boolean;
   handleItemMouseDown: (e: React.MouseEvent, path: string) => void;
+  /** Mouse-drag source for EXTERNAL rows (no selection state — always a
+   *  single path). Same ghost / drop detection / dragOverDir highlight as
+   *  vault drags; the mouseup dispatch routes by drag origin. */
+  handleExternalMouseDown: (e: React.MouseEvent, path: string) => void;
 }
+
+/** Which tree the drag started from — decides the mouseup dispatch:
+ *  vault rows move within the vault, external rows import into it. */
+type DragOrigin = 'vault' | 'external';
 
 export function useDragDrop({
   selectedPaths,
   moveFiles,
+  importToDir,
   onSelectionClear,
 }: UseDragDropOptions): UseDragDropReturn {
   const [dragOverDir, setDragOverDir] = useState<string | null>(null);
@@ -29,6 +43,7 @@ export function useDragDrop({
     startX: number;
     startY: number;
     paths: string[];
+    origin: DragOrigin;
     active: boolean;
     ghost: HTMLDivElement | null;
     dropTarget: string | null;
@@ -52,6 +67,7 @@ export function useDragDrop({
         startX: e.clientX,
         startY: e.clientY,
         paths,
+        origin: 'vault',
         active: false,
         ghost: null,
         dropTarget: null,
@@ -60,8 +76,37 @@ export function useDragDrop({
     [selectedPaths, suppressHover],
   );
 
+  const handleExternalMouseDown = useCallback(
+    (e: React.MouseEvent, path: string) => {
+      if (e.button !== 0) return;
+      if ((e.target as HTMLElement).closest('.ft-actions, .ft-rename-input, .ft-act-btn, input, button')) return;
+
+      // ponytail: a new drag cancels any lingering post-drop hover suppression.
+      if (suppressHoverTimer.current) {
+        clearTimeout(suppressHoverTimer.current);
+        suppressHoverTimer.current = null;
+      }
+      if (suppressHover) setSuppressHover(false);
+
+      // External rows carry no selection state — always a single path.
+      mouseDragState.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        paths: [path],
+        origin: 'external',
+        active: false,
+        ghost: null,
+        dropTarget: null,
+      };
+    },
+    [suppressHover],
+  );
+
   const moveFilesRef = useRef(moveFiles);
   moveFilesRef.current = moveFiles;
+
+  const importToDirRef = useRef(importToDir);
+  importToDirRef.current = importToDir;
 
   const onSelectionClearRef = useRef(onSelectionClear);
   onSelectionClearRef.current = onSelectionClear;
@@ -94,7 +139,7 @@ export function useDragDrop({
           boxShadow: '0 2px 8px rgba(0,0,0,.2)', opacity: '0.9',
         });
         ghost.textContent = state.paths.length === 1
-          ? (state.paths[0].includes('/') ? state.paths[0].substring(state.paths[0].lastIndexOf('/') + 1) : state.paths[0])
+          ? leafName(state.paths[0])
           : i18n.t('sidebar:dragDrop.itemsCount', { count: state.paths.length });
         document.body.appendChild(ghost);
         state.ghost = ghost;
@@ -111,14 +156,25 @@ export function useDragDrop({
 
       let newTarget: string | null = null;
       if (el) {
-        const dirItem = (el as HTMLElement).closest('[data-dirpath]') as HTMLElement | null;
-        if (dirItem) {
-          newTarget = dirItem.getAttribute('data-dirpath')!;
-        } else {
-          const sbBody = (el as HTMLElement).closest('.sb-body') as HTMLElement | null;
-          if (sbBody) {
-            newTarget = '';
-          }
+        // ponytail: scope drop targets to the vault tree's scroll container
+        // FIRST, via the `sb-vault-tree` marker class FilesPanel puts on its
+        // `.sb-body` (the marker is required: `.sb-body` alone is NOT unique —
+        // SessionsPanel and EvidenceViewer reuse it for scrollbar styling; they
+        // are never co-visible with a files drag today, but the marker makes the
+        // scoping structural, not accidental). External-section rows carry
+        // data-dirpath too but sit OUTSIDE the vault tree, and without this
+        // scope a vault drag hovering an external row would mis-set that
+        // external absolute path as the moveFiles target (same trap for
+        // external-import drags). Only a vault-tree hit counts: the nearest
+        // [data-dirpath] within it is the target dir, no dirpath hit = vault
+        // root (''), anything else (external rows, other panels, window) = no
+        // target — the drop is a no-op.
+        const sbBody = (el as HTMLElement).closest('.sb-vault-tree') as HTMLElement | null;
+        if (sbBody) {
+          const dirItem = (el as HTMLElement).closest('[data-dirpath]') as HTMLElement | null;
+          newTarget = dirItem && sbBody.contains(dirItem)
+            ? dirItem.getAttribute('data-dirpath')!
+            : '';
         }
       }
 
@@ -142,6 +198,7 @@ export function useDragDrop({
       const wasActive = state.active;
       const paths = state.paths;
       const dropTarget = state.dropTarget;
+      const origin = state.origin;
 
       // ponytail: cleanup runs sync before the async move so a hung promise
       // (or a mouseup that the document listener misses — e.g. release
@@ -155,10 +212,17 @@ export function useDragDrop({
         // otherwise stale selectedPaths (pointing at the OLD paths) linger
         // through the rename await and the fileTree refresh, and any row
         // that happens to reuse a moved path lights up as "selected".
+        // Harmless for external drags (their rows have no selection state).
         onSelectionClearRef.current();
-        moveFilesRef.current(paths, dropTarget)
-          .then(() => onSelectionClearRef.current())
-          .catch(() => {});
+        if (origin === 'external') {
+          // External rows have no selection to re-clear — errors are
+          // swallowed exactly like moveFiles (the loop toasts its outcome).
+          importToDirRef.current(paths, dropTarget).catch(() => {});
+        } else {
+          moveFilesRef.current(paths, dropTarget)
+            .then(() => onSelectionClearRef.current())
+            .catch(() => {});
+        }
         // ponytail: keep :hover suppressed briefly after a real drop — the
         // tree rerenders into a new layout and the row now under the cursor
         // (often B or C, not the original A) would otherwise light up as if
@@ -189,5 +253,5 @@ export function useDragDrop({
     };
   }, []);
 
-  return { dragOverDir, suppressHover, handleItemMouseDown };
+  return { dragOverDir, suppressHover, handleItemMouseDown, handleExternalMouseDown };
 }
