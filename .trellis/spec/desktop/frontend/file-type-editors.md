@@ -85,6 +85,61 @@ without scrolling when the vault tree is long. Registration contract:
 - Row click → `openFile(path, name)` — same no-override entry contract as
   every other open; `×` removes the list entry only (tabs untouched).
 
+Visual isolation from the vault tree: the section root renders as a light
+`bg-surf` band with top/bottom `border-brd` hairlines (`pb-1` keeps the last
+row off the bottom hairline), and the band disappears with the section — an
+empty section leaves no separator trace. The sticky header's background is
+`bg-surf` (not `bg-panel`) so rows scrolling inside the section never show
+through beneath it.
+
+#### Drag-to-import contract (external rows → vault folders)
+
+Every external item row — folder root rows, tree sub-dir rows, tree
+sub-file rows, MRU file rows — is a mouse-drag source. `ExternalSection`
+forwards row `onMouseDown` to the `onExternalDragStart` prop; FilesPanel
+wires it to `useDragDrop`'s `handleExternalMouseDown`. `useDragDrop`
+tracks the drag `origin` (`'vault' | 'external'`) and dispatches on
+mouseup by origin:
+
+- **vault origin** → `moveFiles(paths, targetDir)` (unchanged behavior);
+- **external origin** → `importToDir(paths, targetDir)`, wired to
+  `useImportFlowStore.getState().startImportTo` — the SAME import loop as
+  `startImport` (statKind file/dir routing → PasteConflictDialog conflicts
+  with applyToAll → copyExternalFileToVault / overwriteExternalFileToVault /
+  copyExternalDirToVault → result toast), minus the folder picker: the drop
+  point already names the target. Single path only — external rows have no
+  selection state, so there is no multi-drag.
+
+**Drop targets are scoped to the vault tree.** `elementFromPoint` hit →
+`closest('.sb-vault-tree')` FIRST — the marker class FilesPanel adds to the
+vault tree's `.sb-body` scroll container. (The marker matters: `.sb-body`
+alone is NOT unique — SessionsPanel and EvidenceViewer reuse it for its
+scrollbar styling; they are never co-visible with a files-panel drag today,
+but a future co-visible reuser would silently become a "drop = root"
+target, so the scoping must be structural, not accidental.) Only on a hit
+is the nearest `[data-dirpath]` within it resolved (row's dir, or its
+enclosing dir wrapper for file rows), else `''` (vault root). Anything
+outside that container — external rows themselves (they carry `data-dirpath`
+but sit outside the vault tree), other panels, window — yields `null` = no
+target, the drop is a no-op (ghost cleaned, no highlight, no highlight
+residue). This scoping is also what prevents vault-internal move drags from
+mis-targeting an external absolute path when hovered over an external row
+(pre-drag-import quirk).
+
+Same ghost / dragOverDir highlight / suppressHover / window-blur cleanup
+as vault drags (one drag system, two dispatch origins). Ghost label for a
+single item is `leafName(path)` (separator-agnostic basename — Windows
+external paths included). Clicks, context menu, and the `×` button keep
+working: the 5px drag threshold tolerates click jitter, and
+`handleExternalMouseDown` ignores mousedown on interactive elements
+(`.ft-actions, .ft-rename-input, .ft-act-btn, input, button`).
+
+Reference: `apps/desktop/src/components/sidebar/useDragDrop.ts`,
+`apps/desktop/src/components/sidebar/ExternalSection.tsx`,
+`apps/desktop/src/components/sidebar/FilesPanel.tsx`,
+`apps/desktop/src/store/importFlowStore.ts` (`startImportTo`),
+`apps/desktop/src/utils/leafName.ts`
+
 ### Common Mistake: `/`-only basename in tab/file names
 
 **Symptom**: a Windows path opened via any external channel (`C:\Users\x\notes.md`)
