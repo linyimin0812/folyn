@@ -50,7 +50,12 @@
     "noResults": "无匹配结果",
     "translationMain": "翻译（主应用）",
     "translationPopup": "翻译（弹窗）",
-    "recentsInbox": "收件箱"
+    "recentsInbox": "收件箱",
+    "pathFile": "文件",
+    "pathFolder": "文件夹",
+    "pathMissing": "路径不存在",
+    "pathInaccessible": "路径无法访问",
+    "pathCompletions": "路径补全"
   },
   "window": {
     "fullscreen": "全屏",

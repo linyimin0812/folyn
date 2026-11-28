@@ -231,8 +231,9 @@
     "vaultRoot": "vault 根目录",
     "imported": "已导入 {{count}} 个文件到 {{where}}。",
     "allSkipped": "跳过 {{count}} 个文件 — 未导入任何文件。",
-    "folderOutsideHome": "无法打开该文件夹：仅支持主目录内的文件夹",
-    "folderAlreadyAdded": "该文件夹已在文件列表中"
+    "folderOpenFailed": "无法打开该文件夹：路径不存在或不可读",
+    "folderAlreadyAdded": "该文件夹已在文件列表中",
+    "openFailed": "打开「{{name}}」失败"
   },
   "diffToolbar": {
     "pendingCount": "{{count}} 处变更待审阅",

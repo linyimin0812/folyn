@@ -34,7 +34,6 @@ vi.mock('@/services/externalFileProvider', () => ({
     exists: vi.fn(async () => false),
   },
   resolveAbsolutePath: vi.fn(async (p: string) => p),
-  isWithinHome: vi.fn(async () => true),
 }));
 
 /** A minimal in-memory fake of VaultManager used to drive store actions. */

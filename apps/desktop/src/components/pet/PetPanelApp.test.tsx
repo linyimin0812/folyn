@@ -145,6 +145,53 @@ describe('PetPanelApp', () => {
     expect(container.querySelector('.ai-panel')).toBeNull();
   });
 
+  it('typing an absolute path swaps the body to the path results panel (PRD 11-28)', async () => {
+    // Seed the mocked fs: /mock/home/docs/alpha.txt (homeDir mock →
+    // /mock/home, so `~/…` would resolve here too).
+    const { mkdir, writeTextFile } = await import('@tauri-apps/plugin-fs');
+    await mkdir('/mock/home/docs');
+    await writeTextFile('/mock/home/docs/alpha.txt', 'a');
+    const { container } = render(<PetPanelApp />);
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: '/mock/home/docs/' },
+    });
+    // Debounced resolution + completions (200ms) — wait for the status row.
+    await waitFor(
+      () => expect(container.querySelector('.pet-panel-search-status')).toBeTruthy(),
+      { timeout: 1500 },
+    );
+    expect(container.querySelector('.pet-panel-search-status')!.textContent).toContain('文件夹');
+    expect(container.querySelector('.pet-panel-search-item')!.textContent).toContain('alpha.txt');
+  });
+
+  it('path mode: Tab completes a segment, Enter opens the typed path cross-window', async () => {
+    const { mkdir, writeTextFile } = await import('@tauri-apps/plugin-fs');
+    await mkdir('/mock/home/docs');
+    await writeTextFile('/mock/home/docs/alpha.txt', 'a');
+    const { container } = render(<PetPanelApp />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: '/mock/home/docs/al' } });
+    await waitFor(
+      () => expect(container.querySelector('.pet-panel-search-item')).toBeTruthy(),
+      { timeout: 1500 },
+    );
+    // Tab completes the first candidate into the search query.
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect((input as HTMLInputElement).value).toBe('/mock/home/docs/alpha.txt');
+    // Enter opens the typed path via the pet://bubble-action cross-window
+    // router (external-path target → main-window openExternalPaths).
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(
+      () =>
+        expect(emitMock).toHaveBeenCalledWith('pet://bubble-action', {
+          type: 'navigate',
+          target: { kind: 'external-path', id: '/mock/home/docs/alpha.txt' },
+          source: 'pet-panel-search',
+        }),
+      { timeout: 1500 },
+    );
+  });
+
   it('search results support arrow/enter keyboard navigation', async () => {
     const { registerCommand } = await import('@/services/commandRegistry');
     const disposables = [

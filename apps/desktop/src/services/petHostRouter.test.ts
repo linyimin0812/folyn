@@ -280,4 +280,16 @@ describe('routePetBubbleAction', () => {
     expect(spy).toHaveBeenCalledWith('a/b/task.md', 'task.md');
     spy.mockRestore();
   });
+
+  it('external-path target routes through openExternalPaths and focuses main (pet-panel search path mode)', async () => {
+    const spy = vi.spyOn(editorIoService, 'openExternalPaths').mockResolvedValue(1);
+    await routePetBubbleAction({
+      type: 'navigate',
+      target: { kind: 'external-path', id: '/Users/x/Downloads/report.pdf' },
+    });
+    expect(spy).toHaveBeenCalledWith(['/Users/x/Downloads/report.pdf']);
+    expect(showSpy).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
 });

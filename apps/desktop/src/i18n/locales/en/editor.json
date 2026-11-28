@@ -231,8 +231,9 @@
     "vaultRoot": "vault root",
     "imported": "Imported {{count}} file(s) into {{where}}.",
     "allSkipped": "Skipped {{count}} file(s) — nothing imported.",
-    "folderOutsideHome": "Cannot open that folder: only folders inside your home directory are supported",
-    "folderAlreadyAdded": "That folder is already in your file list"
+    "folderOpenFailed": "Cannot open that folder: the path is missing or unreadable",
+    "folderAlreadyAdded": "That folder is already in your file list",
+    "openFailed": "Failed to open \"{{name}}\""
   },
   "diffToolbar": {
     "pendingCount": "{{count}} change(s) pending review",

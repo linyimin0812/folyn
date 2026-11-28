@@ -21,7 +21,14 @@
   },
   "commandPalette": {
     "placeholder": "Search commands or files…",
-    "noMatch": "No matches"
+    "noMatch": "No matches",
+    "path": {
+      "statusFile": "File",
+      "statusFolder": "Folder",
+      "statusMissing": "Path does not exist",
+      "statusInaccessible": "Path is not accessible",
+      "completions": "Path completions"
+    }
   },
   "gitPanel": {
     "title": "Sync \"{{name}}\" to GitHub",

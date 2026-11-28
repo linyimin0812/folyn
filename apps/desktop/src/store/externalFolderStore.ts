@@ -9,18 +9,18 @@
  * Persisted: folder paths only, via storageClient key `externalFolders`
  * (cross-restart, NOT session-scoped — a browsing folder outlives sessions,
  * unlike the research-window session model). On init each path is re-verified
- * (exists + within $HOME); missing folders are dropped and the persisted list
- * is trimmed, so stale entries never accumulate.
+ * (exists on disk); missing folders are dropped and the persisted list is
+ * trimmed, so stale entries never accumulate.
  *
- * Boundary: $HOME only — externalFileProvider (which serves the file reads)
- * enforces it; we reject an out-of-home pick up front with a readable error
- * instead of failing later on a scope-denied read.
+ * Folders anywhere on disk are accepted (the old $HOME-only boundary was
+ * removed with the Tauri fs scope already covering `**`); the OS dialog,
+ * drag-drop, and typed-path entry points all funnel through here.
  */
 
 import { create } from 'zustand';
 import type { VaultEntry } from '@folyn/vault-provider';
 import { storageClient } from '@/utils/storageClient';
-import { isWithinHome, isExternalPath } from '@/utils/isExternalPath';
+import { isExternalPath } from '@/utils/isExternalPath';
 import { isTauri } from '@/utils/platform';
 
 const STORAGE_KEY = 'externalFolders';
@@ -36,7 +36,7 @@ export interface ExternalFolder {
   name: string;
   /** VaultEntry-shaped tree of the folder contents (dirs first, sorted). */
   tree: VaultEntry[];
-  /** Load/validation error for THIS folder (missing / out of home). */
+  /** Load/validation error for THIS folder (missing / unreadable). */
   error?: string;
 }
 
@@ -46,8 +46,8 @@ interface ExternalFolderState {
   loading: boolean;
   /** Restore persisted folders (startup; no-op outside Tauri). */
   init: () => Promise<void>;
-  /** Register a folder by known path (picker, drop from OS, deep link).
-   *  Dedupe + $HOME boundary + existence checked; returns true when added. */
+  /** Register a folder by known path (picker, drop from OS, deep link,
+   *  typed path). Dedupe + existence checked; returns true when added. */
   addFolder: (path: string) => Promise<boolean>;
   /** Build the tree for one folder (also validates + trims state on miss). */
   refreshFolder: (path: string) => Promise<void>;
@@ -119,7 +119,6 @@ async function persistPaths(paths: string[]): Promise<void> {
 }
 
 async function loadOne(absPath: string): Promise<ExternalFolder | null> {
-  if (!(await isWithinHome(absPath))) return null;
   const { exists } = await import('@tauri-apps/plugin-fs');
   if (!(await exists(absPath))) return null;
   return { path: absPath, name: lastName(absPath), tree: await buildTree(absPath) };
@@ -137,9 +136,9 @@ export const useExternalFolderStore = create<ExternalFolderState>((set, get) => 
       const absPaths = (Array.isArray(paths) ? paths : []).filter(
         (p) => typeof p === 'string' && isExternalPath(p),
       );
-      // ponytail: sequential, not Promise.all — isWithinHome dynamically
-      // imports @tauri-apps/api/path, and concurrent dynamic imports under
-      // vitest's vi.mock return an unmocked module instance (false negatives);
+      // ponytail: sequential, not Promise.all — loadOne dynamically imports
+      // @tauri-apps/plugin-fs, and concurrent dynamic imports under vitest's
+      // vi.mock can return an unmocked module instance (false negatives);
       // awaited sequentially each call resolves the mock correctly. Folder
       // counts are small; the sequential cost is noise.
       const results: (ExternalFolder | null)[] = [];
@@ -163,7 +162,6 @@ export const useExternalFolderStore = create<ExternalFolderState>((set, get) => 
   addFolder: async (path) => {
     if (!isTauri()) return false;
     if (get().folders.some((f) => f.path === path)) return false; // duplicate
-    if (!(await isWithinHome(path))) return false; // $HOME boundary
     const folder = await loadOne(path);
     if (!folder) return false; // missing/unreadable
     set({ folders: [...get().folders, folder] });

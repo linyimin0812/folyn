@@ -50,7 +50,12 @@
     "noResults": "Keine passenden Ergebnisse",
     "translationMain": "Übersetzung (Haupt-App)",
     "translationPopup": "Übersetzung (Popup)",
-    "recentsInbox": "Posteingang"
+    "recentsInbox": "Posteingang",
+    "pathFile": "Datei",
+    "pathFolder": "Ordner",
+    "pathMissing": "Pfad existiert nicht",
+    "pathInaccessible": "Pfad nicht zugreifbar",
+    "pathCompletions": "Pfadvervollständigung"
   },
   "window": {
     "fullscreen": "Vollbild",

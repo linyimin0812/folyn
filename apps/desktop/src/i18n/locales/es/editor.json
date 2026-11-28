@@ -224,8 +224,9 @@
     "vaultRoot": "raíz del vault",
     "imported": "{{count}} archivo(s) importado(s) en {{where}}.",
     "allSkipped": "{{count}} archivo(s) omitido(s) — nada importado.",
-    "folderOutsideHome": "No se puede abrir esa carpeta: solo se admiten carpetas dentro de su carpeta de inicio",
-    "folderAlreadyAdded": "Esa carpeta ya está en su lista de archivos"
+    "folderOpenFailed": "No se puede abrir esa carpeta: la ruta no existe o no se puede leer",
+    "folderAlreadyAdded": "Esa carpeta ya está en su lista de archivos",
+    "openFailed": "No se pudo abrir \"{{name}}\""
   },
   "diffToolbar": {
     "pendingCount": "{{count}} cambio(s) pendiente(s) de revisión",

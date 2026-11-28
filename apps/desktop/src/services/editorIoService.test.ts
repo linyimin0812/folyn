@@ -18,6 +18,7 @@ const { editorState, setStateMock } = vi.hoisted(() => {
     setContentExternal: vi.fn(),
     saveFile: vi.fn(),
     openFile: vi.fn(),
+    addTab: vi.fn(),
   };
   return { editorState, setStateMock: vi.fn() };
 });
@@ -153,6 +154,33 @@ describe('editorIoService.openExternalPaths', () => {
     expect(externalFileProvider.readFile).toHaveBeenCalledWith('/Users/x/note.md');
   });
 
+  it('derives the tab name separator-agnostically (Windows backslash path)', async () => {
+    // Typed Windows paths (PRD 11-28 path mode) and OS drag-drop on Windows
+    // arrive with backslashes — the tab name must be the LEAF, not the full
+    // path (openFile stores `name` verbatim as the tab title).
+    const { externalFileProvider } = await import('@/services/externalFileProvider');
+    (externalFileProvider.readFile as ReturnType<typeof vi.fn>).mockResolvedValue('# w');
+    const n = await openExternalPaths(['C:\\Users\\x\\notes.md']);
+    expect(n).toBe(1);
+    expect(externalFileProvider.readFile).toHaveBeenCalledWith('C:\\Users\\x\\notes.md');
+    expect(editorState.addTab).toHaveBeenCalledTimes(1);
+    const tab = (editorState.addTab as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(tab.name).toBe('notes.md');
+    expect(tab.id).toBe('ext:C:\\Users\\x\\notes.md');
+  });
+
+  it('a read failure surfaces an openFailed toast instead of a silent no-op', async () => {
+    const { externalFileProvider } = await import('@/services/externalFileProvider');
+    (externalFileProvider.readFile as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('File not found'),
+    );
+    const n = await openExternalPaths(['/Users/x/gone.md']);
+    // Still counted as handled (the router did route it); the toast is the
+    // user-visible failure surface.
+    expect(n).toBe(1);
+    expect(toastPushes).toEqual(['editor:filePaste.openFailed']);
+  });
+
   it('registers a FOLDER as an external folder instead of a tab', async () => {
     const { stat } = await import('@tauri-apps/plugin-fs');
     (stat as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ isDirectory: true, isFile: false, isSymlink: false });
@@ -174,12 +202,12 @@ describe('editorIoService.openExternalPaths', () => {
     expect(toastPushes).toEqual(['editor:filePaste.folderAlreadyAdded']);
   });
 
-  it('non-duplicate folder failure (outside $HOME) → folderOutsideHome toast', async () => {
+  it('non-duplicate folder failure → folderOpenFailed toast, never silent', async () => {
     const { stat } = await import('@tauri-apps/plugin-fs');
     (stat as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ isDirectory: true, isFile: false, isSymlink: false });
     const n = await openExternalPaths(['/etc/perm']);
     expect(n).toBe(0);
-    expect(toastPushes).toEqual(['editor:filePaste.folderOutsideHome']);
+    expect(toastPushes).toEqual(['editor:filePaste.folderOpenFailed']);
   });
 
   it('routes a mixed list: folders → addFolder, files → tabs (order preserved)', async () => {

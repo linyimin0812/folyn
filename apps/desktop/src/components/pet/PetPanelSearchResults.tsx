@@ -61,6 +61,10 @@ export interface PetPanelSearchResultsHandle {
   movePrev(): void;
   /** Open the currently highlighted result (same as clicking it). */
   activate(): void;
+  /** Complete a path-mode candidate into the search query — implemented only
+   *  by the path results component (PRD 11-28-open-external-path); the input's
+   *  Tab/→ handling gates on path mode, so the normal results never see it. */
+  completeSelection?(): void;
 }
 
 /** One flattened search hit, in render order (extensions → commands → files).

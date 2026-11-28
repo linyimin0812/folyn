@@ -42,7 +42,10 @@ type SettingsFileState =
   | { kind: 'error'; message: string };
 
 function basename(p: string): string {
-  return p.includes('/') ? p.substring(p.lastIndexOf('/') + 1) : p;
+  // Separator-agnostic: Windows adapter paths use backslashes, so a `/`-only
+  // lastIndexOf would return the full path (see file-type-editors.md,
+  // "Common Mistake: `/`-only basename").
+  return p.substring(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
 }
 
 export function CliSettings() {

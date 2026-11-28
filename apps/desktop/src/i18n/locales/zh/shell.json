@@ -21,7 +21,14 @@
   },
   "commandPalette": {
     "placeholder": "搜索命令或文件…",
-    "noMatch": "无匹配项"
+    "noMatch": "无匹配项",
+    "path": {
+      "statusFile": "文件",
+      "statusFolder": "文件夹",
+      "statusMissing": "路径不存在",
+      "statusInaccessible": "路径无法访问",
+      "completions": "路径补全"
+    }
   },
   "gitPanel": {
     "title": "同步「{{name}}」到 GitHub",

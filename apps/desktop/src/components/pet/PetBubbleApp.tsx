@@ -43,10 +43,13 @@ import { hydrateAllStores } from '@/store/settingsPersistence';
 export type PetBubbleKind = 'info' | 'reminder' | 'message' | 'event';
 
 /** Jump target carried by the bubble. The main-window listener routes by
- *  `kind`: chat → pet-panel + session switch, task/file → open the file.
- *  `id` is the entity id (path / sessionId / etc). */
+ *  `kind`: chat → pet-panel + session switch, task/file → open the file,
+ *  external-path → route an absolute path through `openExternalPaths`
+ *  (file → external tab, folder → Files-panel external folder; used by the
+ *  pet-panel search's path mode). `id` is the entity id (path /
+ *  sessionId / etc). */
 export interface PetBubbleTarget {
-  kind: 'chat' | 'task' | 'file';
+  kind: 'chat' | 'task' | 'file' | 'external-path';
   id: string;
 }
 

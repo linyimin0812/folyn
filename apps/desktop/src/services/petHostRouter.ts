@@ -301,6 +301,17 @@ export async function routePetBubbleAction(
       await focusMain();
       break;
     }
+    case 'external-path': {
+      // Pet-panel search path mode (PRD 11-28-open-external-path): route the
+      // typed absolute path through the shared external-open router (dir →
+      // Files-panel external folder, file → external tab) — the same funnel
+      // the OS dialog / drag-drop / "Open With" entry points use. The router
+      // itself lands on the editor page; focus the window so the open is
+      // visible from the pet panel.
+      await editorIoService.openExternalPaths([target.id]);
+      await focusMain();
+      break;
+    }
   }
 }
 

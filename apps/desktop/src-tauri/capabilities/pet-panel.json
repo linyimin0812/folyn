@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/v2/tooling/cli/schema.json",
   "identifier": "pet-panel",
-  "description": "Capabilities for the desktop pet quick-action panel window (launcher grid + embedded AI chat). The embedded chat self-hosts a CliAdapter that spawns the `claude` CLI via the shell plugin with a neutral workingDir under appData, so the panel needs its own shell + appData-scoped fs grant (ACL permissions are per-window-label; the main window's grant does NOT extend here).",
+  "description": "Capabilities for the desktop pet quick-action panel window (launcher grid + embedded AI chat). The embedded chat self-hosts a CliAdapter that spawns the `claude` CLI via the shell plugin with a neutral workingDir under appData, so the panel needs its own shell + fs grant (ACL permissions are per-window-label; the main window's grant does NOT extend here). The panel search's path mode (PRD 11-28-open-external-path) resolves typed absolute paths in-realm — stat for the ✓/✗ status row and readDir for completions — so the grant carries fs:allow-stat / fs:allow-read-dir and an unrestricted fs:scope (subsumes the former appdata-recursive scope; the open itself still routes cross-window to openExternalPaths in the main window).",
   "windows": ["pet-panel"],
   "permissions": [
     "core:default",
@@ -118,7 +118,14 @@
     "fs:allow-read-text-file",
     "fs:allow-write-file",
     "fs:allow-write-text-file",
+    "fs:allow-stat",
+    "fs:allow-read-dir",
     "fs:create-app-specific-dirs",
-    "fs:scope-appdata-recursive"
+    {
+      "identifier": "fs:scope",
+      "allow": [
+        { "path": "**" }
+      ]
+    }
   ]
 }

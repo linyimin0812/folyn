@@ -10,6 +10,7 @@ import { useEditorStore, type FileTab } from '@/store/editorStore';
 import * as editorIoService from '@/services/editorIoService';
 import { useVaultStore } from '@/store/vaultStore';
 import { buildFileCommands } from '@/services/fileCommands';
+import { isPathQuery } from '@/services/pathInputService';
 
 /**
  * Headless UI state for the unified command palette (⌘P).
@@ -203,7 +204,17 @@ export const useCommandPaletteStore = create<CommandPaletteState>((set, get) => 
   },
 
   setQuery: (q) => {
-    const list = q.length === 0 ? buildEmptyQueryList() : buildFilteredList(q);
+    // Path-mode queries (leading /, ~, $HOME, or a Windows drive letter) are
+    // resolved by the palette's path panel (pathInputService) — skip the
+    // fuzzy scan entirely so typing a path never fuzzy-scores the whole
+    // vault tree. The mode itself is derived from the query in the
+    // component; backspacing below the path prefix rebuilds the fuzzy list
+    // here.
+    const list = isPathQuery(q)
+      ? { items: [] as PaletteItem[], groups: [] as PaletteGroup[] }
+      : q.length === 0
+        ? buildEmptyQueryList()
+        : buildFilteredList(q);
     set({ query: q, list, selectedIndex: clampIndex(get().selectedIndex, list.items.length) });
   },
 

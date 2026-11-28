@@ -50,7 +50,12 @@
     "noResults": "一致する結果はありません",
     "translationMain": "翻訳（メインアプリ）",
     "translationPopup": "翻訳（ポップアップ）",
-    "recentsInbox": "受信箱"
+    "recentsInbox": "受信箱",
+    "pathFile": "ファイル",
+    "pathFolder": "フォルダー",
+    "pathMissing": "パスが存在しません",
+    "pathInaccessible": "パスにアクセスできません",
+    "pathCompletions": "パス補完"
   },
   "window": {
     "fullscreen": "全画面表示",

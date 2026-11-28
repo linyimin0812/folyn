@@ -332,6 +332,21 @@ describe('useCommandPaletteStore — dynamic file commands', () => {
     );
     expect(filesGroup!.items.map((i) => i.command.id)).toEqual(['file:new.md']);
   });
+
+  it('path-shaped queries skip the fuzzy scan entirely (path panel owns them)', () => {
+    registerCommands([actionCmd('a1', 'Toggle Theme')]);
+    fileTreeRef.current = [mdFile('note.md', 'note.md')];
+    useCommandPaletteStore.getState().open();
+    useCommandPaletteStore.getState().setQuery('/mock/home');
+    // No fuzzy items — the component renders the path panel instead, so a
+    // long path never fuzzy-scores the whole vault tree.
+    const { items, groups } = useCommandPaletteStore.getState().list;
+    expect(items).toEqual([]);
+    expect(groups).toEqual([]);
+    // Backspacing below the path prefix rebuilds the fuzzy list.
+    useCommandPaletteStore.getState().setQuery('note');
+    expect(useCommandPaletteStore.getState().list.items.length).toBeGreaterThan(0);
+  });
 });
 
 describe('useCommandPaletteStore — builtin commands integration', () => {

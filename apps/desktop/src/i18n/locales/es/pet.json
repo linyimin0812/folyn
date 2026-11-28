@@ -50,7 +50,12 @@
     "noResults": "Sin resultados coincidentes",
     "translationMain": "Traducción (app principal)",
     "translationPopup": "Traducción (ventana emergente)",
-    "recentsInbox": "Bandeja de entrada"
+    "recentsInbox": "Bandeja de entrada",
+    "pathFile": "Archivo",
+    "pathFolder": "Carpeta",
+    "pathMissing": "La ruta no existe",
+    "pathInaccessible": "No se puede acceder a la ruta",
+    "pathCompletions": "Autocompletado de rutas"
   },
   "window": {
     "fullscreen": "Pantalla completa",

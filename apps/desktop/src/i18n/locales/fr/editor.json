@@ -224,8 +224,9 @@
     "vaultRoot": "racine du vault",
     "imported": "{{count}} fichier(s) importé(s) dans {{where}}.",
     "allSkipped": "{{count}} fichier(s) ignoré(s) — rien importé.",
-    "folderOutsideHome": "Impossible d'ouvrir ce dossier : seuls les dossiers de votre dossier personnel sont pris en charge",
-    "folderAlreadyAdded": "Ce dossier est déjà dans votre liste de fichiers"
+    "folderOpenFailed": "Impossible d'ouvrir ce dossier : le chemin est introuvable ou illisible",
+    "folderAlreadyAdded": "Ce dossier est déjà dans votre liste de fichiers",
+    "openFailed": "Impossible d'ouvrir \"{{name}}\""
   },
   "diffToolbar": {
     "pendingCount": "{{count}} modification(s) en attente de révision",

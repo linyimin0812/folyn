@@ -224,8 +224,9 @@
     "vaultRoot": "Vault-Wurzel",
     "imported": "{{count}} Datei(en) in {{where}} importiert.",
     "allSkipped": "{{count}} Datei(en) übersprungen — nichts importiert.",
-    "folderOutsideHome": "Ordner konnte nicht geöffnet werden: nur Ordner in Ihrem Home-Verzeichnis werden unterstützt",
-    "folderAlreadyAdded": "Dieser Ordner ist bereits in Ihrer Dateiliste"
+    "folderOpenFailed": "Ordner konnte nicht geöffnet werden: der Pfad fehlt oder ist nicht lesbar",
+    "folderAlreadyAdded": "Dieser Ordner ist bereits in Ihrer Dateiliste",
+    "openFailed": "\"{{name}}\" konnte nicht geöffnet werden"
   },
   "diffToolbar": {
     "pendingCount": "{{count}} Änderung(en) offen zur Prüfung",

@@ -50,7 +50,12 @@
     "noResults": "Aucun résultat correspondant",
     "translationMain": "Traduction (app principale)",
     "translationPopup": "Traduction (fenêtre)",
-    "recentsInbox": "Boîte de réception"
+    "recentsInbox": "Boîte de réception",
+    "pathFile": "Fichier",
+    "pathFolder": "Dossier",
+    "pathMissing": "Le chemin n'existe pas",
+    "pathInaccessible": "Chemin inaccessible",
+    "pathCompletions": "Complétion de chemin"
   },
   "window": {
     "fullscreen": "Plein écran",

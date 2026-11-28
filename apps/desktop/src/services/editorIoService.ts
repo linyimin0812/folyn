@@ -221,6 +221,18 @@ export async function openFile(
   } catch (err) {
     console.error('[EditorStore] openFile failed:', err);
     if (options) throw err;
+    // Path-typed / dropped external files must never be silent no-ops
+    // (PRD 11-28-open-external-path): callers that don't opt into error
+    // handling get a user-visible toast. Toast + i18n are dynamically
+    // imported so this module stays loadable in store tests that mock
+    // neither.
+    try {
+      const { useToastStore } = await import('@/store/toastStore');
+      const { default: i18n } = await import('@/i18n');
+      useToastStore.getState().push(i18n.t('editor:filePaste.openFailed', { name }));
+    } catch {
+      // Non-fatal — the console.error above already recorded the failure.
+    }
   } finally {
     set({ isFileLoading: false });
   }
@@ -558,11 +570,12 @@ async function restoreExternalTabs(): Promise<void> {
 }
 
 /** Open absolute paths from OS-level entry points (window drag-drop events,
- *  the unified ↗ picker, OS "Open With" / file-association launches, and the
- *  single-instance second-launch handoff). Directories register as external
- *  folders in the Files panel (duplicate / outside-$HOME failures get a
- *  toast, never a silent no-op); files open as vault-independent external
- *  tabs. Always lands on the editor page so the Files panel / opened tab is
+ *  the unified ↗ picker, OS "Open With" / file-association launches, the
+ *  single-instance second-launch handoff, and typed/pasted paths from the
+ *  command palette + pet-panel path mode). Directories register as external
+ *  folders in the Files panel (duplicate / unreadable failures get a toast,
+ *  never a silent no-op); files open as vault-independent external tabs.
+ *  Always lands on the editor page so the Files panel / opened tab is
  *  visible. Returns the number of items handled. No-op (returns 0) when
  *  not running under Tauri. */
 export async function openExternalPaths(paths: string[]): Promise<number> {
@@ -587,8 +600,8 @@ export async function openExternalPaths(paths: string[]): Promise<number> {
       if (added) {
         opened++;
       } else {
-        // addFolder returns false for duplicate / outside-$HOME /
-        // unreadable — never a silent no-op, surface which one it was.
+        // addFolder returns false for duplicate / missing / unreadable —
+        // never a silent no-op, surface which one it was.
         const duplicate = useExternalFolderStore
           .getState()
           .folders.some((f) => f.path === p);
@@ -597,14 +610,16 @@ export async function openExternalPaths(paths: string[]): Promise<number> {
         useToastStore.getState().push(
           duplicate
             ? i18n.t('editor:filePaste.folderAlreadyAdded')
-            : i18n.t('editor:filePaste.folderOutsideHome'),
+            : i18n.t('editor:filePaste.folderOpenFailed'),
         );
       }
       continue;
     }
-    const name = p.includes('/')
-      ? p.substring(p.lastIndexOf('/') + 1)
-      : p;
+    // Separator-agnostic leaf extraction: a Windows path (typed as `C:\…`
+    // in path mode / delivered by OS drag-drop) has no `/`, so a
+    // `/`-only lastIndexOf would hand openFile the FULL path as the tab
+    // name. No separator at all → the whole string (unchanged fallback).
+    const name = p.substring(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
     await openFile(p, name);
     opened++;
   }

@@ -20,7 +20,14 @@
   },
   "commandPalette": {
     "placeholder": "Befehle oder Dateien suchen…",
-    "noMatch": "Keine Treffer"
+    "noMatch": "Keine Treffer",
+    "path": {
+      "statusFile": "Datei",
+      "statusFolder": "Ordner",
+      "statusMissing": "Pfad existiert nicht",
+      "statusInaccessible": "Pfad nicht zugreifbar",
+      "completions": "Pfadvervollständigung"
+    }
   },
   "gitPanel": {
     "title": "\"{{name}}\" mit GitHub synchronisieren",

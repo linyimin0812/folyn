@@ -523,6 +523,41 @@ html.is-pet-panel-window body {
   font-size: 12px;
 }
 
+/* Path-mode status row (PRD 11-28-open-external-path): live ✓/✗ feedback for
+ * the typed path — label + resolved absolute path, red tone when the path
+ * can't be opened. Sits above the completion group like the palette's status
+ * row. */
+.pet-panel-search-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--brd, #e3e8f2);
+  font-size: 12px;
+}
+.pet-panel-search-status-mark {
+  flex-shrink: 0;
+  color: var(--green, #22a863);
+  font-weight: 600;
+}
+.pet-panel-search-status-label {
+  flex-shrink: 0;
+  color: var(--t1, #1f2330);
+  font-weight: 600;
+}
+.pet-panel-search-status-path {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--t3, #9aa1b2);
+}
+.pet-panel-search-status.is-error .pet-panel-search-status-mark,
+.pet-panel-search-status.is-error .pet-panel-search-status-label {
+  color: var(--red, #d94040);
+}
+
 .pet-panel-body {
   flex: 1;
   display: flex;

@@ -50,7 +50,12 @@
     "noResults": "No matching results",
     "translationMain": "Translation (main app)",
     "translationPopup": "Translation (popup)",
-    "recentsInbox": "Inbox"
+    "recentsInbox": "Inbox",
+    "pathFile": "File",
+    "pathFolder": "Folder",
+    "pathMissing": "Path does not exist",
+    "pathInaccessible": "Path is not accessible",
+    "pathCompletions": "Path completions"
   },
   "window": {
     "fullscreen": "Enter full screen",

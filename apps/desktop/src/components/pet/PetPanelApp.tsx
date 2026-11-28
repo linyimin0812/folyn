@@ -20,6 +20,11 @@ import {
   PetPanelSearchResults,
   type PetPanelSearchResultsHandle,
 } from './PetPanelSearchResults';
+import {
+  isPetPathModeQuery,
+  PetPathSearchResults,
+} from './PetPathSearchResults';
+import { usePathQuery } from '@/hooks/usePathQuery';
 import { useVaultStore } from '@/store/vaultStore';
 import { useAiConfigStore } from '@/store/aiConfigStore';
 import { startPetChatMirror } from '@/store/petChatSessions';
@@ -124,6 +129,18 @@ export function PetPanelApp() {
   // global shortcut (`pet://panel-focus-search`), so the user can type
   // immediately. See the listener below.
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Path mode (PRD 11-28-open-external-path): path-shaped queries switch the
+  // body to the path results (resolution + completions, shared
+  // pathInputService pipeline). `isPetPathModeQuery` reserves the older
+  // `/`-prefix extension browse convention, and the `enabled` gate keeps the
+  // hook idle for queries that stay in extension mode. The mode is derived
+  // from the query on every render — backspacing below the path prefix
+  // returns to normal search automatically.
+  const pathMode = isPetPathModeQuery(searchQuery);
+  const { resolution, completions } = usePathQuery(searchQuery, {
+    enabled: pathMode,
+  });
 
   const hidePanel = useCallback(async () => {
     try {
@@ -309,13 +326,14 @@ export function PetPanelApp() {
 
   // ── Pet chat session sync (pet-panel ↔ main window) ──
   // The embedded AiPanel uses the shared `useAiStore`, but this window is a
-  // separate JS realm whose store starts empty and lacks the $HOME fs ACL to
-  // read/write session files. The main window hosts the pet chat's OWN
-  // sessions (stored separately from its main AI panel under
-  // ~/.folyn/pet-chat/) and broadcasts them here; this window mirrors them and
+  // separate JS realm whose store starts empty — the main window is the
+  // single source of truth for pet chat sessions (stored separately from
+  // its main AI panel under ~/.folyn/pet-chat/); this window mirrors them and
   // forwards its local mutations back so pet-chat sessions persist across
   // restart WITHOUT sharing the main AI panel's sessions. Mirrors the
-  // file-tree / providers mirror pattern above.
+  // file-tree / providers mirror pattern above. (The panel's fs ACL is no
+  // longer appdata-scoped — see capabilities/pet-panel.json — but the mirror
+  // stays: cross-realm writes would race the main window's store.)
   useEffect(() => {
     const stop = startPetChatMirror();
     return () => stop();
@@ -970,6 +988,22 @@ export function PetPanelApp() {
                   } else if (e.key === 'Enter') {
                     e.preventDefault();
                     searchResultsRef.current?.activate();
+                  } else if (pathMode && e.key === 'Tab') {
+                    // Path mode: Tab completes the selected directory segment
+                    // into the query (non-path mode keeps Tab's focus-move).
+                    e.preventDefault();
+                    searchResultsRef.current?.completeSelection?.();
+                  } else if (pathMode && e.key === 'ArrowRight') {
+                    // Same completion, but only when the caret sits at the end
+                    // — mid-string ArrowRight keeps its caret-move meaning.
+                    const el = e.currentTarget;
+                    const atEnd =
+                      el.selectionStart === el.value.length &&
+                      el.selectionEnd === el.value.length;
+                    if (atEnd) {
+                      e.preventDefault();
+                      searchResultsRef.current?.completeSelection?.();
+                    }
                   }
                 }}
                 aria-label={t('pet:search.placeholder')}
@@ -980,7 +1014,16 @@ export function PetPanelApp() {
         </div>
       </header>
       <main className="pet-panel-body">
-        {searchQuery.trim() !== '' ? (
+        {pathMode ? (
+          <PetPathSearchResults
+            ref={searchResultsRef}
+            query={searchQuery}
+            resolution={resolution}
+            completions={completions}
+            onDone={handleSearchDone}
+            onQueryChange={setSearchQuery}
+          />
+        ) : searchQuery.trim() !== '' ? (
           <PetPanelSearchResults
             ref={searchResultsRef}
             query={searchQuery}

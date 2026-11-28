@@ -224,8 +224,9 @@
     "vaultRoot": "vault ルート",
     "imported": "{{count}} 個のファイルを {{where}} にインポートしました。",
     "allSkipped": "{{count}} 個のファイルをスキップしました — インポートなし。",
-    "folderOutsideHome": "このフォルダを開けません：ホームディレクトリ内のフォルダのみサポートされています",
-    "folderAlreadyAdded": "このフォルダは既にファイルリストにあります"
+    "folderOpenFailed": "このフォルダを開けません：パスが存在しないか読み取れません",
+    "folderAlreadyAdded": "このフォルダは既にファイルリストにあります",
+    "openFailed": "{{name}} を開けませんでした"
   },
   "diffToolbar": {
     "pendingCount": "{{count}}件の変更がレビュー待ち",

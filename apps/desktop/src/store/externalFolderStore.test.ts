@@ -3,7 +3,8 @@
 // 环境要点（同 windowSessionService.test）：
 //  - isTauri mock 可切换；@tauri-apps/plugin-fs 的 readDir/exists 与
 //    @tauri-apps/plugin-dialog 的 open 全 mock。
-//  - isWithinHome 依赖 @tauri-apps/api/path 的 homeDir → mock 成固定 home。
+//  - @tauri-apps/api/path 的 homeDir → mock 成固定 home（旧 $HOME 边界
+//    已随边界移除而不再使用，mock 保留给其它依赖）。
 //  - storageClient mock 为内存 Map（跨用例持久 → __clearExternalFolderCache）。
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,16 +113,17 @@ describe('externalFolderStore.addFolder (drop path)', () => {
     expect(storageMock.mem.get('externalFolders')).toEqual([`${HOME}/dropped`]);
   });
 
-  it('rejects duplicates, out-of-home, missing', async () => {
+  it('rejects duplicates and missing; accepts folders outside $HOME', async () => {
     seedFolder(`${HOME}/a`, []);
+    seedFolder('/etc', []);
     expect(await useExternalFolderStore.getState().addFolder(`${HOME}/a`)).toBe(true);
     // duplicate
     expect(await useExternalFolderStore.getState().addFolder(`${HOME}/a`)).toBe(false);
-    // outside $HOME
-    expect(await useExternalFolderStore.getState().addFolder('/etc')).toBe(false);
+    // outside $HOME is allowed now (boundary removed, fs scope covers **)
+    expect(await useExternalFolderStore.getState().addFolder('/etc')).toBe(true);
     // missing on disk
     expect(await useExternalFolderStore.getState().addFolder(`${HOME}/nope`)).toBe(false);
-    expect(useExternalFolderStore.getState().folders).toHaveLength(1);
+    expect(useExternalFolderStore.getState().folders).toHaveLength(2);
   });
 });
 

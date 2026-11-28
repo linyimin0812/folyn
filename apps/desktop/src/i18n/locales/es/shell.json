@@ -20,7 +20,14 @@
   },
   "commandPalette": {
     "placeholder": "Buscar comandos o archivos…",
-    "noMatch": "Sin coincidencias"
+    "noMatch": "Sin coincidencias",
+    "path": {
+      "statusFile": "Archivo",
+      "statusFolder": "Carpeta",
+      "statusMissing": "La ruta no existe",
+      "statusInaccessible": "No se puede acceder a la ruta",
+      "completions": "Autocompletado de rutas"
+    }
   },
   "gitPanel": {
     "title": "Sincronizar \"{{name}}\" con GitHub",

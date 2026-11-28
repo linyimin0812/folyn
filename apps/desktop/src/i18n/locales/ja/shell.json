@@ -20,7 +20,14 @@
   },
   "commandPalette": {
     "placeholder": "コマンドやファイルを検索…",
-    "noMatch": "一致なし"
+    "noMatch": "一致なし",
+    "path": {
+      "statusFile": "ファイル",
+      "statusFolder": "フォルダー",
+      "statusMissing": "パスが存在しません",
+      "statusInaccessible": "パスにアクセスできません",
+      "completions": "パス補完"
+    }
   },
   "gitPanel": {
     "title": "\"{{name}}\"をGitHubに同期",
