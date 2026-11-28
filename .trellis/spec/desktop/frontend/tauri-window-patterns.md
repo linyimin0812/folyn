@@ -682,7 +682,14 @@ area rect and the scale factor.
   **appData-scoped** fs grant: `fs:allow-mkdir`, `fs:allow-exists`, `fs:allow-read-file`,
   `fs:allow-read-text-file`, `fs:allow-write-file`, `fs:allow-write-text-file`,
   `fs:create-app-specific-dirs`, `fs:scope-appdata-recursive`. Do NOT grant
-  `fs:scope-home-recursive` or any vault scope — the chat is vault-free per the PRD. ACL
+  `fs:scope-home-recursive` or any vault scope — the chat is vault-free per the PRD. (Scope
+  note, PRD 11-28-open-external-path: the panel search's path mode resolves TYPED absolute
+  paths in-realm — `stat` for the ✓/✗ status row, `readDir` for completions — so
+  `capabilities/pet-panel.json` now carries `fs:allow-stat` + `fs:allow-read-dir` and
+  REPLACED `fs:scope-appdata-recursive` with an unrestricted `fs:scope "**"` (subsumes
+  appdata). The appdata-only advice above describes what the CHAT needs, not the panel's
+  current scope; the path OPEN still routes cross-window — the panel `emit`s and the MAIN
+  window's `openExternalPaths` does the reading.) ACL
   permissions are **per-window-label**: the main window's shell/fs grant in
   `capabilities/default.json` does NOT extend to `pet-panel`; the panel must carry its own
   identical shell sidecar grant. Earlier drafts said "the panel frontend only needs
@@ -757,7 +764,8 @@ area rect and the scale factor.
 | `emit('pet://menu-action', …)` from the panel | `@tauri-apps/api/event` | `core:event:allow-emit` on `pet-panel` | launcher button looks clicked but main window never receives the action |
 | chat: spawn `claude` CLI via `CliAdapter` | `@tauri-apps/plugin-shell` `spawn`/`execute` | `shell:allow-spawn` + `shell:allow-execute` on `pet-panel` (scoped to `claude-cli` sidecar, same `/bin/sh` + `args: true` as main window) | `[错误] Command plugin: shell\|spawn not allowed by ACL` on first `send()` — chat inert |
 | chat: stream stdin / kill process | shell `stdinWrite` / `kill` | `shell:allow-stdin-write` + `shell:allow-kill` on `pet-panel` | stream hangs / stop button no-ops |
-| chat: read/write the neutral `workingDir` under appData | `@tauri-apps/plugin-fs` | `fs:allow-mkdir` + `fs:allow-exists` + `fs:allow-read-file` + `fs:allow-read-text-file` + `fs:allow-write-file` + `fs:allow-write-text-file` + `fs:create-app-specific-dirs` + `fs:scope-appdata-recursive` on `pet-panel` (appData-scoped only; NO vault scope) | adapter `start()` fails to create/use the workingDir |
+| chat: read/write the neutral `workingDir` under appData | `@tauri-apps/plugin-fs` | `fs:allow-mkdir` + `fs:allow-exists` + `fs:allow-read-file` + `fs:allow-read-text-file` + `fs:allow-write-file` + `fs:allow-write-text-file` + `fs:create-app-specific-dirs` on `pet-panel` (the former `fs:scope-appdata-recursive` was subsumed by the unrestricted `fs:scope "**"` below; the chat itself still only touches appData) | adapter `start()` fails to create/use the workingDir |
+| search path mode: `stat` / `readDir` TYPED absolute paths in-realm (PRD 11-28-open-external-path) | `@tauri-apps/plugin-fs` | `fs:allow-stat` + `fs:allow-read-dir` + `fs:scope "**"` on `pet-panel` (the open itself routes cross-window via `pet://bubble-action`-style `emit` → main window `openExternalPaths`) | status row always shows ✗ missing; completions list stays empty |
 | Esc / close-button / second-click dismiss | custom `invoke('pet_panel_hide')` | none | n/a |
 | fullscreen guard before show | `invoke('pet_cursor_probe')` → `main_fullscreen` | none | n/a |
 | on-screen position clamp | `invoke('pet_get_work_area')` + TS `computePanelPosition` | none | n/a |

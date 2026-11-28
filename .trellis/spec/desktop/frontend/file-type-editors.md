@@ -43,9 +43,14 @@ const handler: FileTypeProvider = {
 **What**: the mode a file opens in is resolved in `openFile`
 (`services/editorIoService.ts`) as `options.viewMode ?? getDefaultMode(handler)`.
 Every open entry point (file tree, global search, doc links, drag-drop /
-Open-With / external picker, session restore) goes through `openFile` without
+Open-With / external picker / typed-path input (⌘P path mode + pet-panel
+search path mode), session restore) goes through `openFile` without
 an override, so the handler's `defaultMode` IS the de-facto default for every
-entry point. Only the create-new-file flow (`SidebarActions.confirmNewItem` →
+entry point. Typed paths resolve through the shared
+`services/pathInputService.ts` + `hooks/usePathQuery.ts` pipeline (path-shaped
+detection reuses `isExternalPath`; dirs register as external folders via
+`openExternalPaths`, which now accepts ANY absolute path — the $HOME-only
+guard was removed with PRD 11-28-open-external-path). Only the create-new-file flow (`SidebarActions.confirmNewItem` →
 `handleFileClick(path, name, { viewMode })`) passes an override — a freshly
 created markdown doc opens `'split'` (the user is about to write), while an
 existing md opens `'preview'` (reading-first). The override uses
@@ -56,6 +61,23 @@ Open-With preference routing .md elsewhere is respected.
 look like"; a per-entry-point default would need ~30 `openFile` call sites to
 each decide, and the create-flow is the only caller that knows the file is
 new (the file already exists on disk by the time it is opened).
+
+### Common Mistake: `/`-only basename in tab/file names
+
+**Symptom**: a Windows path opened via any external channel (`C:\Users\x\notes.md`)
+produces a tab whose title is the FULL path instead of `notes.md`.
+
+**Cause**: extracting the name with `p.slice(p.lastIndexOf('/') + 1)` (or
+`basename`-style `/`-only splitting). Since the $HOME guard was removed,
+absolute Windows paths flow through `openExternalPaths`/`openFile` on every
+channel, and backslashes survive `normalizePathQuery` by design (the
+unescape rule only strips `\` before space/quote/backslash).
+
+**Fix / Prevention**: always take `Math.max(p.lastIndexOf('/'),
+p.lastIndexOf('\\')) + 1` before slicing. Same pattern applies anywhere a
+user-supplied path is reduced to a display name (e.g. `CliSettings.tsx`
+adapter paths). Regression test:
+`services/editorIoService.test.ts` → "windows path → tab name".
 
 **Behavior edges** (all intentional, tested in
 `services/editorIoService.openFileViewMode.test.ts`):
@@ -649,6 +671,81 @@ return isTauri() ? convertFileSrc(abs) : abs;
 
 `@tiptap/extension-table` ships a `TableKit` (bundles Table + TableRow + TableCell + TableHeader). Configure `{ table: { allowTableNodeSelection: true } }` (note the nested `table:` — `TableKitOptions` is `{ table, tableCell, tableHeader, tableRow }`, NOT flat). Toolbar buttons: a always-visible "Insert table" (`insertTable({ rows: 2, cols: 2, withHeaderRow: true })`) + a small cell-context set (add/del col/row, toggle header row, delete table) shown only when `editor.isActive('table')`. Table styling via `[&_.ProseMirror_table]` Tailwind arbitrary selectors (borders, `border-collapse`, cell padding, header `bg-surf2`).
 
+### Markdown source smart-paste (convert or keep raw)
+
+Pasting **plain-text-only** clipboard content (no `text/html` — e.g. text copied
+from a markdown/code editor, which never writes HTML) that looks like Markdown
+source prompts the user: convert it to rich text or keep the raw markdown
+(`MarkdownConvertDialog`, mirrors `TableConvertDialog` including Enter=convert,
+Esc=keep-raw, a "remember" checkbox reset on every open). File layout in
+`extensions/rich-text/src/`: `markdownPasteDetect.ts` (scoring heuristic),
+`markdownToTiptap.ts` (whole-document mdast→JSONContent converter),
+`markdownPaste.ts` (extension + `onMarkdownPaste` host hook),
+`dialogs/MarkdownConvertDialog.tsx`.
+
+**Paste priority chain** (registration order in `getRichTextExtensions`;
+same-priority PM plugins run in registration order, `false` falls through to
+the next): `RichTextImage` (image files) → `MarkdownTablePaste` (pure markdown
+/TSV/CSV table → silent convert, no prompt) → `MarkdownPaste` (this flow). A
+pure markdown-table clipboard never reaches `MarkdownPaste` (the detector also
+deliberately stays quiet on pipe tables), and a mixed document containing a
+table converts as one document (tables delegate to `markdownTableToTiptap`
+cell builders via the shared `makeCell`/`mdastInlineToTiptap` exports of
+`markdownTable.ts` — ONE inline mapping, no drift between the flows).
+
+**Three-state protocol** (mirrors `onTablePaste`): the host returns
+`'ask' | 'convert' | 'text'` from `onMarkdownPaste`; the mode is persisted
+under the extension storage key `markdownPasteMode` — a SEPARATE key from the
+table flow's `tablePasteMode`, loaded async into a state mirror + ref (same
+three-part pattern as the table flow in `RichTextEditor.tsx`). Dispatch has a
+**single site**: on remembered `'convert'` the EXTENSION inserts the converted
+blocks itself; the host merely reports its mode and dispatches only on dialog
+resolve. (The table flow now follows the same single-dispatch-site contract —
+host reports the mode, the extension is the dispatch site on remembered
+`'convert'`; its former host+extension double dispatch was a real
+double-insert, fixed when this markdown flow's review caught it.)
+
+**Bypasses** (all checked BEFORE the host hook fires, so a bypassed paste
+never opens a dialog): shift-paste (`view.input.shiftKey` — the exact flag
+prosemirror-view's own `editHandlers.paste` reads for plain-text paste;
+ClipboardEvent carries no modifier props in the DOM spec, hence a guarded
+structural cast), code-block selection (`$from.parent.type.spec.code` —
+PM's own check), `text/html` present, detection miss.
+
+**Detection heuristic** (`markdownPasteDetect.ts`, pure): any ONE block-level
+signal (ATX heading, code fence, list marker, task list, blockquote, setext
+underline, thematic break, frontmatter fence) OR ≥2 inline signals
+(`**bold**` / `_em_` / `` `code` `` / `[t](url)`; code spans are blanked before
+counting so emphasis inside them doesn't double-count). Anchored at
+line-start with ≤3 leading spaces — stray `*`, mid-sentence `#`, `3.14`,
+`snake_case` stay prose (false positives hijack ordinary pastes into a
+dialog). The whole text is scanned, not just the first line.
+
+**Converter** (`markdownToTiptap.ts`, pure, remark-parse+gfm+math): headings,
+paragraph+inline marks, lists/task lists, code blocks (lowlight, `language`
+attr, null = auto), blockquotes, hr, tables (via `makeCell`), images (Image
+is a BLOCK node here — paragraphs split around images; images in headings
+degrade to alt text), `inlineMath`/`blockMath` (attrs `{ latex }`, remark-math
+v6 `value` → latex). listItem/taskItem content is `paragraph block*`, so an
+item opening with another block gets `ensureParagraphFirst` prepended.
+Unknown/unmapped constructs (container directives, raw HTML) flatten to
+paragraph text — never dropped. Frontmatter is stripped before parse
+(`stripYamlFrontmatter`; remark has no frontmatter support — unstripped `---`
+misparses as thematic break + setext heading). Output is asserted
+schema-valid in tests via `getSchema(...).nodeFromJSON + node.check()` (a
+violation would make tiptap's `insertContent` silently drop content).
+
+**Keep-raw must insert text VERBATIM**: `insertContent(<string>)` routes the
+string through tiptap's DOMParser — markdown source carrying inline HTML
+(`<br>`, `<b>x</b>`, `<img …>`) would be mangled into hardBreak/bold/Image
+nodes. The keep-raw arm and the convert-failure fallback use
+`insertRawMarkdownText` — `insertContent({ type: 'text', text })`, which takes
+tiptap's `isOnlyTextContent` fast path (`tr.insertText`) and lands the string
+literally. (The table flow's keep-raw arm still inserts the raw string —
+latent same issue, table text rarely contains HTML; fix if it bites.)
+
+`markdownPasteMode` has no reset UI once remembered (same as the table flow).
+
 ### Link modal (no `window.prompt`)
 
 The link button uses a small inline React modal (local `useState` + a URL input + OK/Cancel), NOT `window.prompt` — userscripts can intercept `window.prompt` and the codebase avoids it (see `PetSettings.tsx`). Tauri-only bits (file picker, fs read) are gated on `isTauri()`.
@@ -661,11 +758,11 @@ The link button uses a small inline React modal (local `useState` + a URL input 
 
 tiptap is tree-shakeable per-extension; `@tiptap/starter-kit` + `extension-task-list/item` + `extension-table` family + `extension-image` are direct deps. `@dbml/core`'s 15MB chunk still dominates the bundle; tiptap additions are negligible by comparison, so no `React.lazy` is wired yet (upgrade path: `React.lazy(() => import('./RichTextEditor'))` + Suspense if first-paint regresses).
 
-Reference: `apps/desktop/src/components/file-types/rich-text/RichTextEditor.tsx`, `RichTextToolbar.tsx`, `RichTextImage.tsx`, `richTextContent.ts`, `index.ts`; `apps/desktop/src/utils/imageUploader.ts` (LocalFileStrategy precedent), `apps/desktop/src/components/file-types/markdown/MarkdownPreview.tsx` (`VaultImage` + `convertFileSrc`), `apps/desktop/src/components/file-types/previewPath.ts` (`resolveAssetBase`), `apps/desktop/src/store/vaultConfigStore.ts` (`imagePath`).
+Reference: `extensions/rich-text/src/RichTextEditor.tsx`, `RichTextToolbar.tsx`, `RichTextImage.tsx`, `RichTextMathModal.tsx`, `richTextContent.ts`, `markdownTable.ts`, `markdownTablePaste.ts`, `markdownPaste.ts` (see “Markdown source smart-paste” above), `index.tsx` (provider+`getRichTextExtensions`); `apps/desktop/src/utils/imageUploader.ts` (LocalFileStrategy precedent), `apps/desktop/src/components/file-types/markdown/MarkdownPreview.tsx` (`VaultImage` + `convertFileSrc`), `apps/desktop/src/components/file-types/previewPath.ts` (`resolveAssetBase`), `apps/desktop/src/store/vaultConfigStore.ts` (`imagePath`).
 
 ### Out of scope (explicit MVP boundary)
 
-- Markdown ↔ rich-text conversion / import-export.
+- Markdown ↔ rich-text conversion / import-export — EXCEPT the paste-direction smart prompt: pasting plain-text-only markdown source into a `.rt` file offers convert-or-keep-raw (see “Markdown source smart-paste” above). Rich-text → markdown export (`.rt` → `.md`), and md import beyond paste, remain out of scope.
 - Collaboration / multi-user / real-time sync.
 - Image cropping/recompression (only original bytes persisted).
 - Color/highlight/Mention/Timeline beyond Tier 1+2+3+Image+Table.
