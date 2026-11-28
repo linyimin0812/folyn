@@ -50,7 +50,9 @@ entry point. Typed paths resolve through the shared
 `services/pathInputService.ts` + `hooks/usePathQuery.ts` pipeline (path-shaped
 detection reuses `isExternalPath`; dirs register as external folders via
 `openExternalPaths`, which now accepts ANY absolute path — the $HOME-only
-guard was removed with PRD 11-28-open-external-path). Only the create-new-file flow (`SidebarActions.confirmNewItem` →
+guard was removed with PRD 11-28-open-external-path). External files opened
+this way are ALSO registered in the Files-panel 外部/external section (see
+"Sidebar external section contract" below). Only the create-new-file flow (`SidebarActions.confirmNewItem` →
 `handleFileClick(path, name, { viewMode })`) passes an override — a freshly
 created markdown doc opens `'split'` (the user is about to write), while an
 existing md opens `'preview'` (reading-first). The override uses
@@ -61,6 +63,27 @@ Open-With preference routing .md elsewhere is respected.
 look like"; a per-entry-point default would need ~30 `openFile` call sites to
 each decide, and the create-flow is the only caller that knows the file is
 new (the file already exists on disk by the time it is opened).
+
+### Sidebar external section contract
+
+The Files panel renders ONE unified external section (folders + files,
+`components/sidebar/ExternalSection.tsx`), pinned between the search box and
+the vault tree (`shrink-0`, own `max-h` + overflow) so it stays visible
+without scrolling when the vault tree is long. Registration contract:
+
+- `openExternalPaths`' file branch (and ONLY it — clicking a file inside a
+  registered external-folder tree does NOT re-register) calls
+  `store/externalFileStore.ts` `addFile(path)`: dedupe by exact path, MRU
+  move-to-front, persisted via `storageClient` key `externalFiles`.
+- `init()` (FilesPanel mount) re-verifies each path with `exists()` —
+  sequentially awaited (vitest vi.mock + concurrent dynamic-import trap) —
+  and trim-persists, so deleted files drop out.
+- Rows whose path is under a registered external folder are NOT rendered
+  (they are reachable in that folder's tree; separator-agnostic prefix
+  check `p === f.path || p.startsWith(f.path + '/') ||
+  p.startsWith(f.path + '\\')`); removing the folder re-exposes the row.
+- Row click → `openFile(path, name)` — same no-override entry contract as
+  every other open; `×` removes the list entry only (tabs untouched).
 
 ### Common Mistake: `/`-only basename in tab/file names
 
@@ -73,10 +96,13 @@ absolute Windows paths flow through `openExternalPaths`/`openFile` on every
 channel, and backslashes survive `normalizePathQuery` by design (the
 unescape rule only strips `\` before space/quote/backslash).
 
-**Fix / Prevention**: always take `Math.max(p.lastIndexOf('/'),
-p.lastIndexOf('\\')) + 1` before slicing. Same pattern applies anywhere a
-user-supplied path is reduced to a display name (e.g. `CliSettings.tsx`
-adapter paths). Regression test:
+**Fix / Prevention**: use the shared util `utils/leafName.ts` —
+`leafName(absPath)` trims trailing separators, then takes
+`Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1` (no separator →
+whole string). All path→display-name call sites (`editorIoService.openExternalPaths`,
+`externalFolderStore`, `externalFileStore`) go through it — do NOT inline the
+formula again. Same pattern applies anywhere a user-supplied path is reduced
+to a display name (e.g. `CliSettings.tsx` adapter paths). Regression test:
 `services/editorIoService.test.ts` → "windows path → tab name".
 
 **Behavior edges** (all intentional, tested in
