@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 40
+- **Total Sessions**: 41
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1447 | Active |
+| `journal-1.md` | ~1482 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 41 | 2026-11-29 | 修复 CI:桌宠搜索结果 ref handle 类型不匹配 | `2b468c69`, `21aa6dc8` | `master` |
 | 40 | 2026-11-29 | 拖拽外部文件/文件夹导入到 vault 文件夹 | `c124903d`, `a9d9a450`, `e03bd240` | `master` |
 | 39 | 2026-11-29 | 编辑器空状态：中央打开入口 + Mermaid 试用示例 | `481183de`, `d5851468` | `master` |
 | 38 | 2026-11-29 | 富文本粘贴 markdown 源码:转富文本/保留原文对话框 | `ee5757ef`, `620a88d0` | `master` |

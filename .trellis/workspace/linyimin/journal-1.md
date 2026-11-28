@@ -1445,3 +1445,38 @@ Files 面板「外部」区块四类行(外部文件夹根行、树子目录/子
 ### Next Steps
 
 - None - task complete
+
+
+## Session 41: 修复 CI:桌宠搜索结果 ref handle 类型不匹配
+
+**Date**: 2026-11-29
+**Task**: 修复 CI:桌宠搜索结果 ref handle 类型不匹配
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+CI tsc -b 在 PetPanelApp.tsx L1019 报 TS2322:同一 searchResultsRef 服务 <PetPathSearchResults> 与 <PetPanelSearchResults> 两个 forwardRef 组件,但 ref 泛型用了 PetPanelSearchResultsHandle(completeSelection 可选),RefObject 协变下可选方法不可赋给 PetPathSearchResultsHandle 的必选方法。引入于 5c377ae9(open-external-path v1)——本地会话按仓库规则从不跑全项目 tsc,故只在 CI 暴露。修复:ref 泛型换成结构超集 PetPathSearchResultsHandle(必选方法满足可选,两个 ref= 落点均可赋值),仅 PetPanelApp.tsx 三处小改(import 换类型 + useRef 泛型),L995/L1005 的 completeSelection?.() 可选链保持不动(运行时普通结果组件确实没有该方法,?. 是正确防护)。行为回归 55/55 全绿(PetPanelApp 42 + PetPathSearchResults 13);trellis-check 零发现。spec 更新:type-safety.md 新增 'Shared refs across forwardRef components' 一节,记录「单一 ref 服务多个 forwardRef 组件时泛型必须选成员最全的 handle + 这类错误只在 CI 暴露、编辑期靠推理」的规则。提交 2b468c69(fix)/21aa6dc8(docs spec),已推送,CI 复验 tsc -b。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2b468c69` | (see git log) |
+| `21aa6dc8` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
