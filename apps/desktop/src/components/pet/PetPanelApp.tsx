@@ -16,13 +16,11 @@ import {
 } from './petPosition';
 import { AiPanel } from '@/components/ai/AiPanel';
 import { PetSearchRecents } from './PetSearchRecents';
-import {
-  PetPanelSearchResults,
-  type PetPanelSearchResultsHandle,
-} from './PetPanelSearchResults';
+import { PetPanelSearchResults } from './PetPanelSearchResults';
 import {
   isPetPathModeQuery,
   PetPathSearchResults,
+  type PetPathSearchResultsHandle,
 } from './PetPathSearchResults';
 import { usePathQuery } from '@/hooks/usePathQuery';
 import { useVaultStore } from '@/store/vaultStore';
@@ -124,7 +122,7 @@ export function PetPanelApp() {
   const setPetPanelPosition = usePetStore((s) => s.setPetPanelPosition);
   const setPetPanelSize = usePetStore((s) => s.setPetPanelSize);
   // Imperative keyboard controls for the search results (Arrow/Enter).
-  const searchResultsRef = useRef<PetPanelSearchResultsHandle>(null);
+  const searchResultsRef = useRef<PetPathSearchResultsHandle>(null);
   // Search input element — focused when the panel is summoned via the
   // global shortcut (`pet://panel-focus-search`), so the user can type
   // immediately. See the listener below.
