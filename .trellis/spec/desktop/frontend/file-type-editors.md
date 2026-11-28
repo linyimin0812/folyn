@@ -52,17 +52,25 @@ detection reuses `isExternalPath`; dirs register as external folders via
 `openExternalPaths`, which now accepts ANY absolute path — the $HOME-only
 guard was removed with PRD 11-28-open-external-path). External files opened
 this way are ALSO registered in the Files-panel 外部/external section (see
-"Sidebar external section contract" below). Only the create-new-file flow (`SidebarActions.confirmNewItem` →
-`handleFileClick(path, name, { viewMode })`) passes an override — a freshly
-created markdown doc opens `'split'` (the user is about to write), while an
-existing md opens `'preview'` (reading-first). The override uses
-`detectFileType(path) === 'markdown'`, not a bare extension check, so an
-Open-With preference routing .md elsewhere is respected.
+"Sidebar external section contract" below). Only two flows know the file they open is freshly created and pass an override:
+the create-new-file flow (`SidebarActions.confirmNewItem` →
+`handleFileClick(path, name, { viewMode })`), where a freshly created markdown
+doc opens `'split'` (the user is about to write) while an existing md opens
+`'preview'` (reading-first); and the demo-example first open (empty-state
+「试用示例」 button → `work-area/exampleDoc.ts` → `openExternalPaths([path],
+{ viewMode: 'split' })`), which writes `~/.folyn/examples/folyn-demo.md`
+(write-if-missing) before opening. Both overrides use
+`detectFileType(path) === 'markdown'`-equivalent context (the example file is
+`folyn-demo.md`), not a bare extension check, so an Open-With preference
+routing .md elsewhere is respected. `openExternalPaths`' optional
+`opts?.viewMode` (editorIoService.ts) forwards ONLY to the file branch and
+ONLY when the tab is created — re-opening an existing tab restores its saved
+mode; callers that pass no opts get byte-identical legacy behavior.
 
 **Why**: `defaultMode` is the single knob for "what does opening this type
 look like"; a per-entry-point default would need ~30 `openFile` call sites to
-each decide, and the create-flow is the only caller that knows the file is
-new (the file already exists on disk by the time it is opened).
+each decide, and only flows that just created the file on disk know it is new
+(the demo example and create-new-file both write the file before opening it).
 
 ### Sidebar external section contract
 
