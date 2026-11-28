@@ -188,3 +188,28 @@ Render-time fallback to a global default handles the "no value yet" case.
 
 **Don't**: Mark the field required and `as` cast at the read site. The cast
 hides the legacy-data gap and will crash on the first user who upgrades.
+
+---
+
+## Shared refs across forwardRef components
+
+When ONE ref is passed to multiple `forwardRef` components (PetPanelApp's
+`searchResultsRef` feeds both `<PetPathSearchResults>` and
+`<PetPanelSearchResults>`), type it with the handle that has the MOST
+required members. `RefObject<T>` is covariant in `T`: the richest handle is
+assignable to every weaker ref prop; the reverse fails (optional method is
+not assignable to a required method).
+
+```tsx
+// Wrong — satisfies only the weaker ref prop; <PetPathSearchResults ref={ref}>
+// fails TS2322 (completeSelection is optional here, required there).
+const ref = useRef<PetPanelSearchResultsHandle>(null);
+
+// Correct — required completeSelection satisfies both handles.
+const ref = useRef<PetPathSearchResultsHandle>(null);
+```
+
+Local sessions never run whole-project `tsc` (repo rule), so this class of
+error surfaces ONLY in CI — resolve shared-ref typing by reasoning at edit
+time. Keep `?.()` call sites as runtime guards when a weaker component may
+mount without the method (the type claims presence; runtime disagrees).
