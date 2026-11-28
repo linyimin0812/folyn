@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/desktop/frontend/type-safety.md", "reason": "handle 接口的可选方法约定(optional capability methods)与本次 ref 泛型选择的类型安全依据"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "forwardRef + handle 组件的既有模式,确认 import/ref 改动符合组件规范"}

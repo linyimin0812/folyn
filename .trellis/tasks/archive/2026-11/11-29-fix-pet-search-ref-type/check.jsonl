@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/desktop/frontend/type-safety.md", "reason": "复核 ref 类型协变修复是否守住类型安全规则(无 any/断言)"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "测试与质量核验标准(pet 相关 vitest 必须从 repo ROOT 跑)"}
