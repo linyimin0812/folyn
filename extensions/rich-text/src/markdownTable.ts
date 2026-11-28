@@ -3,11 +3,14 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { JSONContent } from '@tiptap/react';
 import type { ColumnAlignment, ParsedCsvTable, ParsedMarkdownTable, ParsedTsvTable } from '@folyn/markdown-table';
-// Minimal structural shape of a remark (mdast) inline node. Defined locally
-// instead of importing `@types/mdast` so no extra type-only package needs to
-// be hoisted into the desktop node_modules. Only the fields the inline
-// converter reads are present.
-interface MdastInlineNode {
+/**
+ * Minimal structural shape of a remark (mdast) inline node. Defined locally
+ * instead of importing `@types/mdast` so no extra type-only package needs to
+ * be hoisted into the desktop node_modules. Only the fields the inline
+ * converter reads are present. Exported for markdownToTiptap.ts, whose
+ * MdastNode extends it for block-level conversion.
+ */
+export interface MdastInlineNode {
   type: string;
   value?: string;
   url?: string;
@@ -28,6 +31,9 @@ interface MdastInlineNode {
 // Detection, row parsing and Markdown rendering live in @folyn/markdown-table
 // (shared with the host's Markdown editor); this file only builds the
 // tiptap nodes.
+// markdownToTiptap.ts (whole-document markdown paste) reuses the inline
+// converter, the local mdast shape and makeCell below, so cells/paragraphs/
+// headings share ONE inline mapping — no drift between the flows.
 
 // A tiptap mark in JSON form. JSONContent.marks[] requires `type` to be a
 // required string (JSONContent's own type makes it optional at the top level),
@@ -67,7 +73,12 @@ export function cellToInlineContent(cell: string): JSONContent[] {
   return inline;
 }
 
-function mdastInlineToTiptap(node: MdastInlineNode): JSONContent[] {
+/**
+ * Convert one mdast inline node to tiptap inline JSONContent. Exported for
+ * markdownToTiptap.ts (paragraph/heading inline content shares this mapping
+ * with table cells).
+ */
+export function mdastInlineToTiptap(node: MdastInlineNode): JSONContent[] {
   switch (node.type) {
     case 'text': {
       return [{ type: 'text', text: node.value ?? '' }];
@@ -103,6 +114,13 @@ function mdastInlineToTiptap(node: MdastInlineNode): JSONContent[] {
     }
     case 'break': {
       return [{ type: 'hardBreak' }];
+    }
+    case 'inlineMath': {
+      // ponytail: remark-math inline node — maps to the Mathematics
+      // extension's inlineMath node (latex attr). Only present when the
+      // caller ran remark-math; the table-cell pipeline does not, so this
+      // arm never fires there.
+      return [{ type: 'inlineMath', attrs: { latex: node.value ?? '' } }];
     }
     case 'image':
     case 'imageReference': {
@@ -143,7 +161,12 @@ function applyMark(node: JSONContent, mark: MarkJSON): JSONContent {
 
 // ── markdown table → tiptap table node ────────────────────────────────────
 
-function makeCell(content: JSONContent[], isHeader: boolean, align: ColumnAlignment): JSONContent {
+/**
+ * Build one tableHeader/tableCell JSONContent wrapping a paragraph. Exported
+ * for markdownToTiptap.ts so whole-document table conversion emits the exact
+ * same cell shape (align attr + paragraph wrapper) as the table-paste flow.
+ */
+export function makeCell(content: JSONContent[], isHeader: boolean, align: ColumnAlignment): JSONContent {
   const paragraph: JSONContent = {
     type: 'paragraph',
     content: content.length > 0 ? content : undefined,

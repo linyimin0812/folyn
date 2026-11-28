@@ -18,6 +18,7 @@ import { RichTextTableCell, RichTextTableHeader } from './RichTextTableCell';
 import { RichTextImage, type ImagePasteHandler } from './RichTextImage';
 import { RichTextSlashExtension } from './RichTextSlashExtension';
 import { MarkdownTablePaste, type TablePasteHandler } from './markdownTablePaste';
+import { MarkdownPaste, type MarkdownPasteHandler } from './markdownPaste';
 
 // ponytail: one lowlight instance shared by editor + export pipeline
 // (getRichTextExtensions is called by both, and richtext.ts imports this
@@ -69,6 +70,13 @@ export interface RichTextExtensionsOptions {
    * it (no live editor, no paste).
    */
   onTablePaste?: TablePasteHandler;
+  /**
+   * When provided (live editor only), a Markdown SOURCE paste (plain text with
+   * no text/html that scores as markdown-like) routes here so the host can
+   * show the MarkdownConvertDialog: convert to rich text or keep the raw
+   * markdown. Export pipeline omits it (no live editor, no paste).
+   */
+  onMarkdownPaste?: MarkdownPasteHandler;
 }
 
 /**
@@ -84,7 +92,7 @@ export interface RichTextExtensionsOptions {
  * generateHTML only emits the node's static HTML, not NodeView output.
  */
 export function getRichTextExtensions(options: RichTextExtensionsOptions = {}): Extensions {
-  const { onMathEdit, onImagePaste, onTablePaste } = options;
+  const { onMathEdit, onImagePaste, onTablePaste, onMarkdownPaste } = options;
   return [
     StarterKit.configure({ codeBlock: false }),
     CodeBlockLowlight.configure({
@@ -123,6 +131,14 @@ export function getRichTextExtensions(options: RichTextExtensionsOptions = {}): 
     // RichTextImage so image-file paste wins; only fires on plain-text
     // clipboard with no HTML table (ProseMirror already parses <table> HTML).
     MarkdownTablePaste.configure({ onTablePaste }),
+    // ponytail: smart paste → generic Markdown source detection. Registered
+    // AFTER MarkdownTablePaste (same-priority plugins run in registration
+    // order and `false` falls through), so a pure markdown-TABLE clipboard is
+    // consumed by the table flow first (direct conversion, no prompt); only
+    // non-table markdown source reaches this plugin. Also gated on
+    // plain-text-only clipboards (text/html present → fall through) and
+    // shift-paste (the paste-as-text gesture).
+    MarkdownPaste.configure({ onMarkdownPaste }),
     RichTextSlashExtension,
   ];
 }

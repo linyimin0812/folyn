@@ -298,5 +298,12 @@
   "presentation": {
     "enter": "プレゼンテーションモード (Ctrl/Cmd+Shift+F5)",
     "exitHint": "全画面モードを終了するには ESC を押してください"
+  },
+  "markdownPaste": {
+    "convertTitle": "Markdownが検出されました",
+    "convertMessage": "クリップボードの内容がMarkdownソースのようです。変換しますか？",
+    "rememberChoice": "今後確認しない",
+    "keepRaw": "Markdown原文を保持",
+    "convert": "リッチテキストに変換"
   }
 }

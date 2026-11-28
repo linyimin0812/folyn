@@ -298,5 +298,12 @@
   "presentation": {
     "enter": "Mode présentation (Ctrl/Cmd+Maj+F5)",
     "exitHint": "Appuyez sur ÉCHAP pour quitter le mode plein écran"
+  },
+  "markdownPaste": {
+    "convertTitle": "Markdown détecté",
+    "convertMessage": "Le contenu du presse-papiers ressemble à du Markdown. Convertir ?",
+    "rememberChoice": "Ne plus demander",
+    "keepRaw": "Conserver le Markdown original",
+    "convert": "Convertir en texte enrichi"
   }
 }

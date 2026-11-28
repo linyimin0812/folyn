@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, type JSONContent } from '@tiptap/react';
 import { useTranslation } from 'react-i18next';
 import { moveTableRow, moveTableColumn, CellSelection, selectedRect } from '@tiptap/pm/tables';
 import {
@@ -33,7 +33,9 @@ import { TableControlsOverlay, domCellToPos } from './TableControlsOverlay';
 import { TableMenu, type TableMenuItem } from './TableMenu';
 import { ImagePasteDialog, type ImageSaveConfig } from './dialogs/ImagePasteDialog';
 import { TableConvertDialog, type TableConvertChoice } from './dialogs/TableConvertDialog';
+import { MarkdownConvertDialog, type MarkdownConvertChoice } from './dialogs/MarkdownConvertDialog';
 import { dispatchTableNode, type TablePasteHandler } from './markdownTablePaste';
+import { insertMarkdownBlocks, insertRawMarkdownText, type MarkdownPasteHandler } from './markdownPaste';
 import {
   getStrategy,
   fileToBase64,
@@ -194,11 +196,101 @@ export function RichTextEditor({ content, onChange, filePath, vaultRoot = '' }: 
     setTableConvert({ visible: false, summary: '', tableNode: null, rawText: '', editor: null });
   };
 
+  // ponytail: smart paste → Markdown source convert dialog (rich-text path).
+  // When the MarkdownPaste extension detects markdown-like PLAIN text (no
+  // text/html on the clipboard), it calls onMarkdownPaste; we honor the saved
+  // markdownPasteMode ('ask'|'convert'|'text' — a SEPARATE key from
+  // tablePasteMode so the two smart-paste preferences are remembered
+  // independently) and, when 'ask', open the MarkdownConvertDialog. On
+  // resolve we insert the converted rich-text blocks (via insertMarkdownBlocks
+  // — insertContent handles cursor splitting) or replay the raw markdown
+  // text. The extension owns the dispatch for the remembered 'convert' mode
+  // (single dispatch site — the table handler follows the same contract
+  // since its double-insert fix), so we never dispatch inside
+  // onMarkdownPaste itself.
+  const [markdownPasteMode, setMarkdownPasteMode] = useState<'ask' | 'convert' | 'text'>('ask');
+  useEffect(() => {
+    let cancelled = false;
+    getApi().storage.get('markdownPasteMode').then((v) => {
+      if (cancelled) return;
+      if (v === 'convert' || v === 'text' || v === 'ask') setMarkdownPasteMode(v);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  const persistMarkdownPasteMode = useRef<(v: 'ask' | 'convert' | 'text') => void>(() => {});
+  persistMarkdownPasteMode.current = (v) => {
+    setMarkdownPasteMode(v);
+    void getApi().storage.set('markdownPasteMode', v).catch(() => {});
+  };
+  const markdownPasteModeRef = useRef(markdownPasteMode);
+  markdownPasteModeRef.current = markdownPasteMode;
+  const [markdownConvert, setMarkdownConvert] = useState<{
+    visible: boolean;
+    preview: string;
+    content: JSONContent[] | null;
+    rawText: string;
+    // The editor instance captured at paste time; useEditor is stable but
+    // keep the ref to avoid stale-closure races across rapid pastes.
+    editor: ReturnType<typeof useEditor> | null;
+  }>({ visible: false, preview: '', content: null, rawText: '', editor: null });
+  const onMarkdownPasteRef = useRef<MarkdownPasteHandler>(() => 'text');
+  onMarkdownPasteRef.current = (payload) => {
+    const mode = markdownPasteModeRef.current;
+    if (mode === 'convert') {
+      // The extension dispatches on 'convert' — we only report the mode.
+      return 'convert';
+    }
+    if (mode === 'text') {
+      return 'text';
+    }
+    // 'ask' → hold and show the dialog. The extension claims the paste
+    // (preventDefault) so we must replay either the converted blocks or the
+    // raw markdown text on resolve.
+    setMarkdownConvert({
+      visible: true,
+      preview: payload.preview,
+      content: payload.content,
+      rawText: payload.rawText,
+      editor,
+    });
+    return 'ask';
+  };
+
+  // ponytail: resolve the markdown-paste dialog — insert the converted blocks
+  // or replay the raw clipboard markdown, and persist the choice when
+  // "remember" is checked. The editor instance from useEditor inserts via
+  // insertContent; we use the captured editor at paste time, falling back to
+  // the live one.
+  const resolveMarkdownConvert = (choice: MarkdownConvertChoice) => {
+    const cap = markdownConvert;
+    const ed = cap.editor ?? editor;
+    if (choice.convert && cap.content && ed) {
+      if (!insertMarkdownBlocks(ed, cap.content)) {
+        // Schema rejected the converted JSON — fall back to the raw text so
+        // the paste never silently loses content (the extension does the
+        // same for its remembered-convert path).
+        insertRawMarkdownText(ed, cap.rawText);
+      }
+    } else if (ed && cap.rawText) {
+      // "Keep raw": insert the original markdown text as plain text at the
+      // current selection (preventDefault was called in the extension).
+      // insertRawMarkdownText passes a text-node JSONContent so tiptap's
+      // insertText path lands the string VERBATIM — insertContent(<string>)
+      // would parse it as HTML and mangle inline tags (`<br>` → hardBreak).
+      insertRawMarkdownText(ed, cap.rawText);
+    }
+    if (choice.remember) {
+      persistMarkdownPasteMode.current(choice.convert ? 'convert' : 'text');
+    }
+    setMarkdownConvert({ visible: false, preview: '', content: null, rawText: '', editor: null });
+  };
+
   const editor = useEditor({
     extensions: getRichTextExtensions({
       onMathEdit: (node, pos, kind) => mathEditRef.current(node, pos, kind),
       onImagePaste: (files, pos) => onImagePasteRef.current(files, pos),
       onTablePaste: (payload) => onTablePasteRef.current(payload),
+      onMarkdownPaste: (payload) => onMarkdownPasteRef.current(payload),
     }),
     content: deserializeToContent(content) ?? emptyDoc(),
     onUpdate: ({ editor }) => {
@@ -678,6 +770,11 @@ export function RichTextEditor({ content, onChange, filePath, vaultRoot = '' }: 
         visible={tableConvert.visible}
         summary={tableConvert.summary}
         onResolve={resolveTableConvert}
+      />
+      <MarkdownConvertDialog
+        visible={markdownConvert.visible}
+        preview={markdownConvert.preview}
+        onResolve={resolveMarkdownConvert}
       />
     </div>
     </VaultRootContext.Provider>

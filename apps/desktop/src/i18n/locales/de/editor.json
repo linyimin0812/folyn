@@ -298,5 +298,12 @@
   "presentation": {
     "enter": "Präsentationsmodus (Strg/Cmd+Umschalt+F5)",
     "exitHint": "Drücken Sie ESC, um den Vollbildmodus zu verlassen"
+  },
+  "markdownPaste": {
+    "convertTitle": "Markdown erkannt",
+    "convertMessage": "Der Inhalt der Zwischenablage sieht wie Markdown-Quelltext aus. Konvertieren?",
+    "rememberChoice": "Nicht mehr fragen",
+    "keepRaw": "Markdown-Quelltext behalten",
+    "convert": "In Rich Text umwandeln"
   }
 }

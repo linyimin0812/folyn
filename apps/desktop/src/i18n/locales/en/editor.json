@@ -305,5 +305,12 @@
   "presentation": {
     "enter": "Presentation mode (Ctrl/Cmd+Shift+F5)",
     "exitHint": "Press ESC to exit full-screen mode"
+  },
+  "markdownPaste": {
+    "convertTitle": "Markdown detected",
+    "convertMessage": "Clipboard content looks like Markdown source. Convert it?",
+    "rememberChoice": "Don't ask again",
+    "keepRaw": "Keep raw Markdown",
+    "convert": "Convert to rich text"
   }
 }

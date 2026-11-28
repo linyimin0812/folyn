@@ -305,5 +305,12 @@
   "presentation": {
     "enter": "演示模式 (Ctrl/Cmd+Shift+F5)",
     "exitHint": "若要退出全屏模式，请按 ESC"
+  },
+  "markdownPaste": {
+    "convertTitle": "检测到 Markdown",
+    "convertMessage": "剪贴板内容看起来是 Markdown 源文本，是否转换为富文本？",
+    "rememberChoice": "不再询问",
+    "keepRaw": "保留 Markdown 原文",
+    "convert": "转为富文本"
   }
 }

@@ -298,5 +298,12 @@
   "presentation": {
     "enter": "Modo presentación (Ctrl/Cmd+Shift+F5)",
     "exitHint": "Pulse ESC para salir del modo de pantalla completa"
+  },
+  "markdownPaste": {
+    "convertTitle": "Markdown detectado",
+    "convertMessage": "El contenido del portapapeles parece código Markdown. ¿Convertir?",
+    "rememberChoice": "No volver a preguntar",
+    "keepRaw": "Conservar Markdown original",
+    "convert": "Convertir a texto enriquecido"
   }
 }
