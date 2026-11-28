@@ -61,7 +61,13 @@
   "workArea": {
     "loading": "ファイルを開いています",
     "empty": {
-      "files": "開いているファイルなし"
+      "files": "開いているファイルなし",
+      "subtitle": "ローカルのファイルやフォルダを開くか、サンプルですぐに始められます",
+      "openExternal": "ファイルまたはフォルダを開く",
+      "tryExample": "サンプルを試す",
+      "hintDrag": "ウィンドウにファイルをドラッグ",
+      "hintPalette": "コマンドパレット (Cmd/Ctrl+P)",
+      "exampleCreateFailed": "サンプルの生成に失敗しました。もう一度お試しください。"
     },
     "unsupported": {
       "title": "未対応のファイル形式",

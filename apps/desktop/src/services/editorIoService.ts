@@ -578,8 +578,18 @@ async function restoreExternalTabs(): Promise<void> {
  *  never a silent no-op); files open as vault-independent external tabs.
  *  Always lands on the editor page so the Files panel / opened tab is
  *  visible. Returns the number of items handled. No-op (returns 0) when
- *  not running under Tauri. */
-export async function openExternalPaths(paths: string[]): Promise<number> {
+ *  not running under Tauri.
+ *
+ *  `opts.viewMode` (optional) is forwarded to `openFile` and only takes
+ *  effect when a NEW tab is created (a freshly generated demo doc opens
+ *  split); an existing tab keeps its saved mode, and the folder branch
+ *  ignores it. Omitted → the call is byte-identical to the legacy behavior
+ *  (no options object reaches openFile, so its no-opts toast path is
+ *  preserved). */
+export async function openExternalPaths(
+  paths: string[],
+  opts?: { viewMode?: ViewMode },
+): Promise<number> {
   if (!isTauri()) return 0;
   if (paths.length === 0) return 0;
   // Any external open lands on the editor page — that is where tabs and the
@@ -626,7 +636,12 @@ export async function openExternalPaths(paths: string[]): Promise<number> {
     // `/`-only lastIndexOf would hand openFile the FULL path as the tab
     // name (see utils/leafName — the shared implementation of this rule).
     const name = leafName(p);
-    await openFile(p, name);
+    // Only construct an options object when there is something to forward:
+    // openFile treats ANY truthy options as "caller handles errors" (it
+    // rethrows instead of toasting), so an always-present empty object would
+    // silently change the failure behavior of every legacy caller.
+    const fileOpts = opts?.viewMode ? { viewMode: opts.viewMode } : undefined;
+    await openFile(p, name, fileOpts);
     // Register in the sidebar's External section (MRU move-to-front). Best
     // effort — the file open is the primary outcome; registration is
     // wrapped so any failure stays non-blocking for the open flow.

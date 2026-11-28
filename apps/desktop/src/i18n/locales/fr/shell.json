@@ -61,7 +61,13 @@
   "workArea": {
     "loading": "Ouverture du fichier",
     "empty": {
-      "files": "Aucun fichier ouvert"
+      "files": "Aucun fichier ouvert",
+      "subtitle": "Ouvrez un fichier ou un dossier local, ou démarrez avec un exemple",
+      "openExternal": "Ouvrir un fichier ou un dossier",
+      "tryExample": "Essayer l'exemple",
+      "hintDrag": "Glissez des fichiers dans la fenêtre",
+      "hintPalette": "Palette de commandes (Cmd/Ctrl+P)",
+      "exampleCreateFailed": "Échec de la création de l'exemple. Veuillez réessayer."
     },
     "unsupported": {
       "title": "Type de fichier non pris en charge",

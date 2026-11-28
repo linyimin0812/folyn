@@ -62,7 +62,13 @@
   "workArea": {
     "loading": "正在打开文件",
     "empty": {
-      "files": "暂无打开的文件"
+      "files": "暂无打开的文件",
+      "subtitle": "打开本地文件、文件夹，或用一份示例快速上手",
+      "openExternal": "打开文件或文件夹",
+      "tryExample": "试用示例",
+      "hintDrag": "拖拽文件到窗口",
+      "hintPalette": "命令面板 (Cmd/Ctrl+P)",
+      "exampleCreateFailed": "示例生成失败，请重试"
     },
     "unsupported": {
       "title": "不支持查看此类文件",

@@ -61,7 +61,13 @@
   "workArea": {
     "loading": "Abriendo archivo",
     "empty": {
-      "files": "Sin archivos abiertos"
+      "files": "Sin archivos abiertos",
+      "subtitle": "Abre un archivo o carpeta local, o empieza con un ejemplo",
+      "openExternal": "Abrir archivo o carpeta",
+      "tryExample": "Probar ejemplo",
+      "hintDrag": "Arrastra archivos a la ventana",
+      "hintPalette": "Paleta de comandos (Cmd/Ctrl+P)",
+      "exampleCreateFailed": "No se pudo crear el ejemplo. Inténtalo de nuevo."
     },
     "unsupported": {
       "title": "Tipo de archivo no compatible",

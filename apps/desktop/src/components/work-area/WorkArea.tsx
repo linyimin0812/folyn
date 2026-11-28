@@ -30,6 +30,7 @@ import { VersionHistoryPanel, isVersionableTab } from './VersionHistoryPanel';
 import { VersionHistoryContentView } from './VersionHistoryContentView';
 import { PresentationOverlay } from './PresentationOverlay';
 import { FileLoadingView } from './FileLoadingView';
+import { WorkAreaEmptyState } from './WorkAreaEmptyState';
 import { closeTab as closeTabWithSnapshot } from '@/services/editorIoService';
 
 // ponytail: inline `kind: 'component'` editors (Excalidraw / rich-text / web)
@@ -440,6 +441,10 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           // No file tab ever gets activity === 'knowledge' (detectActivity is
           // always 'files'), so this branch only replaces the empty state.
           <KnowledgeWorkbench />
+        ) : activePanel === 'files' ? (
+          // PRD 11-28 — the Files panel gets a full empty state (logo + the
+          // open picker + the demo example) instead of one gray line.
+          <WorkAreaEmptyState />
         ) : (
           <div className="flex-1 flex items-center justify-center text-t3 text-[13px] select-none">
             {t(`shell:workArea.empty.${activePanel === 'calendar' ? 'calendar' : 'files'}`)}

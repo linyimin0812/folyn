@@ -61,7 +61,13 @@
   "workArea": {
     "loading": "Datei wird geöffnet",
     "empty": {
-      "files": "Keine offenen Dateien"
+      "files": "Keine offenen Dateien",
+      "subtitle": "Öffne eine lokale Datei oder einen Ordner – oder starte mit einem Beispiel",
+      "openExternal": "Datei oder Ordner öffnen",
+      "tryExample": "Beispiel ausprobieren",
+      "hintDrag": "Dateien ins Fenster ziehen",
+      "hintPalette": "Befehlspalette (Cmd/Ctrl+P)",
+      "exampleCreateFailed": "Beispiel konnte nicht erstellt werden. Bitte erneut versuchen."
     },
     "unsupported": {
       "title": "Nicht unterstützter Dateityp",

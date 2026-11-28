@@ -233,6 +233,55 @@ describe('editorIoService.openExternalPaths', () => {
     expect(addFolderMock).toHaveBeenCalledWith('/Users/x/proj');
     expect(externalFileProvider.readFile).toHaveBeenCalledWith('/Users/x/note.md');
   });
+
+  // PRD 11-28-editor-empty-open-and-demo — opts.viewMode forwarding.
+  it('forwards opts.viewMode to openFile for the FILE branch (new tab opens split)', async () => {
+    const { externalFileProvider } = await import('@/services/externalFileProvider');
+    (externalFileProvider.readFile as ReturnType<typeof vi.fn>).mockResolvedValue('# demo');
+    // Earlier tests may spy this to undefined — re-stub (see comment in
+    // openExternalFile describe for why clearAllMocks is not enough).
+    const { getHandlerById } = await import('@/components/file-types/registry');
+    (getHandlerById as ReturnType<typeof vi.fn>).mockReturnValue({
+      id: 'markdown', needsFileContent: true, deserialize: (r: string) => r, serialize: (c: string) => c,
+    });
+
+    const n = await openExternalPaths(['/Users/x/demo.md'], { viewMode: 'split' });
+
+    expect(n).toBe(1);
+    expect(editorState.addTab).toHaveBeenCalledTimes(1);
+    const tab = (editorState.addTab as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(tab.viewMode).toBe('split');
+    expect(setStateMock).toHaveBeenCalledWith({ viewMode: 'split' });
+  });
+
+  it('without opts, openFile receives no options object (legacy behavior byte-identical)', async () => {
+    const { externalFileProvider } = await import('@/services/externalFileProvider');
+    (externalFileProvider.readFile as ReturnType<typeof vi.fn>).mockResolvedValue('# note');
+    const { getHandlerById } = await import('@/components/file-types/registry');
+    (getHandlerById as ReturnType<typeof vi.fn>).mockReturnValue({
+      id: 'markdown', needsFileContent: true, deserialize: (r: string) => r, serialize: (c: string) => c,
+    });
+
+    const n = await openExternalPaths(['/Users/x/note.md']);
+
+    expect(n).toBe(1);
+    const tab = (editorState.addTab as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    // No viewMode override → the handler default (mocked registry returns
+    // undefined here) — i.e. nothing was forwarded.
+    expect(tab.viewMode).toBeUndefined();
+  });
+
+  it('ignores opts for the FOLDER branch (folders register, never open a tab)', async () => {
+    const { stat } = await import('@tauri-apps/plugin-fs');
+    (stat as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ isDirectory: true, isFile: false, isSymlink: false });
+    addFolderMock.mockResolvedValueOnce(true);
+
+    const n = await openExternalPaths(['/Users/x/proj'], { viewMode: 'split' });
+
+    expect(n).toBe(1);
+    expect(addFolderMock).toHaveBeenCalledWith('/Users/x/proj');
+    expect(editorState.addTab).not.toHaveBeenCalled();
+  });
 });
 
 describe('editorIoService.openExternalFile', () => {

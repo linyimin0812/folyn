@@ -62,7 +62,13 @@
   "workArea": {
     "loading": "Opening file",
     "empty": {
-      "files": "No open files"
+      "files": "No open files",
+      "subtitle": "Open a local file or folder, or get started with an example",
+      "openExternal": "Open File or Folder",
+      "tryExample": "Try Example",
+      "hintDrag": "Drag files into the window",
+      "hintPalette": "Command palette (Cmd/Ctrl+P)",
+      "exampleCreateFailed": "Failed to create the example. Please try again."
     },
     "unsupported": {
       "title": "Unsupported file type",
