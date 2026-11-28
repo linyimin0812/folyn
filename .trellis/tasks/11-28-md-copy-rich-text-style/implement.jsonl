@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "Tiptap Rich Text Editor 一整节是本任务的实现契约：磁盘 JSON 格式、addProseMirrorPlugins v3 命名坑、粘贴/拖拽插件模式、jsdom ceiling（纯函数抽取 + 单测策略）、TableKit/Mathematics 配置；Out of Scope 旧边界需同步更新"}
+{"file": ".trellis/tasks/11-28-md-copy-rich-text-style/research/paste-flows-and-conversion-targets.md", "reason": "调研持久化：粘贴链插件顺序、表格三态模式（onTablePaste 协议 / RichTextEditor 挂载与 resolve / TableConvertDialog 形态）、inlineMath/blockMath attrs shape、remark-math 依赖版本、markdownTable.ts 可复用的 inline 转换先例"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "扩展代码的通用质量基线（禁止模式、评审清单），实现需遵循"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "新对话框组件 MarkdownConvertDialog 的组件规范（props 组合、样式约定）"}

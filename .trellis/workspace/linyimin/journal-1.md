@@ -1302,3 +1302,40 @@ Changed markdown open behavior to reading-first: existing md files open in previ
 ### Next Steps
 
 - None - task complete
+
+
+## Session 37: 外部路径打开 + Files 面板外部区块
+
+**Date**: 2026-11-28
+**Task**: 外部路径打开 + Files 面板外部区块
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+支持在 ⌘P 命令面板与桌宠搜索中输入/粘贴绝对路径打开外部文件/文件夹(路径校验、~/$HOME 展开、目录列表补全、Enter=填入路径 v2 语义),外部通道 $HOME 守卫全部移除。Files 面板新增钉顶「外部」区块:统一外部文件夹 + 已打开外部文件列表(MRU、持久保存直到手动移除、被已登记文件夹覆盖的文件行过滤渲染),openExternalPaths 文件分支为唯一登记挂点;新增 utils/leafName 统一路径 basename 提取。spec(file-type-editors.md)记录外部区块契约与 leafName 约定。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5c377ae9` | (see git log) |
+| `12a46470` | (see git log) |
+| `a4731609` | (see git log) |
+| `aa2f7b14` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
