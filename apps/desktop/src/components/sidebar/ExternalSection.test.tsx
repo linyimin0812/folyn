@@ -153,6 +153,22 @@ describe('ExternalSection', () => {
     expect(other.className).not.toContain('bg-accdim');
   });
 
+  it('renders as a bg-surf band with border-y border-brd hairlines (visual isolation from the vault tree)', () => {
+    seedStores();
+    const { container } = render(<ExternalSection />);
+    const root = container.firstChild as HTMLElement;
+    expect(root.className).toContain('bg-surf');
+    expect(root.className).toContain('border-y');
+    expect(root.className).toContain('border-brd');
+    // Bottom breathing room so the last row doesn't touch the hairline.
+    expect(root.className).toContain('pb-1');
+    // Sticky header matches the band bg so rows scrolling inside the
+    // section never show through beneath it.
+    const header = screen.getByText('外部').closest('div') as HTMLElement;
+    expect(header.className).toContain('bg-surf');
+    expect(header.className).not.toContain('bg-panel');
+  });
+
   it('is hidden entirely when no folders and no files are registered', () => {
     const { container } = render(<ExternalSection />);
     expect(container.firstChild).toBeNull();

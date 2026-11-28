@@ -22,7 +22,10 @@
  * makes them reappear).
  *
  * Rows reuse FileTreeItem's ft-item visual classes so the section reads as
- * the same design language as the vault tree. The section is hidden
+ * the same design language as the vault tree. The section root is a bg-surf
+ * band with border-y border-brd hairlines, visually separating the external
+ * block from the vault tree; the band unmounts with the section, so an empty
+ * section leaves no separator trace. The section is hidden
  * entirely when no folders AND no files are registered.
  *
  * Drag-to-import: every item row (folder root, tree sub-row, MRU file row)
@@ -210,11 +213,11 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
   if (folders.length === 0 && files.length === 0) return null;
 
   return (
-    <div className="mt-1">
+    <div className="mt-1 bg-surf border-y border-brd pb-1">
       {/* Header: icon + accent label + count chip + collapse chevron. Sticky
           so it stays visible while the section's own container scrolls. */}
       <div
-        className="sticky top-0 z-[5] bg-panel px-3 pt-1 pb-[2px] flex items-center gap-[5px] cursor-pointer select-none text-[calc(var(--ui-font-size)-4px)]"
+        className="sticky top-0 z-[5] bg-surf px-3 pt-1 pb-[2px] flex items-center gap-[5px] cursor-pointer select-none text-[calc(var(--ui-font-size)-4px)]"
         onClick={() => setCollapsed((v) => !v)}
       >
         <SquareArrowOutUpRight size={12} className="shrink-0 text-acc" />
