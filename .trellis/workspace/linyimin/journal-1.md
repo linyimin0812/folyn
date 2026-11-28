@@ -1374,3 +1374,38 @@ Changed markdown open behavior to reading-first: existing md files open in previ
 ### Next Steps
 
 - None - task complete
+
+
+## Session 39: 编辑器空状态：中央打开入口 + Mermaid 试用示例
+
+**Date**: 2026-11-29
+**Task**: 编辑器空状态：中央打开入口 + Mermaid 试用示例
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+Files 面板工作区空状态从一行灰字升级为中央空状态：logo + 副标题 +「打开文件或文件夹」主按钮（OS 选择器）与「试用示例」次按钮。示例按当前 UI 语言从 6 份 locale 模板（zh/en/ja/es/de/fr）生成 ~/.folyn/examples/folyn-demo.md（write-if-missing，不覆盖用户编辑），再经 openExternalPaths([path], { viewMode: 'split' }) 以 split 模式打开，Mermaid 实时预览；再次点击仅激活已有 tab。openExternalPaths 新增可选 opts.viewMode 透传：仅转发到文件分支、仅在新 tab 创建时生效，已有 tab 恢复保存的模式，无 opts 调用行为与之前逐字节一致。i18n 6 locale 新增 workArea.empty.* 键；spec file-type-editors.md 记录示例首开作为第二个 viewMode 覆盖入口的契约。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `481183de` | (see git log) |
+| `d5851468` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
