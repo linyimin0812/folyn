@@ -1,1 +1,6 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "React 组件结构/样式/props 约定 — 新空状态组件必须遵循（含 shared 组件禁 top-level store import 规则）"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "新增用户可见文案与 6 语种键的完整契约（SUPPORTED_LOCALES、namespace、missing-key 行为）"}
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "open 入口契约：所有打开走 openFile/openExternalPaths；open-time viewMode override 语义；external section MRU 注册契约；本任务将扩展 openExternalPaths opts"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "必守模式/禁用模式/错误处理（toast）与 review checklist"}
+{"file": ".trellis/spec/desktop/frontend/directory-structure.md", "reason": "新组件与 assets 放置位置（components/work-area/、src/assets/examples/）"}
+{"file": ".trellis/tasks/11-28-editor-empty-open-and-demo/research/demo-doc-content.md", "reason": "示例文档 zh 主稿 + 6 语种翻译规则与校验清单（模板文件的权威内容来源）"}

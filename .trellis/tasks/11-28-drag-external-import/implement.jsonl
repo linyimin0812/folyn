@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "Sidebar external section contract (drag sources live there) + openFile contract; new drag-import contract will extend this spec"}
+{"file": ".trellis/spec/desktop/frontend/hook-guidelines.md", "reason": "useDragDrop hook extension (document listeners, cleanup, refs) must follow hook conventions"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "ExternalSection row wiring + FilesPanel prop passing follow component conventions"}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "importFlowStore refactor (shared loop + startImportTo) must follow Zustand store conventions"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "No new strings expected (reuse toasts/conflict copy), but any addition must cover all 6 locales"}
+{"file": ".trellis/tasks/11-28-drag-external-import/research/drag-import-touch-points.md", "reason": "Exact current code facts: useDragDrop internals + drop-detection trap, importFlowStore loop + resolver pattern, ExternalSection rows, test file locations"}

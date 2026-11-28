@@ -5,67 +5,80 @@
 主工作区（Files 面板）无任何打开标签时，空状态目前只有一行灰字「暂无打开的文件」，浪费了最抢眼的画布。改为在中央放置两个行动入口：
 
 1. **打开文件或文件夹**（主按钮）— 复用现有 `editorIoService.openExternalFile()`（OS 统一选择器，文件+文件夹）
-2. **试用示例**（次按钮）— 打开一份带 Mermaid 图的项目文档示例，立刻可编辑、可预览（split 模式）
+2. **试用示例**（次按钮）— 生成并打开一份带 Mermaid 图的项目文档示例，以 split 模式立刻可编辑、可预览
 
-价值：新用户无需建 vault 即可一键体验「编辑 + Mermaid 预览」核心能力；老用户关完全部标签后也有明确的下一步。
+价值：新用户无需建 vault 即可一键体验「编辑 + Mermaid 预览」核心能力；关完全部标签后也有明确的下一步。
 
-## What I already know (from repo inspection)
+视觉稿（mockup）：`.thinkrail/context/mockups/empty-state-open-and-demo.html`（logo + 标题 + 副标题 + 双按钮 + 弱提示行）。
 
-* 空状态渲染点：`apps/desktop/src/components/work-area/WorkArea.tsx` ~L440-446：`tabs.length === 0` 时兜底渲染一行居中文本 `t('shell:workArea.empty.files' | 'empty.calendar')`（calendar 面板走旧文案分支）
-* i18n 键：`shell:workArea.empty.files`，位于 `apps/desktop/src/i18n/locales/{zh,en,ja,es,de,fr}/shell.json`（共 6 语种，fallbackLng=zh）
-* **打开文件/文件夹能力已存在**：`editorIoService.openExternalFile()`（editorIoService.ts:648）— macOS 自定义 `pick_external_paths`（可选文件+文件夹），非 macOS 回退 plugin-dialog；由 Files 面板按钮与命令面板 action `action.open-external-file` 使用；非 Tauri 环境返回 0（no-op）
-* `openFile(path, name, { viewMode: 'split' })`：绝对路径 → `ext:` 标签（vault 无关、重启保留、自动保存走 externalFileProvider.writeFile）；新 .md 支持 `viewMode: 'split'` 直接进入编辑+预览分栏
-* Mermaid 渲染已支持（MermaidPreview / DiagramLightbox / code renderer）
-* **无未命名/内存草稿标签机制**：FileTab 均为文件背书（vault 相对路径或 `ext:` 绝对路径）；"New File" 命令是侧栏 inline-rename 在 vault 内建真实文件；无 Save-As 流程
-* `@tauri-apps/api/path` 的 `appDataDir` 可用作示例文件持久位置（ext 标签跨重启保留 → OS temp 目录不行，重启后文件消失标签损坏）
-* 窗口级拖拽外部文件已有（全局 overlay「松开以打开文件或文件夹」）
-* WorkArea 空分支顺序：sessions evidence → sessions detail → knowledge workbench → 纯文本兜底；新空状态只替换最后一档中 `activePanel === 'files'` 的情况，calendar 等保持原样
+## Requirements
 
-## Assumptions (temporary)
+* 新组件 `apps/desktop/src/components/work-area/WorkAreaEmptyState.tsx`：仅 `activePanel === 'files'` 且 tabs 为空时渲染（WorkArea 空分支末档）；calendar 等其他面板保持现有纯文本空状态不变
+* 空状态布局（按 mockup）：
+  * 居中 logo（复用 `@/assets/folyn.svg`）+ 标题（复用现有 `shell:workArea.empty.files`「暂无打开的文件」）+ 一行副标题
+  * 主按钮「打开文件或文件夹」→ `editorIoService.openExternalFile()`（与 Files 面板按钮、命令面板 action 同源）
+  * 次按钮「试用示例」→ 示例打开流程（见下）
+  * 弱提示行：拖拽文件到窗口 · Ctrl/Cmd+P 命令面板
+* **试用示例流程**（新模块，如 `apps/desktop/src/components/work-area/exampleDoc.ts`）：
+  1. 解析路径 `~/.folyn/examples/folyn-demo.md`（`homeDir()` + `join`，与 storageClient 的 `~/.folyn/` app-data 约定一致；文件名固定 ASCII，避免切语言后累积多份示例文件）
+  2. 文件不存在 → `mkdir -p` + `writeTextFile`（内容 = 当前界面语言对应的模板；存在则保留用户已编辑的内容，**不覆盖**）
+  3. `openExternalPaths([path], { viewMode: 'split' })` — 复用统一外部打开路由（ext 标签、MRU 注册、tab 去重全沿用）
+  4. 写入/打开失败 → toast（`useToastStore` + i18n）
+* **openExternalPaths 扩展**：新增可选第二参 `opts?: { viewMode?: ViewMode }`，透传给文件分支的 `openFile`（仅在 tab 新建时生效，已有 tab 恢复其保存的模式 — 现有语义不变）；文件夹分支忽略
+* **示例模板**：6 语种 `.md` 文件，位于 `apps/desktop/src/assets/examples/demo.{zh,en,ja,es,de,fr}.md`，Vite `?raw` 导入（避免 TS 模板字符串转义 ``` 反引号）；内容为一份虚构项目文档（含 flowchart / sequenceDiagram / gantt / stateDiagram-v2 四类 Mermaid + 概览表格 + 任务列表），zh 为主稿见 `research/demo-doc-content.md`；模板选择：`i18n.language` 前缀匹配 `SUPPORTED_LOCALES`，缺省回退 `zh`
+* **i18n**：`shell:workArea.empty.*` 新增键（subtitle / openExternal / tryExample / hintDrag / hintPalette / exampleCreateFailed 等），6 语种齐全；标题复用现有 `empty.files`
+* `isTauri()` 恒为 true（desktop-only build），无需浏览器门控
 
-* 新空状态组件 `WorkAreaEmptyState`（components/work-area/），仅 `activePanel === 'files'` 且无标签时渲染
-* 示例文件位置：`appDataDir` 下（待确认，见 Open Questions）
-* 示例内容：虚构项目文档（架构 flowchart / 时序图 / 甘特图 / 状态图 + 表格 + 任务列表），write-if-missing 保留用户后续编辑
-* 文案全部走 i18n 6 语种
+## Acceptance Criteria
 
-## Open Questions
-
-* Q1（Blocking）：试用示例的落点 — appData 外部文件（ext 标签）/ vault 内文件 / 内存草稿标签？
-* Q2（Preference）：示例文档语言 — 跟随界面语言（6 语种模板）/ 单一中文 / 中英双语单文档？
-
-## Requirements (evolving)
-
-* Files 面板空状态：居中标题「暂无打开的文件」+ 主按钮「打开文件或文件夹」+ 次按钮「试用示例」+ 弱提示行（拖拽 / ⌘P）
-* 「打开文件或文件夹」→ 调 `openExternalFile()`（与 Files 面板按钮、命令面板同源）
-* 「试用示例」→ 打开 Mermaid 项目文档示例，`viewMode: 'split'`（立即编辑+预览）
-* 非 Tauri（浏览器 dev）两个按钮不显示或不可点（避免死按钮）
-* calendar 等其他面板空状态不变
-* 新增 UI 文案进 i18n，覆盖 6 语种
-
-## Acceptance Criteria (evolving)
-
-* [ ] 关闭全部标签（或新装无 vault 启动）→ Files 面板主区中央显示两个按钮
-* [ ] 点「打开文件或文件夹」→ 弹出 OS 选择器（文件+文件夹可选），选择后按现有路由打开
-* [ ] 点「试用示例」→ 示例文档以 split 模式打开，Mermaid 图渲染，可编辑且自动保存
-* [ ] 非 files 面板空状态不受影响
-* [ ] 6 语种文案齐全，无硬编码中文
+* [ ] 关闭全部标签（或无 vault 冷启动）→ Files 面板主区中央显示 logo + 标题 + 双按钮 + 提示行
+* [ ] 点「打开文件或文件夹」→ 弹 OS 选择器（文件+文件夹可选），选择后按现有 openExternalPaths 路由打开
+* [ ] 点「试用示例」→ `~/.folyn/examples/folyn-demo.md` 首次生成（当前语言模板）并以 split 模式打开，Mermaid 图渲染，可编辑且自动保存
+* [ ] 再次点击试用示例 → 激活已有 tab，不覆盖用户编辑
+* [ ] 示例文件出现在 Files 面板 External 区 MRU（openExternalPaths 契约自然生效）
+* [ ] calendar / 其他面板空状态不受影响；sessions evidence/detail、knowledge 分支优先级不变
+* [ ] 6 语种文案 + 6 语种模板齐全，无硬编码文案
+* [ ] 组件级测试：空状态渲染、按钮行为（mock service）、模板选择与回退、write-if-missing、openExternalPaths viewMode 透传
 * [ ] lint / typecheck / 相关测试通过
 
-## Definition of Done (team quality bar)
+## Definition of Done
 
-* 组件级测试（空状态渲染、按钮触发、非 Tauri 门控）
+* 测试新增/更新（WorkAreaEmptyState、exampleDoc 模块、editorIoService opts 透传）
 * Lint / typecheck 绿
-* 空状态为新组件，不把逻辑塞进 WorkArea.tsx
+* WorkArea.tsx 改动保持最小（只替换空分支渲染）
 
-## Out of Scope (explicit)
+## Technical Approach
 
-* 空状态最近文件/最近关闭列表
-* 示例文档多份（按文件类型：excalidraw/html/json 等）— 本期只做 Mermaid 项目文档
+* WorkArea 空分支末档 `activePanel === 'files'` → `<WorkAreaEmptyState />`，否则保留原文本分支（calendar 等）
+* WorkAreaEmptyState 为纯展示组件：不订阅 store，按钮 onClick 调 `editorIoService.openExternalFile()` / `openExampleDoc()`（后者在 exampleDoc 模块，导入 i18n 取语言、fs 插件写文件、调 openExternalPaths）
+* openExternalPaths 加 `opts?: { viewMode?: ViewMode }`，文件分支 `openFile(p, leafName(p), { viewMode: opts?.viewMode })`
+* 组件样式遵循 component-guidelines 与现有按钮/空状态样式约定（Tailwind，text-t3/accglow 等现有 token）
+
+## Decision (ADR-lite)
+
+**Context 1**：试用示例的落点（内存草稿 / vault 文件 / app 数据目录外部文件）。
+**Decision 1**：app 数据目录外部文件（`~/.folyn/examples/folyn-demo.md`，ext 标签）。无需 vault、不污染知识库、自动保存、重启保留；固定 ASCII 文件名 + write-if-missing 保留用户编辑；跟随 `~/.folyn/` 既有 app-data 约定（storageClient 先例）而非 Tauri appDataDir。
+**Consequences**：示例一旦生成即用户文件（切语言不重译，保留首语言版本——可接受，文档是内容非 UI）；tab 跨重启保留依赖该文件稳定存在（init() 的 exists 校验会清理已删除文件，删除后重新点击会再生成）。
+
+**Context 2**：示例文档语言。
+**Decision 2**：跟随界面语言，6 语种模板、zh 兜底。
+**Consequences**：6 份静态模板需同步维护（Mermaid 主体相同、散文部分翻译）；首生成后语言固化（见 Decision 1）。
+
+**Context 3**：示例打开入口的 viewMode。
+**Decision 3**：`openExternalPaths` 增可选 viewMode 透传。file-type-editors spec 现有陈述「只有 create-new-file 流传 override」需同步更新（Phase 3.3）：示例首开与 create-new-file 同属「caller 知道文件是新创建的」情形，语义一致。
+**Consequences**：openExternalPaths API 微扩（向后兼容，默认不传时行为不变）；spec 文档需更新该段。
+
+## Out of Scope
+
+* 空状态最近文件 / 最近关闭列表
+* 多份示例（excalidraw / html / json 等其他文件类型示例）
 * Save-As / 未命名草稿标签机制
 * calendar 面板空状态改版
+* 命令面板新增「试用示例」action（未来可加）
 
 ## Technical Notes
 
-* 已核查文件：WorkArea.tsx、editorIoService.ts（openFile/openExternalFile/openExternalPaths）、editorStore.ts（FileTab/ext: 标签）、newItemBridge.ts、FilesPanel.tsx、isExternalPath.ts、i18n/index.ts
-* 示例写入 appDataDir 需 `@tauri-apps/plugin-fs`（scope 已是 `**`）
-* ext 标签会注册进侧栏 External 区 MRU（openExternalPaths 才注册；直接 openFile 不注册 — 示例打开走 openFile 直连，避免污染 MRU）
+已核查：WorkArea.tsx（空分支 L440-446 及分支优先级）、editorIoService.ts（openFile options.viewMode / openExternalFile / openExternalPaths 含 MRU 注册与 toast）、editorStore.ts（ext: 标签持久化）、file-type-editors spec（open 入口契约、external section 契约、leafName）、i18n（6 语种、fallbackLng zh、shell.json workArea.empty.files）、markdown handler（modes 含 split，defaultMode preview）、`?raw` 导入先例（translation.svg?raw）、storageClient（~/.folyn/ + mkdir/exists/writeTextFile 模式）、Mermaid 内置 code renderer（mermaid/mmd fence）。
+
+* spec 更新点（Phase 3.3）：file-type-editors.md「open-time view mode」段补充示例首开 override；external section 契约不变
+* 示例模板内容主稿：`research/demo-doc-content.md`

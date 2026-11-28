@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "Verify external section rows and drag-import behavior match the sidebar external section contract"}
+{"file": ".trellis/spec/desktop/frontend/hook-guidelines.md", "reason": "Verify useDragDrop changes follow hook conventions (listener cleanup, no stray ghosts)"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Quality bar for the check pass"}
+{"file": ".trellis/tasks/11-28-drag-external-import/research/drag-import-touch-points.md", "reason": "Ground truth for touch points and the drop-detection sb-body scoping fix"}

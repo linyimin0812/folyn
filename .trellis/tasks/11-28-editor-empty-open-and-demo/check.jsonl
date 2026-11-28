@@ -1,1 +1,4 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "review checklist 与禁用模式"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "核对 6 语种键齐全、无硬编码文案"}
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "核对打开入口契约与 viewMode override 语义未被破坏（openExternalPaths 扩展向后兼容）"}
+{"file": ".trellis/tasks/11-28-editor-empty-open-and-demo/research/demo-doc-content.md", "reason": "核对 6 份模板结构一致性（4 个 mermaid 块、表格、任务列表）与翻译质量"}

@@ -3,7 +3,7 @@
   "name": "editor-empty-open-and-demo",
   "title": "编辑器空状态：中央放打开文件/文件夹入口 + Mermaid 试用示例",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": "desktop",

@@ -1339,3 +1339,38 @@ Changed markdown open behavior to reading-first: existing md files open in previ
 ### Next Steps
 
 - None - task complete
+
+
+## Session 38: 富文本粘贴 markdown 源码:转富文本/保留原文对话框
+
+**Date**: 2026-11-29
+**Task**: 富文本粘贴 markdown 源码:转富文本/保留原文对话框
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+粘贴纯文本 markdown 到 .richtext 时提示「转为富文本/保留 Markdown 原文」,带记住选择(markdownPasteMode,独立于 tablePasteMode)。检测:无 text/html + 块级信号/行内信号≥2 评分制;转换覆盖 GFM+数学(remark-math → inlineMath/blockMath),表格委托 markdownTableToTiptap,frontmatter 转换时跳过;容器指令按普通段落落地(升级路径)。插件链 RichTextImage → MarkdownTablePaste → MarkdownPaste,Cmd/Ctrl+Shift+V 旁路。修复:记住 convert 模式后表格双重插入 — 单一 dispatch 契约:扩展/插件在记忆 convert 时自行 dispatch,宿主仅在对话框 resolve 时 dispatch。验证:vitest 206 tests + 定向 typecheck 通过;spec 沉淀至 file-type-editors.md(经 12a46470 落库)。遗留:粘贴到运行中应用需重装 dist/(Install from folder),重装会重置 trusted 需重新授权。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ee5757ef` | (see git log) |
+| `620a88d0` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
