@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "All open entry points must route through openFile without viewMode override; unknown types fall back to text editor"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "New user-visible strings (palette path mode + pet search + toasts) must cover all 6 locales via i18n namespaces"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Command palette / pet search UI changes follow component conventions"}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "New shared path-resolution service/state must follow Zustand store conventions"}
+{"file": ".trellis/tasks/11-28-open-external-path/research/codebase-scout.md", "reason": "Current external-open flow, all touch points for $HOME boundary removal, palette + pet search architecture"}

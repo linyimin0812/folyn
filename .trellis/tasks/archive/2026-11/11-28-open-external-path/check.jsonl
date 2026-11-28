@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "Verify new entry points follow the openFile contract"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "Verify all 6 locales updated for new strings"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Quality bar for the check pass"}
+{"file": ".trellis/tasks/11-28-open-external-path/research/codebase-scout.md", "reason": "Reference for touch points and acceptance criteria grounding"}
