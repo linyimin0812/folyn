@@ -132,6 +132,14 @@ Chat does NOT call `useEffect` to re-typeset math on content append. rehype-math
 
 `fullRender?: boolean` (default false) forces the full single-pass render above the thresholds. `exportService.renderMarkdownToHtmlViaDom` and `PresentationOverlay` MUST pass `fullRender: true` — export extracts innerHTML after settle (spacers would export as empty divs) and presentation mounts the whole doc for its own scrolling. Live preview panes stay windowed.
 
+### Preview alignment
+
+The preview pipeline enables `remarkBreaks` only with cursor sync, when `blankGap` is provided. In reading mode soft line breaks reflow at the available width. CommonMark hard breaks and raw source block newlines render as `<br>` in either mode. Source line stamps still use the original source positions.
+
+`rehypeProseAlignment` sets `data-justify-cjk` on tight list text and on individual paragraphs in loose lists when at least two-thirds of their letters are Han or kana. The rule uses the paragraph's own text because the app's HTML language describes the UI. A nested list starts with normal alignment and its own paragraphs can opt into justification independently. A table body cell with inline content qualifies at the same ratio once it contains at least 16 Han or kana characters. The minimum keeps short labels compact. Column alignment declared in Markdown takes precedence.
+
+The first unspanned table header cell sets a `6.5em` minimum for the first column in preview and table focus views. Auto layout distributes the rest of the width. A table wider than the reading column scrolls within `.md-table-wrap`. The inline alignment rendered from GFM column delimiters takes precedence over the CSS default.
+
 ---
 
 ## Patterns
@@ -146,7 +154,7 @@ Chat does NOT call `useEffect` to re-typeset math on content append. rehype-math
 
 ### Pattern: Collapse `\n` adjacent to inline math (`unwrapInlineMath`)
 
-**Problem**: `MarkdownPreview` uses `remark-breaks`, which converts soft `\n` to `<br>`. When the user writes inline math on its own line for source readability (`text\n$x^2$\ntext`), remark-breaks inserts `<br>` before and after the math, pushing it onto its own visual line. The user reports this as "inline math shouldn't directly line-break".
+**Problem**: With cursor sync on, `MarkdownPreview` uses `remark-breaks`, which converts soft `\n` to `<br>`. When the user writes inline math on its own line for source readability (`text\n$x^2$\ntext`), remark-breaks inserts `<br>` before and after the math, pushing it onto its own visual line. The user reports this as "inline math shouldn't directly line-break".
 
 **Solution**: A ~30-line string-level preprocessor (`unwrapInlineMath`) runs after `transformMathBrackets`. It reuses `findMathSegments` (already code-aware, distinguishes inline vs display) to locate inline math segments, then collapses a single `\n` (with optional surrounding whitespace) immediately adjacent to an inline math segment into a single space. `\n\n` (paragraph break) is preserved; display math (`$$..$$` / `\[..\]`) is untouched.
 
@@ -156,7 +164,7 @@ Chat does NOT call `useEffect` to re-typeset math on content append. rehype-math
 
 **Problem**: `rehypeRaw` (MarkdownPreview-only pipeline) parses raw HTML into real hast elements, so a machine-oriented marker like `<workflow-state>…</workflow-state>` renders as an invisible DOM custom element — the tag itself vanishes, only inner text shows.
 
-**Solution**: `rehypeShowRawTags` (components/file-types/markdown/rehypeShowRawTags.ts) runs immediately AFTER `rehypeRaw` and BEFORE `rehypeHighlight`/`rehypeMathjax`. Any element whose tagName is neither a known HTML/SVG tag nor in `extraKnownTags` is spliced open: `[text("<tag attrs>"), ...children, text("</tag>")]` — tags become literal text, children keep normal rendering. Newlines render as `<br>` both inside the spliced content AND between sibling spliced tags (any level that spliced converts its direct text-child `\n`). Safe because after remark-breaks no markdown text node contains `\n` (every `\n` came from raw HTML) and code text is nested in `pre>code`, never a direct child.
+**Solution**: `rehypeShowRawTags` (components/file-types/markdown/rehypeShowRawTags.ts) runs immediately AFTER `rehypeRaw` and BEFORE `rehypeHighlight`/`rehypeMathjax`. Any element whose tagName is neither a known HTML/SVG tag nor in `extraKnownTags` is spliced open: `[text("<tag attrs>"), ...children, text("</tag>")]` — tags become literal text, children keep normal rendering. Newlines render as `<br>` both inside the spliced content and between sibling spliced tags. A level that splices an unknown tag preserves newlines in its direct text children. Code text sits inside `pre>code`, outside that sibling pass.
 
 **Contract**:
 

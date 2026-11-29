@@ -38,6 +38,11 @@ const handler: FileTypeProvider = {
 - The mode switch shows every mode that is not `hidden`. A provider with one
   mode shows no switch — there is no host-side list of types to hide it for.
 
+In `WorkArea`, the Markdown outline is the first pane in the content row.
+The editor/preview resize ratio uses the range from the outline's measured
+right edge to the content row's right edge. Outline auto-collapse measures
+the full content row, including the outline.
+
 ### Convention: open-time view mode (`defaultMode` + caller override)
 
 **What**: the mode a file opens in is resolved in `openFile`
