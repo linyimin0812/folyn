@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EyeOff, Info, SquareArrowOutUpRight } from 'lucide-react';
 import { useVaultStore } from '@/store/vaultStore';
 import { resolveBasePath } from '@/utils/pathResolver';
+import { clampMenuPosition } from '@/utils/menuPosition';
 import { useAiStore } from '@/store/aiStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
@@ -150,20 +151,48 @@ export function ContextMenu({
       ref={(el) => {
         if (!el) return;
         const rect = el.getBoundingClientRect();
-        const maxY = window.innerHeight - rect.height - 8;
-        const maxX = window.innerWidth - rect.width - 8;
-        if (menu.y > maxY) el.style.top = `${maxY}px`;
-        if (menu.x > maxX) el.style.left = `${maxX}px`;
+        const { top, left, maxHeight } = clampMenuPosition(
+          { x: menu.x, y: menu.y, width: rect.width, height: rect.height },
+          { innerWidth: window.innerWidth, innerHeight: window.innerHeight },
+        );
+        el.style.top = `${top}px`;
+        el.style.left = `${left}px`;
+        if (maxHeight != null) {
+          el.style.maxHeight = `${maxHeight}px`;
+          el.style.overflowY = 'auto';
+        }
+        // The "new file" submenu is also viewport-adaptive: anchored to its
+        // row's right edge, sliding up / shrinking with scroll when the
+        // viewport can't fit it. `invisible` (not `hidden`) keeps it in layout
+        // so its size is measurable; `fixed` lets it escape this menu's own
+        // maxHeight scroll container. Position is set once per render —
+        // transient menus don't track internal scroll afterwards.
+        const anchor = el.querySelector<HTMLElement>('[data-submenu-anchor]');
+        const sub = el.querySelector<HTMLElement>('[data-submenu]');
+        if (anchor && sub) {
+          const anchorRect = anchor.getBoundingClientRect();
+          const subRect = sub.getBoundingClientRect();
+          const subPos = clampMenuPosition(
+            { x: anchorRect.right, y: anchorRect.top, width: subRect.width, height: subRect.height },
+            { innerWidth: window.innerWidth, innerHeight: window.innerHeight },
+          );
+          sub.style.top = `${subPos.top}px`;
+          sub.style.left = `${subPos.left}px`;
+          if (subPos.maxHeight != null) {
+            sub.style.maxHeight = `${subPos.maxHeight}px`;
+            sub.style.overflowY = 'auto';
+          }
+        }
       }}
       style={{ top: menu.y, left: menu.x }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       {menu.type === 'dir' && (
         <>
-          <div className="relative flex items-center justify-between w-full py-1.5 px-3.5 text-xs cursor-pointer bg-transparent border-none text-t1 hover:bg-hov group/sub">
+          <div data-submenu-anchor="newFile" className="relative flex items-center justify-between w-full py-1.5 px-3.5 text-xs cursor-pointer bg-transparent border-none text-t1 hover:bg-hov group/sub">
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><ThemeIcon name="addFile" size={14} />{t('sidebar:contextMenu.newFile')}</span>
             <span className="text-[10px] text-t3 ml-2">&#9656;</span>
-            <div className="hidden group-hover/sub:block absolute left-full top-0 min-w-[180px] w-max py-1 bg-panel border border-brd rounded-lg shadow-[0_4px_16px_rgba(0,0,0,.12)] z-[1001]">
+            <div data-submenu="newFile" className="invisible group-hover/sub:visible fixed min-w-[180px] w-max py-1 bg-panel border border-brd rounded-lg shadow-[0_4px_16px_rgba(0,0,0,.12)] z-[1001]">
               {newFileGroups.map((group, groupIndex) => (
                 <Fragment key={group.join('-')}>
                   {groupIndex > 0 && <div className="h-px mx-2 my-1 bg-brd" />}

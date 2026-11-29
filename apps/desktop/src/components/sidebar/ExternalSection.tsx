@@ -49,6 +49,7 @@ import { useEditorStore } from '@/store/editorStore';
 import { openFile } from '@/services/editorIoService';
 import { FileIcon } from '@/components/icons/FileIcon';
 import { ThemeIcon } from '@/components/icons/ThemeIcon';
+import { clampMenuPosition } from '@/utils/menuPosition';
 
 /** Item row padding mirrors FileTreeItem: base 12px + 16px per depth.
  *  Top-level external file rows sit at 28px — one chevron column in — so
@@ -319,10 +320,16 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
           ref={(el) => {
             if (!el) return;
             const rect = el.getBoundingClientRect();
-            const maxY = window.innerHeight - rect.height - 8;
-            const maxX = window.innerWidth - rect.width - 8;
-            if (menu.y > maxY) el.style.top = `${maxY}px`;
-            if (menu.x > maxX) el.style.left = `${maxX}px`;
+            const { top, left, maxHeight } = clampMenuPosition(
+              { x: menu.x, y: menu.y, width: rect.width, height: rect.height },
+              { innerWidth: window.innerWidth, innerHeight: window.innerHeight },
+            );
+            el.style.top = `${top}px`;
+            el.style.left = `${left}px`;
+            if (maxHeight != null) {
+              el.style.maxHeight = `${maxHeight}px`;
+              el.style.overflowY = 'auto';
+            }
           }}
           style={{ top: menu.y, left: menu.x }}
           onMouseDown={(e) => e.stopPropagation()}
