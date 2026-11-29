@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react';
-import { EditorState, Compartment } from '@codemirror/state';
+import { EditorState, Compartment, StateEffect, StateField, RangeSetBuilder } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -11,6 +11,8 @@ import {
   rectangularSelection,
   crosshairCursor,
   tooltips,
+  Decoration,
+  type DecorationSet,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -205,6 +207,53 @@ function countWords(text: string): number {
  *  is imperceptible. */
 const WORD_COUNT_DEBOUNCE_MS = 500;
 
+// ── ⌘F match highlighting (FindBar mirror) ──────────────────────────────
+// The FindBar (WorkArea level) reports its source-text matches; they are
+// mirrored into the editor as mark decorations: every match tinted
+// (.cm-findMatch), the current one stronger (.cm-findMatch-current). Props
+// → effect → transaction (setFindMarksEffect) — decorations are state, so
+// doc edits map them through changes (marks on edited-away text drop out
+// when their range collapses).
+interface FindMarkSpec {
+  line: number;
+  colStart: number;
+  colEnd: number;
+  current: boolean;
+}
+
+const setFindMarksEffect = StateEffect.define<FindMarkSpec[]>();
+
+const findMarksField = StateField.define<DecorationSet>({
+  create() { return Decoration.none; },
+  update(value, tr) {
+    value = value.map(tr.changes);
+    for (const e of tr.effects) {
+      if (e.is(setFindMarksEffect)) {
+        if (e.value.length === 0) return Decoration.none;
+        const b = new RangeSetBuilder<Decoration>();
+        // Positions resolve against the CURRENT doc (effect payloads carry
+        // source line/col, the dispatch happens after the doc is known);
+        // out-of-range entries (content changed since the match) are
+        // clamped/dropped so the transaction can never throw.
+        const ranges: Array<{ from: number; to: number; deco: Decoration }> = [];
+        for (const m of e.value) {
+          if (m.line < 1 || m.line > tr.state.doc.lines) continue;
+          const li = tr.state.doc.line(m.line);
+          const from = li.from + Math.min(m.colStart, li.length);
+          const to = li.from + Math.min(m.colEnd, li.length);
+          if (to <= from) continue;
+          ranges.push({ from, to, deco: Decoration.mark({ class: m.current ? 'cm-findMatch-current' : 'cm-findMatch' }) });
+        }
+        ranges.sort((a, b2) => a.from - b2.from || a.to - b2.to);
+        for (const r of ranges) b.add(r.from, r.to, r.deco);
+        return b.finish();
+      }
+    }
+    return value;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 export interface FolynEditorHandle {
   getView: () => EditorView | null;
   getScrollDOM: () => HTMLElement | null;
@@ -239,10 +288,14 @@ interface FolynEditorProps {
   /** Lists folders for a document that is not in the vault, so path
    *  completion (`![](…)`, file-preview `src`) suggests where it really lives. */
   pathSource?: PathSource;
+  /** ⌘F match highlighting (FindBar mirror, see findMarksField above):
+   *  null/[] clears. Positions are source line/col; out-of-range entries
+   *  are dropped inside the field, never thrown. */
+  findMarks?: FindMarkSpec[] | null;
 }
 
 export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
-  function FolynEditor({ initialContent = '', filePath = '', initialCursorLine, initialCursorCol, initialScrollTop, onChange, onSlashMenuChange, onCodeBlockMenuChange, onSave, onImagePaste, readOnly, persistTabScroll = true, pathSource }, ref) {
+  function FolynEditor({ initialContent = '', filePath = '', initialCursorLine, initialCursorCol, initialScrollTop, onChange, onSlashMenuChange, onCodeBlockMenuChange, onSave, onImagePaste, readOnly, persistTabScroll = true, pathSource, findMarks }, ref) {
     const editorRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const tabSizeCompartment = useRef(new Compartment());
@@ -273,6 +326,15 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
     persistTabScrollRef.current = persistTabScroll;
     const pathSourceRef = useRef(pathSource);
     pathSourceRef.current = pathSource;
+    // ⌘F mirror: push the FindBar's matches into the editor state as one
+    // transaction per prop change (null/[] clears). Position clamping and
+    // collapse-dropping live in the field, so stale matches after doc edits
+    // simply fade instead of throwing.
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({ effects: setFindMarksEffect.of(findMarks ?? []) });
+    }, [findMarks]);
     // ponytail: swapRef guards handleUpdate during an in-place doc swap
     //  (view.setState on tab switch). setState fires an update with
     //  docChanged=true → without the guard, onChangeRef would fire and mark
@@ -632,6 +694,7 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
         crosshairCursor(),
         highlightActiveLine(),
         indentationMarkers(),
+        findMarksField,
         ...inlineDiffExtension,
         keymap.of([
           { key: 'Mod-a', run: selectAll },

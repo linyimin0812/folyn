@@ -8,6 +8,7 @@ import {
 } from '@/components/file-types/markdown/outlineModel';
 
 interface OutlineSidebarProps {
+  panelRef: React.RefObject<HTMLDivElement>;
   content: string;
   previewBodyRef: React.RefObject<HTMLDivElement | null>;
   onHeadingClick: (line: number) => void;
@@ -35,21 +36,18 @@ interface OutlineSidebarProps {
  * within the sidebar (`nearest`). ResizeObserver on the split area drops
  * the outline below `minAreaWidth` (auto-collapse).
  *
- * Drag width is internal; the panel's right edge is pinned to the container
- * edge, so the drag handler reads that right edge off the panel's own rect —
- * no external container ref needed. The width transition is suppressed while
- * dragging so the edge tracks the cursor 1:1 instead of lagging.
+ * The left edge stays pinned. The right edge follows the pointer while
+ * dragging, with width transitions disabled during the drag.
  *
  * No header bar: the entries list runs edge-to-edge — the sidebar is
  * reading chrome, not a titled panel.
  */
-export function OutlineSidebar({ content, previewBodyRef, onHeadingClick, minAreaWidth }: OutlineSidebarProps) {
+export function OutlineSidebar({ panelRef, content, previewBodyRef, onHeadingClick, minAreaWidth }: OutlineSidebarProps) {
   const visible = useEditorViewStateStore((s) => s.outlineVisible);
   const [width, setWidth] = useState(300);
   const [isDragging, setIsDragging] = useState(false);
   const [activeLine, setActiveLine] = useState<number | null>(null);
-  const draggingRef = useRef(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const dragStart = useRef<{ x: number; width: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef(content);
   contentRef.current = content;
@@ -116,7 +114,7 @@ export function OutlineSidebar({ content, previewBodyRef, onHeadingClick, minAre
   // Auto-collapse below minAreaWidth (one-way: re-opening is the reader's
   // call, never automatic).
   useEffect(() => {
-    const parent = ref.current?.parentElement;
+    const parent = panelRef.current?.parentElement;
     if (!parent || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       if (parent.clientWidth < minAreaWidth && useEditorViewStateStore.getState().outlineVisible) {
@@ -125,17 +123,17 @@ export function OutlineSidebar({ content, previewBodyRef, onHeadingClick, minAre
     });
     ro.observe(parent);
     return () => ro.disconnect();
-  }, [minAreaWidth]);
+  }, [minAreaWidth, panelRef]);
 
   useEffect(() => {
     const handleMove = (e: MouseEvent) => {
-      if (!draggingRef.current || !ref.current) return;
-      const rect = ref.current.getBoundingClientRect();
-      setWidth(Math.max(200, Math.min(560, rect.right - e.clientX)));
+      const start = dragStart.current;
+      if (!start) return;
+      setWidth(Math.max(200, Math.min(560, start.width + e.clientX - start.x)));
     };
     const handleUp = () => {
-      if (draggingRef.current) {
-        draggingRef.current = false;
+      if (dragStart.current) {
+        dragStart.current = null;
         setIsDragging(false);
         document.body.style.cursor = '';
         document.documentElement.classList.remove('is-resizing');
@@ -146,22 +144,24 @@ export function OutlineSidebar({ content, previewBodyRef, onHeadingClick, minAre
     return () => {
       document.removeEventListener('mousemove', handleMove);
       document.removeEventListener('mouseup', handleUp);
+      handleUp();
     };
   }, []);
 
   return (
     <div
-      ref={ref}
-      className={`shrink-0 overflow-hidden bg-panel relative flex flex-col ${visible ? 'border-l border-brd pointer-events-auto' : 'pointer-events-none'}`}
+      ref={panelRef}
+      className={`shrink-0 overflow-hidden bg-panel relative flex flex-col ${visible ? 'border-r border-brd pointer-events-auto' : 'pointer-events-none'}`}
       style={{
         width: visible ? `${width}px` : 0,
         transition: isDragging ? 'none' : 'width 240ms cubic-bezier(0.16, 1, 0.3, 1)',
       }}
     >
       <div
-        className="absolute -left-[3px] top-0 bottom-0 w-1.5 cursor-col-resize z-[5]"
-        onMouseDown={() => {
-          draggingRef.current = true;
+        className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize z-[5]"
+        onMouseDown={(e) => {
+          if (e.button !== 0 || !panelRef.current) return;
+          dragStart.current = { x: e.clientX, width: panelRef.current.getBoundingClientRect().width };
           setIsDragging(true);
           document.body.style.cursor = 'col-resize';
           document.documentElement.classList.add('is-resizing');

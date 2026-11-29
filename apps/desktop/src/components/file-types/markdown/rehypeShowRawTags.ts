@@ -22,15 +22,11 @@
  * fall back to their normal recursive rendering. Known tags (<b>, <img>,
  * <svg>, …) are untouched.
  *
- * Newlines in raw-HTML text: remark-breaks turns single \n into <br> at mdast
- * level BEFORE rehypeRaw, so it never sees raw-HTML content — an HTML text
- * node's \n would collapse to a space. After remark-breaks, no markdown text
- * node contains \n, so any \n in a text node here came from raw HTML. We
- * splice <br> ourselves (mirroring remark-breaks) for \n inside an unknown
- * tag's inner content, and — when a level spliced at least one unknown tag —
- * for \n in that level's sibling text nodes too (e.g. the newline BETWEEN two
- * sibling <workflow-state> blocks). Code content lives in pre>code (never a
- * direct child), so the per-level pass never touches it.
+ * Raw source preserves its newlines as <br>, including in reading mode
+ * where Markdown prose reflows. When a level splices an unknown tag, its
+ * sibling text keeps line breaks too, including the newline between two
+ * adjacent raw blocks. Code content sits inside pre>code, outside that
+ * sibling pass.
  *
  * extraKnownTags: container-directive tag names (:::name → <name>) come from
  * a dynamic registry and are mapped to React components in

@@ -56,7 +56,8 @@
     "hide": "隐藏",
     "open": "打开",
     "refresh": "刷新",
-    "importToVault": "导入到仓库"
+    "importToVault": "导入到仓库",
+    "showInfo": "显示简介"
   },
   "sidebarActions": {
     "deleteConfirm": {
@@ -163,5 +164,19 @@
   },
   "dragDrop": {
     "itemsCount": "{{count}} 个项目"
+  },
+  "info": {
+    "title": "简介",
+    "close": "关闭",
+    "loading": "读取中…",
+    "unavailable": "无法读取该条目的信息（可能已被移动或删除）",
+    "kind": "种类",
+    "file": "文件",
+    "folder": "文件夹",
+    "type": "类型",
+    "size": "大小",
+    "location": "位置",
+    "created": "创建时间",
+    "modified": "修改时间"
   }
 }

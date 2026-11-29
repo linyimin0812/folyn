@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EyeOff, SquareArrowOutUpRight } from 'lucide-react';
+import { EyeOff, Info, SquareArrowOutUpRight } from 'lucide-react';
 import { useVaultStore } from '@/store/vaultStore';
 import { resolveBasePath } from '@/utils/pathResolver';
 import { useAiStore } from '@/store/aiStore';
@@ -32,6 +32,8 @@ export interface ContextMenuProps {
   onStartCopy: (paths: string[]) => void;
   pinnedPaths: string[];
   onTogglePin: (path: string) => void;
+  /** 「显示简介」：打开 ItemInfoDialog（类型/大小/位置/时间）。 */
+  onShowInfo?: (item: { path: string; name: string; type: 'file' | 'dir' }) => void;
 }
 
 // Labels of builtin file types; an extension's type labels itself
@@ -96,6 +98,7 @@ export function ContextMenu({
   onStartCopy,
   pinnedPaths,
   onTogglePin,
+  onShowInfo,
 }: ContextMenuProps): React.JSX.Element | null {
   const { t, i18n } = useTranslation();
   const creatableTypes = useMemo(() => {
@@ -297,6 +300,11 @@ export function ContextMenu({
           <button className="flex items-center gap-1.5 w-full py-1.5 px-3.5 text-xs text-left cursor-pointer bg-transparent border-none text-t1 hover:bg-hov" onClick={() => { onClose(); void openInFileManager(menu.path, menu.type); }}>
             <SquareArrowOutUpRight size={14} className="text-t3" /> {t('sidebar:contextMenu.openInFileManager')}
           </button>
+          {onShowInfo && (
+            <button className="flex items-center gap-1.5 w-full py-1.5 px-3.5 text-xs text-left cursor-pointer bg-transparent border-none text-t1 hover:bg-hov" onClick={() => { onClose(); onShowInfo({ path: menu.path, name: menu.name, type: menu.type }); }}>
+              <Info size={14} className="text-t3" /> {t('sidebar:contextMenu.showInfo')}
+            </button>
+          )}
         </>
       )}
     </div>

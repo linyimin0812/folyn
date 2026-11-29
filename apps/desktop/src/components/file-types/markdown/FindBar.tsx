@@ -21,16 +21,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { findInDoc, excerptParts, type DocMatch } from './findInDoc';
 import { useFindUiStore } from '@/store/findUiStore';
 
+export interface FindBarMatchRange {
+  colStart: number;
+  colEnd: number;
+}
+
+export interface FindBarMatchMark extends FindBarMatchRange {
+  /** Editor-absolute line (1-based, source text). */
+  line: number;
+  /** True for the match the bar is currently on (stronger decoration). */
+  current: boolean;
+}
+
 export interface FindBarProps {
   /** Editor-absolute source of the current document. */
   content: string;
-  /** Jump to a source line — routing (preview vs editor) is the host's. */
-  onNavigate: (line: number) => void;
+  /** Jump to a source line — routing (preview vs editor) is the host's.
+   *  The match range rides along so the editor selection can span the
+   *  matched text instead of collapsing at the line head. */
+  onNavigate: (line: number, match?: FindBarMatchRange) => void;
   onClose: () => void;
   /** Owning tab id (per-tab query persistence, spec 6.2). */
   tabId: string;
   /** Query restored from the tab's last session (findUiStore.queryByTab). */
   initialQuery?: string;
+  /** Live mirror of matches for editor-side highlighting (⌘F in editor
+   *  mode: CodeMirror mark decorations). null = nothing to show. */
+  onMatchesChange?: (marks: FindBarMatchMark[] | null) => void;
 }
 
 const RESULT_RENDER_LIMIT = 200;
@@ -40,7 +57,7 @@ function contextLabel(m: DocMatch): string {
   return parts.join(' › ');
 }
 
-export function FindBar({ content, onNavigate, onClose, tabId, initialQuery }: FindBarProps) {
+export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onMatchesChange }: FindBarProps) {
   const [query, setQuery] = useState(initialQuery ?? '');
   const [debounced, setDebounced] = useState(initialQuery ?? '');
   const [index, setIndex] = useState(0);
@@ -86,8 +103,19 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery }: F
 
   const jumpTo = useCallback((i: number) => {
     const m = matches[i];
-    if (m) onNavigate(m.line);
+    if (m) onNavigate(m.line, { colStart: m.colStart, colEnd: m.colEnd });
   }, [matches, onNavigate]);
+
+  // Editor mirror (⌘F highlight): report the live matches + current index;
+  // null when there is nothing to show. The separate unmount effect clears
+  // the marks when the bar closes so no stale highlight survives.
+  const marks = useMemo<FindBarMatchMark[] | null>(() => (matches.length
+    ? matches.map((m, i) => ({ line: m.line, colStart: m.colStart, colEnd: m.colEnd, current: i === index }))
+    : null), [matches, index]);
+  useEffect(() => {
+    onMatchesChange?.(marks);
+  }, [marks, onMatchesChange]);
+  useEffect(() => () => { onMatchesChange?.(null); }, [onMatchesChange]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // New query (or new document while open): reset to the first match and
   // jump there — find-as-you-type.

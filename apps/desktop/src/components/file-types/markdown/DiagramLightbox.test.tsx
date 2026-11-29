@@ -58,3 +58,42 @@ describe('ResizableMedia fence click → DiagramLightbox', () => {
     expect(document.querySelector('.diagram-lightbox')).toBeNull();
   });
 });
+
+// ── naturalSizeOf: the lightbox zoom math's foundation ──────────────────
+// The old bug: the content wrapper is inset-0, so scrollWidth measured the
+// STAGE (fit ≡ 1, 适宽 no-op). The fix reads the diagram's true size from
+// attrs/viewBox — these tests pin that precedence.
+import { naturalSizeOf } from './DiagramLightbox';
+
+function makeSvg(attrs: Record<string, string>): SVGSVGElement {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+describe('naturalSizeOf', () => {
+  it('explicit px width/height wins', () => {
+    expect(naturalSizeOf(makeSvg({ width: '640', height: '480', viewBox: '0 0 10 10' })))
+      .toEqual({ w: 640, h: 480 });
+  });
+
+  it('pt units convert to px (graphviz)', () => {
+    expect(naturalSizeOf(makeSvg({ width: '150pt', height: '75pt' })))
+      .toEqual({ w: 200, h: 100 });
+  });
+
+  it('mermaid shape (width="100%" + viewBox) falls back to viewBox dims', () => {
+    expect(naturalSizeOf(makeSvg({ width: '100%', viewBox: '0 0 512 384' })))
+      .toEqual({ w: 512, h: 384 });
+  });
+
+  it('one known attr + viewBox derives the other via aspect', () => {
+    expect(naturalSizeOf(makeSvg({ height: '200', viewBox: '0 0 400 200' })))
+      .toEqual({ w: 400, h: 200 });
+  });
+
+  it('invalid sizes yield null (caller keeps zoom 1:1 fallback)', () => {
+    expect(naturalSizeOf(makeSvg({ width: 'auto', height: 'auto' }))).toBeNull();
+    expect(naturalSizeOf(makeSvg({}))).toBeNull();
+  });
+});

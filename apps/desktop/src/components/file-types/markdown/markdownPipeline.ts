@@ -20,6 +20,7 @@ import { rehypeShowRawTags, remarkCollapseUnknownTagRuns } from './rehypeShowRaw
 import { remarkSourceListNumbers } from './remarkSourceListNumbers';
 import { rehypeRemoveCodeBreaks } from './rehypeRemoveCodeBreaks';
 import { rehypeMarkResultBlock } from './rehypeMarkResultBlock';
+import { rehypeProseAlignment } from './rehypeProseAlignment';
 
 /**
  * The preview's unified pipeline, extracted from MarkdownPreview so the
@@ -31,10 +32,10 @@ import { rehypeMarkResultBlock } from './rehypeMarkResultBlock';
  * plugin order is load-bearing:
  *  remarkParse → remarkCollapseUnknownTagRuns (string-level, BEFORE any
  *  markdown plugin so raw-tag runs never parse as markdown) → remarkMath →
- *  remarkGfm → remarkSourceListNumbers → remarkBreaks → remarkDirective →
+ *  remarkGfm → remarkSourceListNumbers → [remarkBreaks] → remarkDirective →
  *  remarkDirectiveRehype → remarkRehype(allowDangerousHtml) → rehypeRaw →
  *  rehypeShowRawTags → rehypeHighlight → rehypeRemoveCodeBreaks →
- *  rehypeMarkResultBlock → rehypeMathjax → rehypeSourceLine →
+ *  rehypeMarkResultBlock → rehypeProseAlignment → rehypeMathjax → rehypeSourceLine →
  *  [rehypeBlankGap] → rehypeReact.
  */
 export interface MarkdownPipelineOptions {
@@ -49,7 +50,8 @@ export interface MarkdownPipelineOptions {
    */
   sourceLineOffset: number;
   /**
-   * rehypeBlankGap config — omit to render without gaps (cursor sync off).
+   * Cursor-sync layout config. Reading mode omits this and reflows soft
+   * source line breaks at the preview width.
    * `offset` shifts line arithmetic (the leading gap uses absolute
    * `startLine − 1 + offset`; inter-block gaps are offset-invariant) and
    * `totalLines` controls the trailing EOF gap.
@@ -68,7 +70,7 @@ export function buildMarkdownPipeline(opts: MarkdownPipelineOptions) {
     .use(remarkMath)
     .use(remarkGfm)
     .use(remarkSourceListNumbers)
-    .use(remarkBreaks)
+    .use(remarkBreaks, Boolean(opts.blankGap))
     .use(remarkDirective)
     .use(remarkDirectiveRehype)
     .use(remarkRehype, { allowDangerousHtml: true })
@@ -77,6 +79,7 @@ export function buildMarkdownPipeline(opts: MarkdownPipelineOptions) {
     .use(rehypeHighlight, { languages: allLowlightGrammars, ignoreMissing: true } as any)
     .use(rehypeRemoveCodeBreaks)
     .use(rehypeMarkResultBlock)
+    .use(rehypeProseAlignment)
     .use(rehypeMathjax)
     .use(rehypeSourceLine, { offset: opts.sourceLineOffset });
   if (opts.blankGap) pipeline.use(rehypeBlankGap, opts.blankGap);

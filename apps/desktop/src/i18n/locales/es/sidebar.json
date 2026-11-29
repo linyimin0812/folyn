@@ -56,7 +56,8 @@
     "hide": "Ocultar",
     "open": "Abrir",
     "refresh": "Actualizar",
-    "importToVault": "Importar al repositorio"
+    "importToVault": "Importar al repositorio",
+    "showInfo": "Obtener información"
   },
   "sidebarActions": {
     "deleteConfirm": {
@@ -163,5 +164,19 @@
   },
   "dragDrop": {
     "itemsCount": "{{count}} elemento(s)"
+  },
+  "info": {
+    "title": "Información",
+    "close": "Cerrar",
+    "loading": "Cargando…",
+    "unavailable": "No se pudo leer la información del elemento (puede haberse movido o eliminado)",
+    "kind": "Tipo",
+    "file": "Archivo",
+    "folder": "Carpeta",
+    "type": "Formato",
+    "size": "Tamaño",
+    "location": "Ubicación",
+    "created": "Creado",
+    "modified": "Modificado"
   }
 }

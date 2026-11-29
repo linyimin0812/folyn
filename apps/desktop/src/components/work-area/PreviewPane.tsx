@@ -53,11 +53,17 @@ interface PreviewPaneProps {
    * scroll. Defaults to true.
    */
   active?: boolean;
+  /**
+   * ⌘F 预览侧词级高亮：当前查找词（来自 FindBar marks）。null/undefined
+   * = 无高亮。仅 markdown 预览消费（MarkdownPreview findText）；其他
+   * 预览组件收到 undefined 会忽略。
+   */
+  findText?: string | null;
 }
 
 export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
   function PreviewPane(
-    { activeTab, Preview, vaultRoot, viewMode, previewFlex, onChange, onHeadingClick, active = true },
+    { activeTab, Preview, vaultRoot, viewMode, previewFlex, onChange, onHeadingClick, active = true, findText = null },
     ref,
   ) {
     // ponytail: cursor line drives preview scroll-sync in split mode only.
@@ -493,6 +499,10 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
                     alignment regression). Zoom is the --md-zoom CSS var,
                     owned exclusively by usePreviewZoom (NOT React-rendered —
                     a React write mid-animation caused snap-back flicker). */}
+                {/* findText: markdown-only prop — MarkdownPreview 词级查找
+                    高亮。Preview 的类型是共享 ComponentType<PreviewProps>，
+                    这里只对 markdown 分支下发（其他组件永远收到
+                    undefined，函数组件忽略未知 prop）。 */}
                 <Preview
                   content={activeTab.content}
                   filePath={activeTab.path}
@@ -502,6 +512,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
                   editorViewportTop={editorViewportTop}
                   hasSelection={hasSelection}
                   onChange={onChange}
+                  {...(isMarkdown && findText ? { findText } : {})}
                 />
               </div>
               {markmapMode && (

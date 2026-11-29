@@ -7,6 +7,7 @@ import { FindBar } from './FindBar';
 // The jump machinery (reveal + scroll + far-chunk mount watch) is covered by
 // headingNav's own tests; the bar only delegates navigation to the host.
 const onNavigate = vi.fn();
+const onMatchesChange = vi.fn();
 
 const CONTENT = [
   '# 标题一',       // 1
@@ -19,7 +20,7 @@ const CONTENT = [
 ].join('\n');
 
 function mount(onClose = vi.fn()) {
-  const utils = render(createElement(FindBar, { content: CONTENT, tabId: 'test-tab', onNavigate, onClose }));
+  const utils = render(createElement(FindBar, { content: CONTENT, tabId: 'test-tab', onNavigate, onMatchesChange, onClose }));
   return { ...utils, onClose };
 }
 
@@ -28,7 +29,7 @@ function type(input: HTMLInputElement, text: string) {
 }
 
 describe('FindBar', () => {
-  beforeEach(() => onNavigate.mockClear());
+  beforeEach(() => { onNavigate.mockClear(); onMatchesChange.mockClear(); });
   // No vitest globals: RTL auto-cleanup never registers — unmount explicitly
   // or a leftover document-level Esc listener eats the next test's Esc.
   afterEach(cleanup);
@@ -67,9 +68,9 @@ describe('FindBar', () => {
     expect(onNavigate).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Enter' });
     // second match = line 3
-    expect(onNavigate).toHaveBeenLastCalledWith(3);
+    expect(onNavigate).toHaveBeenLastCalledWith(3, { colStart: 0, colEnd: 2 });
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
-    expect(onNavigate).toHaveBeenLastCalledWith(2);
+    expect(onNavigate).toHaveBeenLastCalledWith(2, { colStart: 0, colEnd: 2 });
     const count = container.querySelector('.md-find-count')!.textContent;
     expect(count).toContain('1/3');
   });
@@ -81,9 +82,9 @@ describe('FindBar', () => {
     await waitFor(() => expect(container.querySelectorAll('.md-find-item').length).toBe(3));
     onNavigate.mockClear();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(onNavigate).toHaveBeenLastCalledWith(3);
+    expect(onNavigate).toHaveBeenLastCalledWith(3, { colStart: 0, colEnd: 2 });
     fireEvent.keyDown(input, { key: 'ArrowUp' });
-    expect(onNavigate).toHaveBeenLastCalledWith(2);
+    expect(onNavigate).toHaveBeenLastCalledWith(2, { colStart: 0, colEnd: 2 });
   });
 
   it('clicking a result jumps to it and marks it current', async () => {
@@ -94,7 +95,7 @@ describe('FindBar', () => {
     onNavigate.mockClear();
     const items = Array.from(container.querySelectorAll('.md-find-item')) as HTMLElement[];
     fireEvent.click(items[2]); // line 6, inside the collapsible
-    expect(onNavigate).toHaveBeenLastCalledWith(6);
+    expect(onNavigate).toHaveBeenLastCalledWith(6, { colStart: 0, colEnd: 2 });
     expect(items[2].classList.contains('is-current')).toBe(true);
     expect(container.querySelector('.md-find-count')!.textContent).toContain('3/3');
   });
@@ -121,6 +122,40 @@ describe('FindBar', () => {
     type(input, '不存在的词');
     await waitFor(() => expect(container.querySelector('.md-find-empty')).not.toBeNull());
     expect(container.querySelector('.md-find-results')).toBeNull();
+  });
+
+  // ⌘F editor mirror: the bar reports matches + current index (marks for
+  // CodeMirror decorations), and clears (null) when unmounted or when
+  // nothing matches.
+  it('onMatchesChange reports marks with the current flag, then null when the query misses', async () => {
+    const { container } = mount();
+    const input = container.querySelector('.md-find-input') as HTMLInputElement;
+    type(input, '苹果');
+    await waitFor(() => {
+      const last = onMatchesChange.mock.calls.at(-1)![0];
+      expect(Array.isArray(last) && (last as unknown[]).length === 3).toBe(true);
+    });
+    const last = onMatchesChange.mock.calls.at(-1)![0] as Array<{ line: number; current: boolean }>;
+    expect(last).toHaveLength(3);
+    expect(last.map((m) => m.line)).toEqual([2, 3, 6]);
+    expect(last[0].current).toBe(true);
+    expect(last.slice(1).every((m) => !m.current)).toBe(true);
+    // step to the second match — current moves
+    onMatchesChange.mockClear();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onMatchesChange).toHaveBeenCalled());
+    const stepped = onMatchesChange.mock.calls.at(-1)![0] as Array<{ line: number; current: boolean }>;
+    expect(stepped[1].current).toBe(true);
+    expect(stepped[0].current).toBe(false);
+  });
+
+  it('onMatchesChange clears (null) on unmount so no stale editor highlight survives', async () => {
+    const { unmount, container } = mount();
+    const input = container.querySelector('.md-find-input') as HTMLInputElement;
+    type(input, '苹果');
+    await waitFor(() => expect(onMatchesChange).toHaveBeenCalled());
+    unmount();
+    expect(onMatchesChange.mock.calls.at(-1)![0]).toBeNull();
   });
 });
 

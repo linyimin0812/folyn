@@ -56,7 +56,8 @@
     "hide": "Masquer",
     "open": "Ouvrir",
     "refresh": "Actualiser",
-    "importToVault": "Importer dans le coffre"
+    "importToVault": "Importer dans le coffre",
+    "showInfo": "Obtenir les informations"
   },
   "sidebarActions": {
     "deleteConfirm": {
@@ -163,5 +164,19 @@
   },
   "dragDrop": {
     "itemsCount": "{{count}} élément(s)"
+  },
+  "info": {
+    "title": "Informations",
+    "close": "Fermer",
+    "loading": "Chargement…",
+    "unavailable": "Impossible de lire les informations de l’élément (peut-être déplacé ou supprimé)",
+    "kind": "Nature",
+    "file": "Fichier",
+    "folder": "Dossier",
+    "type": "Type",
+    "size": "Taille",
+    "location": "Emplacement",
+    "created": "Créé le",
+    "modified": "Modifié le"
   }
 }

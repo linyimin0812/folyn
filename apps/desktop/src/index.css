@@ -252,6 +252,12 @@ html.is-resizing::after { content: ''; position: fixed; inset: 0; z-index: 99999
 .cm-wrapper .cm-activeLine { background: transparent !important; }
 .cm-wrapper .cm-selectionBackground { background: #b3d4fc !important; }
 [data-theme="dark"] .cm-wrapper .cm-selectionBackground { background: #3a5da8 !important; }
+/* ⌘F match mirror (FindBar → findMarksField decorations): all matches tinted
+   with the accent, the current one stronger + outlined. Browsers give a
+   mark decoration a subtle dark tint by default; explicit colors keep light/
+   dark parity with the preview's <mark> tint (markdown-preview.css .md-preview mark). */
+.cm-wrapper .cm-findMatch { background: color-mix(in srgb, var(--acc) 22%, transparent); }
+.cm-wrapper .cm-findMatch-current { background: color-mix(in srgb, var(--acc) 40%, transparent); outline: 1px solid color-mix(in srgb, var(--acc) 60%, transparent); }
 [data-theme="dark"] .cm-indent-markers { --indent-marker-bg-color: #1c2136; --indent-marker-active-bg-color: #252d4a; }
 .cm-wrapper .cm-cursor { border-left-color: var(--acc); }
 .cm-wrapper .cm-foldGutter { width: 12px; }

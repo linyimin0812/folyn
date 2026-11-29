@@ -25,6 +25,9 @@ interface EditorPaneProps {
   /** ponytail: read-only mode for the version-history snapshot view. Passes
    *  through to FolynEditor's `EditorState.readOnly.of(true)`. */
   readOnly?: boolean;
+  /** ⌘F match highlighting in the editor (FindBar mirror): null/undefined
+   *  clears. Passes through to FolynEditor's findMarks decorations. */
+  findMarks?: Array<{ line: number; colStart: number; colEnd: number; current: boolean }> | null;
 }
 
 export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
@@ -41,6 +44,7 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
       editorFontSize,
       style,
       readOnly,
+      findMarks,
     },
     ref,
   ) {
@@ -232,6 +236,7 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
               setImagePasteVisible(true);
             }}
             readOnly={readOnly}
+            findMarks={findMarks}
           />
           <SlashMenu
             visible={slashMenu.visible}

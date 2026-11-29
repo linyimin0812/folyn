@@ -56,7 +56,8 @@
     "hide": "Hide",
     "open": "Open",
     "refresh": "Refresh",
-    "importToVault": "Import to Vault"
+    "importToVault": "Import to Vault",
+    "showInfo": "Get Info"
   },
   "sidebarActions": {
     "deleteConfirm": {
@@ -163,5 +164,19 @@
   },
   "dragDrop": {
     "itemsCount": "{{count}} item(s)"
+  },
+  "info": {
+    "title": "Info",
+    "close": "Close",
+    "loading": "Loading…",
+    "unavailable": "Could not read item info (it may have been moved or deleted)",
+    "kind": "Kind",
+    "file": "File",
+    "folder": "Folder",
+    "type": "Type",
+    "size": "Size",
+    "location": "Location",
+    "created": "Created",
+    "modified": "Modified"
   }
 }

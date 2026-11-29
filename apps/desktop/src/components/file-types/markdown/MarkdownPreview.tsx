@@ -13,6 +13,10 @@ import { chunkMarkdown } from './chunkMarkdown';
 import { renderMarkdownBody } from './markdownPipeline';
 import { LinkPreviewPopover } from './LinkPreviewPopover';
 import { useWindowedChunks, CHUNK_ESTIMATE_LINE_HEIGHT } from './useWindowedChunks';
+import { navigateToDocLine } from './headingNav';
+import { usePreviewActive } from './PreviewActiveContext';
+import { applyPreviewFindMarks, clearPreviewFindMarks } from './previewFindMarks';
+import { claimDocLineScroller, releaseDocLineScroller } from './docLineNavBridge';
 import type { PreviewProps } from '../types';
 
 // ponytail: P2 — large-doc parse debounce knobs. Docs above
@@ -43,6 +47,12 @@ export interface MarkdownPreviewProps extends PreviewProps {
    * historical full render only while their docs stay under the thresholds.
    */
   fullRender?: boolean;
+  /**
+   * ⌘F 预览侧词级高亮（用户反馈：不要高亮整块，只高亮命中的词）。
+   * 当前查找词（FindBar marks 派生）；null/空 = 无高亮。DOM 标记在每次
+   * 渲染后重新应用（分块挂载 / 内容变化会重建 DOM）。
+   */
+  findText?: string | null;
 }
 
 export function MarkdownPreview({
@@ -55,6 +65,7 @@ export function MarkdownPreview({
   editorViewportTop,
   hasSelection,
   fullRender = false,
+  findText = null,
 }: MarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [resolvedVaultRoot, setResolvedVaultRoot] = useState('');
@@ -391,6 +402,61 @@ export function MarkdownPreview({
     ensureChunkMountedForLine: windowed.ensureChunkMountedForLine,
     chunkMountVersion: windowed.mountVersion,
   });
+
+  // ⌘F 预览侧词级高亮：findText 每次变化（含 null 化）先清后标；渲染
+  // 重建 DOM（内容编辑 / 分块挂载 mountVersion）后同样重跑。
+  // useLayoutEffect pre-paint —— 标记与渲染同一帧落地，无高亮闪跳。
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    if (!findText) {
+      clearPreviewFindMarks(root);
+      return;
+    }
+    applyPreviewFindMarks(root, findText);
+  }, [findText, parsedState, mountedChunkEls, fullRender]);
+
+  // Host-side "scroll to source line" (find-bar jumps — docLineNavBridge).
+  // Mount-then-walk, the same contract cursor-sync uses: if the target
+  // line's chunk is unmounted (large windowed docs), stage the mount set
+  // first and run the DOM walk after the commit; mountVersion re-triggers
+  // this effect so the walk sees the freshly mounted blocks. Non-chunked
+  // docs (or already-mounted targets) walk immediately.
+  const pendingFindLineRef = useRef<number | null>(null);
+  const scrollToSourceLine = useCallback((line: number) => {
+    const root = containerRef.current;
+    if (!root) return;
+    if (windowed.ensureChunkMountedForLine(line)) {
+      pendingFindLineRef.current = line;
+      return;
+    }
+    // flash:false —— 查找跳转不再整块高亮，词级 <mark> 已标出命中内容。
+    navigateToDocLine(root, line, { flash: false });
+  }, [windowed.ensureChunkMountedForLine]);
+  useLayoutEffect(() => {
+    const line = pendingFindLineRef.current;
+    if (line == null) return;
+    pendingFindLineRef.current = null;
+    const root = containerRef.current;
+    if (!root) return;
+    // Rare: the commit landed without the target chunk (set got trimmed by
+    // another staging pass) — re-stage instead of walking to a wrong block.
+    if (windowed.ensureChunkMountedForLine(line)) {
+      pendingFindLineRef.current = line;
+      return;
+    }
+    navigateToDocLine(root, line, { flash: false });
+  }, [windowed.mountVersion, windowed.ensureChunkMountedForLine]);
+
+  // Claim the bridge only while THIS pane is the active preview — parked
+  // panes stay mounted but invisible; the token release below is a no-op
+  // for stale owners (tab-switch ordering races).
+  const previewActive = usePreviewActive();
+  useEffect(() => {
+    if (!previewActive) return;
+    const token = claimDocLineScroller(scrollToSourceLine);
+    return () => releaseDocLineScroller(token);
+  }, [previewActive, scrollToSourceLine]);
 
   // ponytail: memoize VaultContext value — without this, every keystroke
   // (content change → MarkdownPreview re-renders) creates a fresh value object,

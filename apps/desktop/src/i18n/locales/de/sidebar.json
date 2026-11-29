@@ -56,7 +56,8 @@
     "hide": "Ausblenden",
     "open": "Öffnen",
     "refresh": "Aktualisieren",
-    "importToVault": "In Vault importieren"
+    "importToVault": "In Vault importieren",
+    "showInfo": "Informationen anzeigen"
   },
   "sidebarActions": {
     "deleteConfirm": {
@@ -163,5 +164,19 @@
   },
   "dragDrop": {
     "itemsCount": "{{count}} Eintrag/Einträge"
+  },
+  "info": {
+    "title": "Informationen",
+    "close": "Schließen",
+    "loading": "Lädt…",
+    "unavailable": "Elementinformationen konnten nicht gelesen werden (evtl. verschoben oder gelöscht)",
+    "kind": "Art",
+    "file": "Datei",
+    "folder": "Ordner",
+    "type": "Typ",
+    "size": "Größe",
+    "location": "Ort",
+    "created": "Erstellt",
+    "modified": "Geändert"
   }
 }

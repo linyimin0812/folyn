@@ -36,12 +36,76 @@
  */
 import { describe, it, expect } from 'vitest';
 import { isValidElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { parseFrontmatter } from './frontmatter';
 import { chunkMarkdown } from './chunkMarkdown';
 import { renderMarkdownBody, type MarkdownPipelineOptions } from './markdownPipeline';
 
 /** Minimal component map — parity must hold with zero custom components. */
 const CM: Record<string, React.ComponentType<any>> = {};
+
+it('reflows soft source breaks in reading mode and keeps explicit breaks', () => {
+  const body = [
+    'A paragraph manually wrapped',
+    'across source lines.',
+    '',
+    'An intentional line break.  ',
+    'The next line.',
+    '',
+    '<workflow-example>',
+    'Literal source text.',
+    '</workflow-example>',
+  ].join('\n');
+  const opts = { componentMap: CM, sourceLineOffset: 2 };
+  const readingHtml = renderToStaticMarkup(renderMarkdownBody(body, opts));
+  const readingDoc = new DOMParser().parseFromString(readingHtml, 'text/html');
+  const [reflowed, hardBreak, raw] = Array.from(readingDoc.querySelectorAll('p'));
+  expect(reflowed.textContent?.replace(/\s+/g, ' ')).toBe('A paragraph manually wrapped across source lines.');
+  expect(reflowed.querySelector('br')).toBeNull();
+  expect(reflowed.getAttribute('data-source-line')).toBe('3');
+  expect(hardBreak.querySelectorAll('br')).toHaveLength(1);
+  expect(raw.querySelectorAll('br')).toHaveLength(2);
+
+  const syncedHtml = renderToStaticMarkup(renderMarkdownBody(body, { ...opts, blankGap: { offset: 2 } }));
+  const syncedDoc = new DOMParser().parseFromString(syncedHtml, 'text/html');
+  expect(syncedDoc.querySelector('p')?.querySelectorAll('br')).toHaveLength(1);
+});
+
+it('justifies list prose dominated by Han or kana independently of the UI locale', () => {
+  const body = [
+    '- **我的**：展示本人创建的 Agent 和已接入的本地执行体。',
+    '  - Nested English words keep their normal spacing.',
+    '- English prose may mention 中文 but should keep its normal spacing.',
+    '- 한국어 목록 항목은 자연스러운 단어 간격을 유지합니다.',
+    '',
+    '1. この項目は日本語の文章です。',
+    '',
+    '   A second paragraph is written in English.',
+    '',
+    '列表外的中文段落。',
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(Array.from(doc.querySelectorAll('[data-justify-cjk]'), (element) => [element.tagName, element.firstChild?.textContent])).toEqual([
+    ['LI', '我的'],
+    ['P', 'この項目は日本語の文章です。'],
+  ]);
+});
+
+it('justifies long Han or kana table cells with no explicit column alignment', () => {
+  const longText = '组织需求拆解调用，按确认计划分派任务，监测状态并生成提醒。';
+  const body = [
+    '| 角色 | 工作范围 | Notes | 明确右对齐 |',
+    '| --- | --- | --- | ---: |',
+    `| 业务拆解 | **${longText}** | English descriptions keep their regular word spacing. | ${longText} |`,
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const cells = Array.from(doc.querySelectorAll('td'));
+
+  expect(cells.map(cell => cell.hasAttribute('data-justify-cjk'))).toEqual([false, true, false, false]);
+  expect(cells[3].style.textAlign).toBe('right');
+});
 
 /**
  * Per-parse / whitespace-noise elements with no contract consumer (no

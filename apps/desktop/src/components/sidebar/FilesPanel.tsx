@@ -34,6 +34,7 @@ import { useExternalFolderStore } from '@/store/externalFolderStore';
 import { useExternalFileStore } from '@/store/externalFileStore';
 import { useSidebarActions, DeleteConfirmDialog, MoveDialog, NewItemInput } from './SidebarActions';
 import { ContextMenu } from './ContextMenu';
+import { ItemInfoDialog, type ItemInfoDialogTarget } from './ItemInfoDialog';
 import type { ContextMenuData } from './ContextMenu';
 import { useSidebarContext } from './SidebarContext';
 
@@ -250,6 +251,8 @@ export function FilesPanel(): React.JSX.Element {
   }, [revealPath]);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuData | null>(null);
+  // 「显示简介」对话框目标（vault 内条目 → isExternal=false）。
+  const [infoTarget, setInfoTarget] = useState<ItemInfoDialogTarget | null>(null);
   // ponytail: arrays even for single-select — MoveDialog handles 1+ uniformly.
   const [moveSources, setMoveSources] = useState<{ path: string; type: 'file' | 'dir'; name: string }[] | null>(null);
   const [copySources, setCopySources] = useState<{ path: string; type: 'file' | 'dir'; name: string }[] | null>(null);
@@ -618,7 +621,11 @@ export function FilesPanel(): React.JSX.Element {
         }}
         pinnedPaths={pinnedPaths}
         onTogglePin={togglePin}
+        onShowInfo={(item) => setInfoTarget({ path: item.path, name: item.name, isExternal: false })}
       />
+
+      {/* 显示简介（Get Info）对话框 */}
+      <ItemInfoDialog target={infoTarget} onClose={() => setInfoTarget(null)} />
     </>
   );
 }

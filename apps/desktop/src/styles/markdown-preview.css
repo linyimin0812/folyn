@@ -150,9 +150,18 @@
 .md-preview a code { color: inherit; }
 .md-preview :is(h1,h2,h3,h4,h5,h6) { color: var(--rd-head); line-height: 1.35; overflow-wrap: break-word; scroll-margin-top: 1.5em; }
 .md-preview h1 { font-size: 1.95em; line-height: 1.25; font-weight: 700; margin: 1.6em 0 .7em; padding-bottom: .4em; border-bottom: 1px solid var(--rd-line); letter-spacing: -.015em; }
-.md-preview h2 { font-size: 1.45em; line-height: 1.35; font-weight: 650; margin: 2em 0 .7em; padding-bottom: .3em; border-bottom: 1px solid var(--rd-line); letter-spacing: -.008em; }
-/* h2: one short accent bar — the only heading ornament. */
-.md-preview h2::before { content: ''; display: inline-block; width: 3px; height: .85em; border-radius: 2px; background: var(--rd-acc); margin-right: .5em; vertical-align: -.06em; }
+.md-preview h2 { position: relative; font-size: 1.45em; line-height: 1.35; font-weight: 650; margin: 2em 0 .7em; padding-bottom: .3em; border-bottom: 1px solid var(--rd-line); letter-spacing: -.008em; }
+/* Keep the accent in the margin so wrapped headings share the prose edge. */
+.md-preview h2::before {
+  content: '';
+  position: absolute;
+  inset-block-start: .25em;
+  inset-inline-end: calc(100% + .4em);
+  width: 3px;
+  height: .85em;
+  border-radius: 2px;
+  background: var(--rd-acc);
+}
 .md-preview h3 { font-size: 1.2em; font-weight: 650; margin: 1.7em 0 .55em; }
 .md-preview h4 { font-size: 1.05em; font-weight: 600; margin: 1.5em 0 .5em; }
 .md-preview h5 { font-size: 1em; font-weight: 600; margin: 1.3em 0 .4em; color: var(--rd-muted); }
@@ -217,6 +226,8 @@
 .md-preview li { margin: .35em 0; }
 .md-preview li > p { margin-bottom: .5em; }
 .md-preview li > :is(ul,ol) { margin: .3em 0 0; }
+.md-preview :is(li, li > p)[data-justify-cjk] { text-align: justify; }
+.md-preview li[data-justify-cjk] > :is(ul,ol) { text-align: start; }
 /* Markers carry a muted accent — visible structure, quieter than text. */
 .md-preview li::marker { color: color-mix(in srgb, var(--rd-acc) 60%, var(--rd-faint)); }
 .md-preview ol > li::marker { font-variant-numeric: tabular-nums; }
@@ -303,12 +314,32 @@
 
 /* Diagram lightbox (点击图表弹出的全屏缩放)：card keeps the diagram's home
    fill (SVG is transparent; a black canvas would break dark-theme diagrams);
-   the clone's max-width cap is lifted so 1:1 is the true size; the content
+   the clone's max-width cap is lifted and the natural size is frozen onto
+   the svg as inline px by the component (measured from attrs/viewBox), so
+   1:1 is the true size and the % readout is real; the content
    wrapper's line-height:0 prevents the flex centering inserting a strut gap
    on the serialized svg block. */
 .diagram-lightbox-card { background: var(--doc-fill); }
-.diagram-lightbox-content { line-height: 0; }
-.diagram-lightbox-content svg { max-width: none !important; width: auto; height: auto; display: block; }
+/* Content + toolbar are each promoted to their own compositing layer.
+   Without promotion every zoom/pan write (imperative style.transform, see
+   applyTransform) repaints the giant mermaid SVG — foreignObject labels
+   are expensive to raster — in the SAME frame as the button's :active
+   paint, so the tools feel sluggish on big diagrams. On its own layer the
+   transform becomes a compositor op (pan) and zoom re-raster runs async;
+   the toolbar's hover/active/percent repaints never touch the SVG layer.
+   contain:paint keeps invalidation clipped to the layer. */
+.diagram-lightbox-content {
+  line-height: 0;
+  will-change: transform;
+  transform: translateZ(0);
+  contain: paint;
+}
+.diagram-lightbox-content svg { max-width: none !important; display: block; }
+.diagram-lightbox-tools {
+  will-change: transform;
+  transform: translateZ(0);
+  contain: paint;
+}
 
 /* ── 7. Code blocks ────────────────────────────────────────────────────── */
 /* Full-display code reading: no height cap, no inner vertical scroll — the
@@ -347,9 +378,13 @@
 .code-block-lang { color: var(--rd-acc, var(--acc)); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .code-block-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-/* Header buttons: always visible (discoverable), quiet until hovered. */
-.code-block-header .code-act-btn { opacity: .8; }
-.code-block-header .code-act-btn:hover { opacity: 1; }
+/* Header buttons: always visible (discoverable), quiet until hovered.
+ * NO transitions here — animated opacity on these 24px buttons repeatedly
+ * promotes/demotes compositor layers in WKWebView and the 13px SVG icon
+ * visibly blinks for a frame on every hover (报告的「图标 hover 闪动」).
+ * Instant hover states match the code-editor button idiom. */
+.code-block-header .code-act-btn { color: var(--t3); }
+.code-block-header .code-act-btn:hover { color: var(--t1); }
 
 /* Shared code-block action button. */
 .code-act-btn {
@@ -363,15 +398,14 @@
   background: none;
   border: none;
   cursor: pointer;
-  transition: color .12s, background .12s, opacity .12s;
 }
 .code-act-btn:hover { color: var(--t1); background: var(--hov); }
 .code-act-btn.is-on { color: var(--acc); }
-.code-act-btn.copied { color: var(--green); opacity: 1 !important; }
+.code-act-btn.copied { color: var(--green); }
 .code-act-btn svg { display: block; }
 
 /* Copy feedback (check + green) — the button itself is a .code-act-btn. */
-.code-copy-btn.copied { color: var(--green) !important; opacity: 1 !important; }
+.code-copy-btn.copied { color: var(--green) !important; }
 
 /* Run/Stop (spec'd colors: play #59A869, stop #C7222D) — inline style wins
    over the .code-act-btn base; only the color-override lives here. */
@@ -418,8 +452,8 @@
 .code-run-output pre { margin: 0; white-space: pre-wrap; word-break: break-word; background: none; border: none; padding: 0; }
 .code-run-stderr { color: var(--red, #f06a6a); }
 .code-run-status { display: flex; align-items: center; gap: 6px; color: var(--t3); font-size: .92em; margin-top: 4px; }
-.code-sync-btn { position: absolute; top: 6px; right: 6px; padding: 2px; line-height: 1; background: var(--doc-fill); border: none; border-radius: 3px; cursor: pointer; color: var(--t3); opacity: .7; transition: opacity .12s, color .12s; z-index: 2; }
-.code-sync-btn:hover { opacity: 1; color: var(--t1); }
+.code-sync-btn { position: absolute; top: 6px; right: 6px; padding: 2px; line-height: 1; background: var(--doc-fill); border: none; border-radius: 3px; cursor: pointer; color: var(--t3); z-index: 2; }
+.code-sync-btn:hover { color: var(--t1); }
 
 /* ── 7b. Code focus view (专注查看) ────────────────────────────────────── */
 /* Portal overlay: big type, own scroll, Esc/backdrop closes. The header
@@ -572,7 +606,12 @@
   word-break: keep-all;
   overflow-wrap: break-word;
 }
+/* Long descriptions can otherwise squeeze the first column to one short word. */
+:is(.md-preview, .md-code-focus-body) .md-table-wrap thead > tr:first-child > th:first-child:not([colspan]) {
+  min-width: 6.5em;
+}
 :is(.md-preview, .md-code-focus-body) .md-table-wrap td { overflow-wrap: break-word; word-break: normal; }
+:is(.md-preview, .md-code-focus-body) .md-table-wrap td[data-justify-cjk] { text-align: justify; }
 :is(.md-preview, .md-code-focus-body) .md-table-wrap tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--rd-fill) 50%, transparent); }
 :is(.md-preview, .md-code-focus-body) .md-table-wrap tbody tr:hover td { background: color-mix(in srgb, var(--rd-link) 5%, transparent); }
 :is(.md-preview, .md-code-focus-body) .md-table-wrap tbody tr:last-child td,
@@ -906,7 +945,7 @@
   top: 10px;
   right: 48px;
   z-index: 30;
-  width: 340px;
+  width: 440px;
   max-width: calc(100% - 100px);
   border: 1px solid var(--brd);
   border-radius: 10px;
@@ -1008,11 +1047,22 @@
   border-radius: 2px;
   padding: 0 1px;
 }
-/* Landing flash on the block a find jump scrolls to. */
+/* Landing flash on the block a find jump scrolls to. Find jumps pass
+   flash:false now (词级 <mark> 已标出命中内容，整块高亮反而干扰) — the
+   class stays for heading-navigation jumps. */
 .md-find-flash { animation: md-find-flash 1.6s ease-out; }
 @keyframes md-find-flash {
   0%, 30% { background-color: color-mix(in srgb, var(--acc) 22%, transparent); }
   100% { background-color: transparent; }
+}
+/* In-preview word-level find marks — CSS Custom Highlight API
+   (previewFindMarks registers ranges; ZERO DOM mutation so React's text
+   node patching never collides with marks). Tint mirrors the FindBar
+   result-list <mark> (acc @ 26–30%): #3a6ef0 light / #5b8af5 dark → a
+   literal blend works on both. var()/color-mix inside ::highlight is not
+   reliably supported in older WKWebView — keep it a literal. */
+.md-preview ::highlight(md-find) {
+  background-color: rgba(74, 120, 240, 0.3);
 }
 
 /* ── 13. Internal-link hover preview (spec 5.2) ─────────────────────────── */

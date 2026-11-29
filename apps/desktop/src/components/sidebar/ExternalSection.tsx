@@ -38,10 +38,11 @@
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, SquareArrowOutUpRight } from 'lucide-react';
+import { X, SquareArrowOutUpRight, Info } from 'lucide-react';
 import { ChevronRight } from 'lucide-react';
 import type { VaultEntry } from '@folyn/vault-provider';
 import { useExternalFolderStore } from '@/store/externalFolderStore';
+import { ItemInfoDialog, type ItemInfoDialogTarget } from './ItemInfoDialog';
 import { useExternalFileStore } from '@/store/externalFileStore';
 import { useImportFlowStore } from '@/store/importFlowStore';
 import { useEditorStore } from '@/store/editorStore';
@@ -94,6 +95,8 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState(false);
   const [menu, setMenu] = useState<ExternalMenuData | null>(null);
+  // 「显示简介」对话框目标（外部条目 → isExternal=true，路径已是绝对）。
+  const [infoTarget, setInfoTarget] = useState<ItemInfoDialogTarget | null>(null);
 
   // Close the context menu on click outside (same pattern as ContextMenu).
   const closeMenuRef = useRef(() => setMenu(null));
@@ -375,6 +378,15 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
           >
             <SquareArrowOutUpRight size={14} className="text-t3" /> {t('sidebar:contextMenu.openInFileManager')}
           </button>
+          <button
+            className="flex items-center gap-1.5 w-full py-1.5 px-3.5 text-xs text-left cursor-pointer bg-transparent border-none text-t1 hover:bg-hov"
+            onClick={() => {
+              setInfoTarget({ path: menu.path, name: menu.name, isExternal: true });
+              setMenu(null);
+            }}
+          >
+            <Info size={14} className="text-t3" /> {t('sidebar:contextMenu.showInfo')}
+          </button>
           {menu.kind === 'root' && (
             <>
               <div className="h-px mx-2 my-1 bg-brd" />
@@ -391,6 +403,9 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
           )}
         </div>
       )}
+
+      {/* 显示简介（Get Info）对话框——外部路径直连 stat。 */}
+      <ItemInfoDialog target={infoTarget} onClose={() => setInfoTarget(null)} />
     </div>
   );
 }

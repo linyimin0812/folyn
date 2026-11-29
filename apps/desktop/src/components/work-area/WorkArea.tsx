@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect, useLayoutEffect, type ComponentType } from 'react';
+import { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEditorStore, type ViewMode } from '@/store/editorStore';
 import { useDiffReviewStore } from '@/store/diffReviewStore';
@@ -21,6 +21,7 @@ import { EditorPane } from './EditorPane';
 import { PreviewPane } from './PreviewPane';
 import { OutlineSidebar } from './OutlineSidebar';
 import { navigateToHeadingLine, navigateToDocLine, snapshotComponentState } from '@/components/file-types/markdown/headingNav';
+import { scrollPreviewToDocLine } from '@/components/file-types/markdown/docLineNavBridge';
 import { FindBar } from '@/components/file-types/markdown/FindBar';
 import { useFindUiStore } from '@/store/findUiStore';
 import { useSearchStore } from '@/store/searchStore';
@@ -168,6 +169,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   const [previewFlex, setPreviewFlex] = useState(1);
   const splitDragging = useRef(false);
   const splitContainerRef = useRef<HTMLDivElement>(null);
+  const outlineRef = useRef<HTMLDivElement>(null);
 
   // Loading skeleton on every file open and tab switch: it covers the content
   // area from the click, for at least MIN_SKELETON_MS and until the file has
@@ -225,7 +227,10 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
     const handleMouseMove = (e: MouseEvent) => {
       if (!splitDragging.current || !splitContainerRef.current) return;
       const rect = splitContainerRef.current.getBoundingClientRect();
-      const ratio = (e.clientX - rect.left) / rect.width;
+      const left = outlineRef.current?.getBoundingClientRect().right ?? rect.left;
+      const width = rect.right - left;
+      if (width <= 0) return;
+      const ratio = (e.clientX - left) / width;
       const clamped = Math.max(0.2, Math.min(0.8, ratio));
       setEditorFlex(clamped);
       setPreviewFlex(1 - clamped);
@@ -255,15 +260,22 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   // `focus: false` is for the find bar: jumping must NOT steal focus from
   // the find input, or keystrokes typed after a find-as-you-type jump land
   // in the editor instead of the query field.
-  const scrollEditorToLine = useCallback((line: number, opts?: { focus?: boolean }) => {
+  const scrollEditorToLine = useCallback((line: number, opts?: { focus?: boolean; colStart?: number; colEnd?: number }) => {
     const view = editorRef.current?.getView();
     if (!view) return;
     const doc = view.state.doc;
     if (line < 1 || line > doc.lines) return;
-    const from = doc.line(line).from;
+    const lineInfo = doc.line(line);
+    const from = lineInfo.from;
     if (opts?.focus !== false) view.focus();
+    // find-bar jumps land ON the match: the selection spans the matched
+    // text (colStart/colEnd from the source match) instead of collapsing
+    // at the line head, so the editor shows exactly what was found.
+    const selection = opts?.colStart != null
+      ? { anchor: from + Math.min(opts.colStart, lineInfo.length), head: from + Math.min(opts.colEnd ?? opts.colStart, lineInfo.length) }
+      : { anchor: from };
     view.dispatch({
-      selection: { anchor: from },
+      selection,
       effects: EditorView.scrollIntoView(from, { y: 'start' }),
     });
   }, []);
@@ -332,8 +344,13 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   // One FindBar over the whole content area — ⌘F is the ONLY entry point
   // (the editor's old CodeMirror search bar is deleted). Visibility is
   // per-tab (findUiStore). Jump routing by what is on screen: a visible
-  // markdown preview → navigateToDocLine (reveals hidden containers, mounts
-  // far windowed chunks); editor-only → land the editor cursor + scroll.
+  // markdown preview → docLineNavBridge (the ACTIVE MarkdownPreview mounts
+  // the target line's windowed chunk first, then runs the reveal + walk —
+  // far targets used to resolve to the closest OLD mounted block, which is
+  // why every jump landed somewhere different on large docs; the direct
+  // navigateToDocLine call stays as the no-claim fallback); editor-only →
+  // land the editor cursor + scroll (selection spans the match). Editor
+  // matches are mirrored as decorations via findMarks below.
   const activeTabIdForFind = activeTab?.id;
   const findOpen = useFindUiStore((s) => (activeTabIdForFind ? !!s.openByTab[activeTabIdForFind] : false));
   const findEligible = !!activeTab
@@ -360,16 +377,41 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   useEffect(() => () => {
     if (activeTabIdForFind) useFindUiStore.getState().close(activeTabIdForFind);
   }, [activeTabIdForFind]); // eslint-disable-line react-hooks/exhaustive-deps
-  const handleFindNavigate = useCallback((line: number) => {
+  const handleFindNavigate = useCallback((line: number, match?: { colStart: number; colEnd: number }) => {
     const container = previewBodyRef.current;
     if (container && showPreview) {
-      navigateToDocLine(container, line);
+      // Bridge first: the active MarkdownPreview mounts the target line's
+      // chunk (large windowed docs) before the reveal + walk. Falls back to
+      // the direct DOM path when no preview claimed the bridge (non-chunked
+      // hosts, pane parked mid-transition).
+      if (!scrollPreviewToDocLine(line)) navigateToDocLine(container, line, { flash: false });
     } else {
       // focus:false — the find input must keep focus so typing continues
-      // in the query field (the selection still moves + scrolls).
-      scrollEditorToLine(line, { focus: false });
+      // in the query field (the selection still moves + scrolls, spanning
+      // the matched text).
+      scrollEditorToLine(line, { focus: false, colStart: match?.colStart, colEnd: match?.colEnd });
     }
   }, [showPreview, scrollEditorToLine]);
+
+  // Editor-side match highlighting (⌘F): the FindBar reports its matches +
+  // current index; they flow to the CodeMirror editor as mark decorations
+  // (all matches tinted, current one stronger) through the EditorPane →
+  // FolynEditor prop chain. null = no marks (query cleared / bar closed) —
+  // the dispatch effect clears the decorations.
+  const [findMarks, setFindMarks] = useState<Array<{ line: number; colStart: number; colEnd: number; current: boolean }> | null>(null);
+  const handleFindMatches = useCallback((marks: Array<{ line: number; colStart: number; colEnd: number; current: boolean }> | null) => {
+    setFindMarks(marks);
+  }, []);
+  // 预览侧词级高亮的查找词：从 marks[0] 的源文本切片得到（marks 与
+  // findInDoc 同为大小写不敏感，DOM 标记语义一致）。marks 为 null（关闭
+  // /清空）时查找词也为 null → 预览清除全部 <mark>。
+  const findText = useMemo(() => {
+    if (!findMarks || findMarks.length === 0 || !activeTab) return null;
+    const m = findMarks[0];
+    const line = activeTab.content.split('\n')[m.line - 1] ?? '';
+    const text = line.slice(m.colStart, m.colEnd);
+    return text.length > 0 ? text : null;
+  }, [findMarks, activeTab]);
 
   // Spec 6.2 — close-others with the same dirty/auto-save protection as a
   // single close (each closed tab goes through closeTabWithSnapshot).
@@ -417,11 +459,8 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       )}
 
       {/* Content area */}
-      {/* ponytail: splitContainerRef on the INNER horizontal split container
-          so rect.left/width match the actual split axis. The outer container
-          is flex-col and includes TabBar; its rect happens to share the same
-          horizontal extent, but pinning the ref here is the correct invariant
-          if TabBar ever gets horizontal padding. */}
+      {/* The content row contains the outline and both split panes. The
+          split resizer measures the width to the right of the outline. */}
       <div className="flex-1 flex overflow-hidden relative" ref={splitContainerRef}>
 
       {showSkeleton && <FileLoadingView label={t('shell:workArea.loading')} />}
@@ -458,6 +497,18 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
         <VersionHistoryContentView />
       ) : (<>
 
+      {/* The outline is the leftmost pane and shares the content row with
+          the editor and preview, so its width changes resize both panes. */}
+      {showPreview && activeTab?.fileType === 'markdown' && (
+        <OutlineSidebar
+          panelRef={outlineRef}
+          content={activeTab.content}
+          previewBodyRef={previewBodyRef}
+          minAreaWidth={viewMode === 'split' ? 1280 : 1040}
+          onHeadingClick={handleOutlineHeadingClick}
+        />
+      )}
+
       {/* Shell-editor (CodeMirror) pane — either the active edit/source mode,
           or the left side of a split. */}
       {(showCodeMirror || showCodeMirrorInSplit) && (
@@ -472,6 +523,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           wrapColumn={wrapColumn}
           editorFont={editorFont}
           editorFontSize={editorFontSize}
+          findMarks={findMarks}
           style={showSplit ? { flexGrow: editorFlex, flexBasis: 0 } : undefined}
         />
       )}
@@ -564,6 +616,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
             previewFlex={previewFlex}
             onChange={(content) => setContentExternal(tab.id, content)}
             onHeadingClick={shown && viewMode === 'split' ? scrollEditorToLine : undefined}
+            findText={shown ? findText : null}
           />
         );
       })}
@@ -577,27 +630,15 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           tabId={activeTab.id}
           initialQuery={useFindUiStore.getState().queryByTab[activeTab.id]}
           onNavigate={handleFindNavigate}
+          onMatchesChange={handleFindMatches}
           onClose={() => {
             useFindUiStore.getState().close(activeTab.id);
             // Editor mode: the bar took focus from the editor on open —
             // hand it back so Esc drops the user straight into editing.
+            // Also clears the editor's match marks (empty dispatch below).
+            setFindMarks(null);
             if (!showPreview) editorRef.current?.getView()?.focus();
           }}
-        />
-      )}
-
-      {/* Outline (大纲 / TOC) sidebar — markdown only. Sibling of editor +
-          preview at the split level so opening it shrinks BOTH panes
-          proportionally (was: nested inside PreviewPane, which ate only the
-          preview). Always mounted while a markdown preview is showing; the
-          component reads `outlineVisible` itself and eases its width 0 ↔
-          preferred so the whole split layout animates in lockstep. */}
-      {showPreview && activeTab?.fileType === 'markdown' && (
-        <OutlineSidebar
-          content={activeTab.content}
-          previewBodyRef={previewBodyRef}
-          minAreaWidth={viewMode === 'split' ? 1280 : 1040}
-          onHeadingClick={handleOutlineHeadingClick}
         />
       )}
 

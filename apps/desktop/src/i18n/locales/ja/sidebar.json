@@ -56,7 +56,8 @@
     "hide": "非表示",
     "open": "開く",
     "refresh": "更新",
-    "importToVault": "リポジトリへインポート"
+    "importToVault": "リポジトリへインポート",
+    "showInfo": "情報を見る"
   },
   "sidebarActions": {
     "deleteConfirm": {
@@ -163,5 +164,19 @@
   },
   "dragDrop": {
     "itemsCount": "{{count}}件"
+  },
+  "info": {
+    "title": "情報",
+    "close": "閉じる",
+    "loading": "読み込み中…",
+    "unavailable": "項目の情報を読み取れません（移動または削除された可能性）",
+    "kind": "種類",
+    "file": "ファイル",
+    "folder": "フォルダ",
+    "type": "タイプ",
+    "size": "サイズ",
+    "location": "場所",
+    "created": "作成日時",
+    "modified": "更新日時"
   }
 }
