@@ -47,6 +47,19 @@ describe('storageClient', () => {
     expect(await storageClient.get('k')).toBeNull();
   });
 
+  it('getFresh during the debounce window returns the pending write, not the stale disk file (研究窗口 title bug)', async () => {
+    // 磁盘上先有一个旧值（写入 + 等待 debounce 落盘）。
+    await storageClient.set('idx', { v: 'old' });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(JSON.parse(await readTextFile(path('idx.json')))).toEqual({ v: 'old' });
+    // 新写入（只进缓存，300ms 后才落盘）——立刻跨窗读取。
+    await storageClient.set('idx', { v: 'new' });
+    expect(await storageClient.getFresh('idx')).toEqual({ v: 'new' });
+    // 落盘的也是新值（flush 不能把旧值写回去）。
+    await vi.advanceTimersByTimeAsync(400);
+    expect(JSON.parse(await readTextFile(path('idx.json')))).toEqual({ v: 'new' });
+  });
+
   it('loads existing on-disk content on first access', async () => {
     await writeTextFile(path('persisted.json'), JSON.stringify('hello'));
     expect(await storageClient.get<string>('persisted')).toBe('hello');

@@ -42,8 +42,16 @@ const invokeMock = vi.fn(async (cmd: string) => {
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => invokeMock(...(args as [])),
 }));
+const setTitleMock = vi.fn(async () => {});
 vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow: () => ({ label: 'main' }),
+  getCurrentWindow: () => ({ label: 'main', setTitle: (...a: unknown[]) => setTitleMock(...(a as [string])) }),
+}));
+
+// seedSessionWithActiveDoc 动态导入 vaultStore（createResearchWindow 的
+// 预填路径）——mock 一个可变 activeVaultId 即可，不拉真实 provider 栈。
+const vaultStateMock = { activeVaultId: null as string | null };
+vi.mock('@/store/vaultStore', () => ({
+  useVaultStore: { getState: () => vaultStateMock },
 }));
 
 import { isTauri } from '@/utils/platform';
@@ -55,6 +63,9 @@ import {
   listSessions,
   listClosedSessions,
   createResearchWindow,
+  getBoundSessionName,
+  renameSession,
+  setOwnWindowTitle,
   restoreSession,
   clearSessionRecord,
   clearAllClosedSessions,
@@ -101,9 +112,11 @@ function setHash(hash: string) {
 beforeEach(() => {
   store.clear();
   invokeMock.mockClear();
+  setTitleMock.mockClear();
   liveWindowsMock.length = 0;
   __clearSessionState();
   setHash('');
+  vaultStateMock.activeVaultId = null;
   useEditorStore.setState({ tabs: [], activeTabId: null });
 });
 
@@ -222,6 +235,42 @@ describe('命名', () => {
   });
 });
 
+describe('renameSession — 会话改名（研究窗口 badge 双击）', () => {
+  it('改名写入索引并返回新名；绑定窗口的 getBoundSessionName 立即同步', async () => {
+    await seedRecord({ id: 'r-a', name: '研究 2', open: false });
+    setHash('#/research/r-a');
+    await bindSession();
+    const next = await renameSession('r-a', '  深度调研  ');
+    expect(next).toBe('深度调研');
+    expect(readIndex().sessions['r-a'].name).toBe('深度调研');
+    expect(getBoundSessionName()).toBe('深度调研');
+  });
+
+  it('空名/不存在会话返回 null 且不写索引', async () => {
+    await seedRecord({ id: 'r-a', name: '研究 2', open: false });
+    expect(await renameSession('r-a', '   ')).toBeNull();
+    expect(await renameSession('r-nope', '新名')).toBeNull();
+    expect(readIndex().sessions['r-a'].name).toBe('研究 2');
+  });
+
+  it('超长名截断到 40 字符', async () => {
+    await seedRecord({ id: 'r-a', name: '研究 2', open: false });
+    const long = '名'.repeat(50);
+    const next = await renameSession('r-a', long);
+    expect(next).toHaveLength(40);
+  });
+
+  it('setOwnWindowTitle：Tauri 环境调 getCurrentWindow().setTitle，浏览器 no-op', async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    await setOwnWindowTitle('研究 9');
+    expect(setTitleMock).toHaveBeenCalledWith('研究 9');
+    setTitleMock.mockClear();
+    vi.mocked(isTauri).mockReturnValue(false);
+    await setOwnWindowTitle('研究 9');
+    expect(setTitleMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('createResearchWindow', () => {
   it('新会话写索引（open=true）并 invoke Rust（Tauri 环境）', async () => {
     vi.mocked(isTauri).mockReturnValue(true);
@@ -229,6 +278,9 @@ describe('createResearchWindow', () => {
     expect(sid).toMatch(/^r-[0-9a-f]+$/);
     expect(readIndex().sessions[sid].open).toBe(true);
     expect(invokeMock).toHaveBeenCalledWith('create_research_window', expect.objectContaining({ sessionId: sid }));
+    // 标题 = 会话名，绝不能退回 'Folyn'（磁盘往返读到旧索引的老 bug 回归锚）。
+    const call = invokeMock.mock.calls.find((c) => c[0] === 'create_research_window');
+    expect(call?.[1]).toMatchObject({ title: expect.stringMatching(/^研究 /) });
     vi.mocked(isTauri).mockReturnValue(false);
   });
 
@@ -250,6 +302,62 @@ describe('createResearchWindow', () => {
   it('非 Tauri 环境不 invoke', async () => {
     await createResearchWindow();
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  // 新窗打开当前文档（用户需求：新建研究窗口时打开当前正在编辑的文件）：
+  // 预填 session-scoped tabs 键，研究窗口启动时 restoreOpenTabs 读到即恢复。
+  it('新会话预填当前活动标签（vault 内文件 → tabs 键）', async () => {
+    vaultStateMock.activeVaultId = 'v1';
+    useEditorStore.setState({
+      tabs: [{
+        id: 'v1:notes/a.md~1', name: 'a.md', path: 'notes/a.md', content: '# A',
+        isDirty: false, fileType: 'markdown', activity: 'files', viewMode: 'split',
+        pinned: false, cursorLine: 3, cursorCol: 1,
+      } as never],
+      activeTabId: 'v1:notes/a.md~1',
+    });
+    const sid = await createResearchWindow();
+    const seeded = store.get(`editor:session:${sid}:tabs:v1`) as { tabs: unknown[]; activeTabPath: string };
+    expect(seeded).not.toBeNull();
+    expect(seeded.tabs).toHaveLength(1);
+    expect(seeded.activeTabPath).toBe('notes/a.md');
+    expect((seeded.tabs[0] as { id: string }).id).toBe('v1:notes/a.md~1');
+  });
+
+  it('当前活动标签是外部文件时预填 external 键', async () => {
+    vaultStateMock.activeVaultId = 'v1';
+    useEditorStore.setState({
+      tabs: [{
+        id: 'ext:/tmp/x.md', name: 'x.md', path: '/tmp/x.md', content: 'x',
+        isDirty: false, fileType: 'markdown', activity: 'files', viewMode: 'edit',
+        pinned: false,
+      } as never],
+      activeTabId: 'ext:/tmp/x.md',
+    });
+    const sid = await createResearchWindow();
+    expect(store.get(`editor:session:${sid}:external`)).not.toBeNull();
+    expect(store.get(`editor:session:${sid}:tabs:v1`)).toBeUndefined();
+  });
+
+  it('无活动标签时保持空状态（原行为）', async () => {
+    vaultStateMock.activeVaultId = 'v1';
+    const sid = await createResearchWindow();
+    expect(store.get(`editor:session:${sid}:tabs:v1`)).toBeUndefined();
+    expect(store.get(`editor:session:${sid}:external`)).toBeUndefined();
+  });
+
+  it('恢复既有会话不预填（seed 只发生在全新会话）', async () => {
+    vaultStateMock.activeVaultId = 'v1';
+    useEditorStore.setState({
+      tabs: [{
+        id: 'v1:notes/a.md~1', name: 'a.md', path: 'notes/a.md', content: 'A',
+        isDirty: false, fileType: 'markdown', activity: 'files', viewMode: 'split',
+        pinned: false,
+      } as never],
+      activeTabId: 'v1:notes/a.md~1',
+    });
+    await createResearchWindow({ sessionId: 'r-existing' });
+    expect(store.get('editor:session:r-existing:tabs:v1')).toBeUndefined();
   });
 });
 

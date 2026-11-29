@@ -118,6 +118,11 @@ interface EditorViewState {
    *  Previews skip cursor-sync while the user is selecting. */
   hasSelection: boolean;
   outlineVisible: boolean;
+  /** Bound window-session display name (「研究 3」; null on the main window
+   *  / pre-bind). Set once by App after bindSession() — the Topbar renders
+   *  it as the research-window badge so 主窗/研究窗 are visually distinct. */
+  sessionLabel: string | null;
+  setSessionLabel: (v: string | null) => void;
   /** Set the outline visibility directly (the auto-collapse-on-narrow-space
    *  path — unlike toggleOutline, it must not fight the drag state). */
   setOutlineVisible: (v: boolean) => void;
@@ -250,6 +255,7 @@ export const useEditorViewStateStore = create<EditorViewState>((set, get) => ({
   syncTargetMeasuredLine: 0,
   hasSelection: false,
   outlineVisible: false,
+  sessionLabel: null,
   pendingNavRestore: null,
   aiPanelVisible: false,
   terminalPanelVisible: false,
@@ -354,6 +360,7 @@ export const useEditorViewStateStore = create<EditorViewState>((set, get) => ({
 
   toggleOutline: () => set((state) => ({ outlineVisible: !state.outlineVisible })),
   setOutlineVisible: (v) => set((state) => (state.outlineVisible === v ? state : { outlineVisible: v })),
+  setSessionLabel: (v) => set((state) => (state.sessionLabel === v ? state : { sessionLabel: v })),
   requestPreviewNav: (path, restore) => set({ pendingNavRestore: { path, ...restore } }),
   consumePreviewNav: () => set((state) => (state.pendingNavRestore ? { pendingNavRestore: null } : state)),
   toggleAiPanel: () => set((state) => ({ aiPanelVisible: !state.aiPanelVisible })),

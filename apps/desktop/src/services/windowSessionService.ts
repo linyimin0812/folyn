@@ -65,7 +65,15 @@ const INDEX_KEY = 'editor:windowSessions';
 
 // ── 本窗口绑定状态（模块级，绑定一次） ────────────────────────────────
 let boundSessionId: string | null = null;
+let boundSessionName: string | null = null;
 let activityStop: (() => void) | null = null;
+
+/** 同步读取本窗口绑定的会话展示名（「研究 3」）；主窗/未绑定返回 null。
+ *  Topbar 用它在研究窗口 logo 旁渲染标识，区分主窗与研究窗。绑定后
+ *  可靠；bind 前同步调用（极早渲染）返回 null，可忽略。 */
+export function getBoundSessionName(): string | null {
+  return boundSessionId ? boundSessionName : null;
+}
 
 /** 同步读取本窗口会话 id。未绑定时返回 'main'（持久化键的安全默认值）。 */
 export function getSessionId(): string {
@@ -215,6 +223,7 @@ export async function bindSession(): Promise<BoundSession> {
       await writeIndex(idx);
     }
     boundSessionId = sessionId;
+    boundSessionName = record?.name ?? null;
     return { sessionId, kind: 'research', claimed: record };
   }
 
@@ -232,6 +241,7 @@ export async function bindSession(): Promise<BoundSession> {
     idx.sessions[prevId] = claimed;
     await writeIndex(idx);
     boundSessionId = prevId;
+    boundSessionName = prev.name ?? null;
     return { sessionId: prevId, kind: 'main', claimed };
   }
 
@@ -265,6 +275,7 @@ export async function bindSession(): Promise<BoundSession> {
     sessionStorage.setItem(MAIN_SESSION_STORAGE_KEY, claimed.id);
   }
   boundSessionId = claimed.id;
+  boundSessionName = claimed.name ?? null;
   return { sessionId: claimed.id, kind: 'main', claimed };
 }
 
@@ -379,6 +390,47 @@ export interface CreateResearchWindowOptions {
   geometry?: SessionGeometry | null;
 }
 
+/**
+ * 预填新会话的标签页持久化：当前活动标签 → 一条记录。研究窗口启动时
+ * restoreOpenTabs 读 session-scoped 键（editor:session:<id>:tabs:<vault>），
+ * 正好把它带出来。无活动标签（空编辑器）时不动——新窗口保持空状态。
+ */
+async function seedSessionWithActiveDoc(sessionId: string): Promise<void> {
+  try {
+    const { useEditorStore } = await import('@/store/editorStore');
+    const { useVaultStore } = await import('@/store/vaultStore');
+    const { isExternalPath } = await import('@/utils/isExternalPath');
+    const { storageClient } = await import('@/utils/storageClient');
+    const { tabs, activeTabId } = useEditorStore.getState();
+    const active = tabs.find((t) => t.id === activeTabId);
+    if (!active) return;
+    const tabInfo = {
+      id: active.id,
+      path: active.path,
+      name: active.name,
+      fileType: active.fileType,
+      activity: active.activity,
+      pinned: active.pinned,
+      cursorLine: active.cursorLine,
+      cursorCol: active.cursorCol,
+      editorScrollTop: active.editorScrollTop,
+      previewScrollTop: active.previewScrollTop,
+      viewMode: active.viewMode,
+      readingHeading: active.readingHeading,
+    };
+    const data = { tabs: [tabInfo], activeTabPath: active.path, activeTabId: active.id };
+    if (isExternalPath(active.path)) {
+      await storageClient.set(`editor:session:${sessionId}:external`, data);
+    } else {
+      const vaultId = useVaultStore.getState().activeVaultId;
+      if (!vaultId) return;
+      await storageClient.set(`editor:session:${sessionId}:tabs:${vaultId}`, data);
+    }
+  } catch {
+    /* 预填失败不阻塞建窗——退回空窗口（原行为）。 */
+  }
+}
+
 /** 新建（或恢复）一个研究窗口。返回会话 id。 */
 export async function createResearchWindow(options: CreateResearchWindowOptions = {}): Promise<string> {
   let sessionId = options.sessionId ?? null;
@@ -390,6 +442,13 @@ export async function createResearchWindow(options: CreateResearchWindowOptions 
     const record = defaultRecord(sessionId, 'research', nextResearchName(Object.values(idx.sessions)));
     idx.sessions[sessionId] = record;
     await writeIndex(idx);
+    // 新窗打开调用方正在编辑的文档（用户需求：新建研究窗口时打开当前
+    // 文件——有意推翻 spec 6.3 的「新窗口保持空状态」）。做法：把当前
+    // 活动标签预写进新会话的 session-scoped tabs 键——研究窗口启动时
+    // restoreOpenTabs 读到它即恢复该文件（含光标/阅读位置），无需新事件
+    // 或 Rust 改动。动态导入避免 windowSessionService ↔ editorStore/
+    // editorPersistence 的模块环。
+    await seedSessionWithActiveDoc(sessionId);
   }
 
   if (isTauri()) {
@@ -448,10 +507,46 @@ export async function clearAllClosedSessions(): Promise<void> {
   await Promise.all(removed.map((id) => storageClient.remove(`editor:session:${id}:external`)));
 }
 
+// ── 会话改名（研究窗口 Topbar badge 双击触发） ────────────────────────
+export const SESSION_NAME_MAX_LEN = 40;
+
+/**
+ * 重命名会话：更新索引里的 name。若本窗口正绑定该会话，同步模块级
+ * boundSessionName（getBoundSessionName 立即生效）。调用方（Topbar）
+ * 自行负责刷新 sessionLabel 与原生窗口标题。
+ * 返回更新后的名称；会话不存在或名字为空（trim 后）返回 null（不改）。
+ */
+export async function renameSession(sessionId: string, name: string): Promise<string | null> {
+  const trimmed = name.trim().slice(0, SESSION_NAME_MAX_LEN);
+  if (!trimmed) return null;
+  const idx = await readIndexFresh();
+  const record = idx.sessions[sessionId];
+  if (!record) return null;
+  record.name = trimmed;
+  await writeIndex(idx);
+  if (boundSessionId === sessionId) boundSessionName = trimmed;
+  return trimmed;
+}
+
+/**
+ * 把本窗口的原生标题设为会话名（研究窗口用；从任务栏/调度中心/
+ * Mission Control 区分主窗与研究窗）。非 Tauri 环境 no-op。
+ */
+export async function setOwnWindowTitle(title: string): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    await getCurrentWindow().setTitle(title);
+  } catch {
+    /* 标题失败不影响功能——窗口照常工作。 */
+  }
+}
+
 // ── 测试缝 ──────────────────────────────────────────────────────────
 /** vitest：重置模块级绑定/追踪状态（连同主窗口身份标记）。 */
 export function __clearSessionState(): void {
   boundSessionId = null;
+  boundSessionName = null;
   activityStop?.();
   activityStop = null;
   writeActivityDebounced.cancel();

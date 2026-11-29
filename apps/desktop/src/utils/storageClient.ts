@@ -65,6 +65,17 @@ export const storageClient = {
    *  shared keys (e.g. the window-sessions index) where cross-window
    *  visibility matters. */
   async getFresh<T>(key: string): Promise<T | null> {
+    // Pending local write beats disk: `set` only updates the cache and
+    // debounces the file write (300ms). Reading the file back during that
+    // window used to OVERWRITE the cache with the stale on-disk value —
+    // both returning stale data to the caller and poisoning the pending
+    // flush (it would write the OLD value back out). A dirty key's cache
+    // entry is by definition newer than the file; return it. (Cross-window
+    // reads are unaffected: another window's write lands after our flush.)
+    // Repro of the 研究窗口 title bug: createResearchWindow writes the
+    // session index then immediately re-reads it for the window title —
+    // the stale round-trip returned no record → title fell back 'Folyn'.
+    if (dirty.has(key)) return (cache.get(key) ?? null) as T | null;
     try {
       const filePath = await filePathFor(key);
       if (!(await exists(filePath))) return null;

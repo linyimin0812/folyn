@@ -30,6 +30,21 @@ interface TopbarProps {
 
 export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   const { t } = useTranslation();
+  const sessionLabel = useEditorViewStateStore((state) => state.sessionLabel);
+  const setSessionLabel = useEditorViewStateStore((state) => state.setSessionLabel);
+  // Research-window badge rename（双击进入编辑）：查找窗是动态 import，提交
+  // 路径 renameSession → setSessionLabel → setOwnWindowTitle（原生标题同步，
+  // 任务栏/调度中心可见）。仅研究窗口 badge 存在时可达。
+  const [nameEdit, setNameEdit] = useState<string | null>(null);
+
+  const commitSessionRename = async (raw: string) => {
+    setNameEdit(null);
+    const { getSessionId, renameSession, setOwnWindowTitle } = await import('@/services/windowSessionService');
+    const next = await renameSession(getSessionId(), raw);
+    if (!next) return; // 空名/不存在会话：静默还原
+    setSessionLabel(next);
+    void setOwnWindowTitle(next);
+  };
   const viewMode = useEditorStore((state) => state.viewMode);
   const setViewMode = useEditorStore((state) => state.setViewMode);
   const toggleAiPanel = useEditorViewStateStore((state) => state.toggleAiPanel);
@@ -128,6 +143,37 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
             Fo<em className="text-acc not-italic">lyn</em>
           </span>
         </div>
+        {/* Research-window badge (「研究 N」)：session-scoped identity so
+            主窗/研究窗 are visually distinct at a glance; null on the main
+            window renders nothing. Publish path: App → bindSession →
+            editorViewState.sessionLabel. */}
+        {sessionLabel && (
+          nameEdit === null ? (
+            <span
+              data-tauri-drag-region
+              className="ml-1 px-1.5 h-[18px] flex items-center rounded-full bg-accdim text-acc text-[10px] font-medium leading-none shrink-0 select-none"
+              title={t('topbar:researchWindow')}
+              onDoubleClick={() => setNameEdit(sessionLabel)}
+            >
+              {sessionLabel}
+            </span>
+          ) : (
+            <input
+              autoFocus
+              value={nameEdit}
+              onChange={(e) => setNameEdit(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void commitSessionRename(nameEdit);
+                else if (e.key === 'Escape') setNameEdit(null);
+              }}
+              onBlur={() => void commitSessionRename(nameEdit)}
+              className="ml-1 px-1.5 h-[18px] w-[110px] flex items-center rounded-full bg-accdim text-acc text-[10px] font-medium leading-none shrink-0 outline outline-1 outline-acc/60"
+              maxLength={40}
+              spellCheck={false}
+            />
+          )
+        )}
       </div>
 
       {/* Right: View mode + Action buttons — hidden on settings page */}

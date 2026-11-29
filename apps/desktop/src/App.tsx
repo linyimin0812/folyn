@@ -55,6 +55,8 @@ import {
   startSessionActivityTracking,
   markVaultKnown,
   isResearchWindow,
+  getBoundSessionName,
+  setOwnWindowTitle,
 } from './services/windowSessionService';
 
 registerBuiltinExtensions();
@@ -219,6 +221,18 @@ export default function App() {
       // editorPersistence 的标签页键按会话 id 生成。顺带启动会话活动
       // 追踪（tabCount/lastDoc/lastActiveAt 写入最近窗口索引）。
       await bindSession();
+      // 研究窗口标识（Topbar badge）：绑定后把会话名发布到视图状态，
+      // Topbar 订阅渲染——主窗/研究窗一眼可辨。仅研究窗口：主窗口冷启动
+      // 会「接管」最近活跃会话（spec 6.5，复用其标签页），但主窗口就
+      // 是主窗口，不展示研究会话名。窗口原生标题同理只对研究窗生效。
+      const boundSessionName = isResearchWindow() ? getBoundSessionName() : null;
+      useEditorViewStateStore.getState().setSessionLabel(boundSessionName);
+      if (boundSessionName) {
+        // 研究窗口把会话名同步到原生标题：任务栏/调度中心/Mission Control
+        // 里主窗与研究窗一眼可辨（创建窗时 Rust 已带 title，这里覆盖冷启动
+        // 恢复/标题被系统重置的情况，改名后亦由 Topbar 走同一路径）。
+        void setOwnWindowTitle(boundSessionName);
+      }
       startSessionActivityTracking();
 
       await useVaultStore.getState().initVault();
