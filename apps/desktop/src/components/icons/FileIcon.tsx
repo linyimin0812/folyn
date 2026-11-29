@@ -62,6 +62,7 @@ const EXT_TO_THEME_ICON: Record<string, string> = {
   graphviz: 'graphviz',
   mmd: 'mermaid',
   mermaid: 'mermaid',
+  conf: 'nginx',
 };
 
 const HANDLER_TO_THEME_ICON: Record<string, string> = {

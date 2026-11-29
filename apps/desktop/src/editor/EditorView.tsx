@@ -17,6 +17,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
+import { nginxConfLanguage } from './nginxConfLanguage';
 import {
   bracketMatching,
   foldGutter,
@@ -63,7 +64,10 @@ function buildCodeLanguages(): LanguageDescription[] {
       load: async () => entry.factory() as LanguageSupport,
     }),
   );
-  return [...registryDescs, ...languages];
+  // Any *.conf opens as Nginx (language-data only matches nginx.conf by
+  // filename regex — conf.d/xxx.conf would otherwise be plain text).
+  const confDesc = nginxConfLanguage();
+  return [...registryDescs, ...(confDesc ? [confDesc] : []), ...languages];
 }
 const codeLanguages = buildCodeLanguages();
 import {
