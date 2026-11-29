@@ -136,6 +136,8 @@ Chat does NOT call `useEffect` to re-typeset math on content append. rehype-math
 
 The preview pipeline enables `remarkBreaks` only with cursor sync, when `blankGap` is provided. In reading mode soft line breaks reflow at the available width. CommonMark hard breaks and raw source block newlines render as `<br>` in either mode. Source line stamps still use the original source positions.
 
+`remarkSourceListNumbers` promotes a whole-line `~~N. text~~` continuation at the same indentation as its ordered list item. It moves the opening tildes behind the marker in the parser input and keeps the line and character offsets intact. The marker uses the source number and the new item has its own source line for cursor sync.
+
 `rehypeProseAlignment` sets `data-justify-cjk` on tight list text and on individual paragraphs in loose lists when at least two-thirds of their letters are Han or kana. The rule uses the paragraph's own text because the app's HTML language describes the UI. A nested list starts with normal alignment and its own paragraphs can opt into justification independently. A table body cell with inline content qualifies at the same ratio once it contains at least 16 Han or kana characters. The minimum keeps short labels compact. Column alignment declared in Markdown takes precedence.
 
 The first unspanned table header cell sets a `6.5em` minimum for the first column in preview and table focus views. Auto layout distributes the rest of the width. A table wider than the reading column scrolls within `.md-table-wrap`. The inline alignment rendered from GFM column delimiters takes precedence over the CSS default.

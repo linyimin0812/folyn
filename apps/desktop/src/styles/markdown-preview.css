@@ -231,6 +231,7 @@
 /* Markers carry a muted accent — visible structure, quieter than text. */
 .md-preview li::marker { color: color-mix(in srgb, var(--rd-acc) 60%, var(--rd-faint)); }
 .md-preview ol > li::marker { font-variant-numeric: tabular-nums; }
+.md-preview li[data-struck-list-item]::marker { color: var(--rd-faint); }
 .md-preview li.task-list-item::marker { color: transparent; }
 .md-preview ul.contains-task-list { list-style-type: none; padding-left: 4px; }
 

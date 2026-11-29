@@ -556,20 +556,18 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
         </div>
       )}
 
-      {/* Split resizer — sits between editor pane and preview pane.
-          ponytail: visible 2px bar via w-[2px] inside a w-[6px] hit area
-          with -mx-[2px] so it overlaps neighbors without shifting layout. */}
+      {/* The editor border draws the line. The drag target overlaps both
+          panes and highlights that same pixel on hover. */}
       {showSplitResizer && (
         <div
-          className="shrink-0 cursor-col-resize -mx-[2px] group relative z-10"
-          style={{ width: '6px' }}
+          className="shrink-0 w-[6px] cursor-col-resize -mx-[3px] group relative z-10"
           onMouseDown={() => {
             splitDragging.current = true;
             document.body.style.cursor = 'col-resize';
             document.documentElement.classList.add('is-resizing');
           }}
         >
-          <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-transparent transition-[background] duration-[140ms] group-hover:bg-acc group-hover:opacity-30" />
+          <div className="absolute inset-y-0 left-[2px] w-px bg-transparent transition-[background] duration-[140ms] group-hover:bg-acc group-hover:opacity-30" />
         </div>
       )}
 

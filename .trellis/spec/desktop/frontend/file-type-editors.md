@@ -41,7 +41,8 @@ const handler: FileTypeProvider = {
 In `WorkArea`, the Markdown outline is the first pane in the content row.
 The editor/preview resize ratio uses the range from the outline's measured
 right edge to the content row's right edge. Outline auto-collapse measures
-the full content row, including the outline.
+the full content row, including the outline. The editor's one-pixel border
+draws the split divider. The six-pixel drag hit area overlaps both panes.
 
 ### Convention: open-time view mode (`defaultMode` + caller override)
 

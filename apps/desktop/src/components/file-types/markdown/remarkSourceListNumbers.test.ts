@@ -27,19 +27,27 @@ const liValues = (html: string) =>
   [...html.matchAll(/<li([^>]*)>/g)].map((m) => /value="(\d+)"/.exec(m[1])?.[1] ?? null);
 
 describe('remarkSourceListNumbers', () => {
-  it('uses source numbers when a struck line is a lazy continuation (repro)', () => {
+  it('renders whole-line struck list continuations as sibling items', () => {
     const md = [
       '# Quill使用问题',
       '',
       '1. 从大文件切换到其他文件，会很卡',
       '~~2. 实现一个工作日程安排插件~~',
-      '3. 实现一个知行空间的插件',
+      '~~3. 实现一个**知行空间**的插件~~',
       '4. 实现一个数据库查看的插件，支持不同数据库',
     ].join('\n');
     const html = render(md);
-    expect(liValues(html)).toEqual(['1', '3', '4']);
-    // The struck line stays inside item 1.
-    expect(html).toMatch(/<li value="1">[^]*<del>2\. 实现一个工作日程安排插件<\/del>[^]*?<\/li>/);
+    expect(liValues(html)).toEqual(['1', '2', '3', '4']);
+    expect(html).toContain('<li value="2" data-struck-list-item=""><del>实现一个工作日程安排插件</del></li>');
+    expect(html).toContain('<li value="3" data-struck-list-item=""><del>实现一个<strong>知行空间</strong>的插件</del></li>');
+  });
+
+  it('preserves indented continuations, inline deletion, and code fences', () => {
+    const html = render('1. A\n   ~~2. Indented prose~~\n~~3. Deleted prefix~~ and more\n\n```md\n~~4. Code~~\n```');
+    expect(liValues(html)).toEqual(['1']);
+    expect(html).toContain('<del>2. Indented prose</del>');
+    expect(html).toContain('<del>3. Deleted prefix</del> and more');
+    expect(html).toContain('~~4. Code~~');
   });
 
   it('keeps a normal consecutive list as 1, 2, 3', () => {

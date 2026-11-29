@@ -44,6 +44,17 @@ import { renderMarkdownBody, type MarkdownPipelineOptions } from './markdownPipe
 /** Minimal component map — parity must hold with zero custom components. */
 const CM: Record<string, React.ComponentType<any>> = {};
 
+it('gives struck ordered items their own source lines in a synced split preview', () => {
+  const body = '1. Open\n~~2. Finished~~\n3. Open\n~~4. Finished~~';
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 3, blankGap: { offset: 3 } }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const items = Array.from(doc.querySelectorAll('ol > li'));
+  expect(items.map(item => [item.getAttribute('value'), item.getAttribute('data-source-line')])).toEqual([
+    ['1', '4'], ['2', '5'], ['3', '6'], ['4', '7'],
+  ]);
+  expect(items.map(item => item.querySelector('del')?.textContent ?? null)).toEqual([null, 'Finished', null, 'Finished']);
+});
+
 it('reflows soft source breaks in reading mode and keeps explicit breaks', () => {
   const body = [
     'A paragraph manually wrapped',

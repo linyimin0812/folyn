@@ -30,9 +30,8 @@ import { rehypeProseAlignment } from './rehypeProseAlignment';
  * consume data-source-line values that must stay identical).
  *
  * plugin order is load-bearing:
- *  remarkParse → remarkCollapseUnknownTagRuns (string-level, BEFORE any
- *  markdown plugin so raw-tag runs never parse as markdown) → remarkMath →
- *  remarkGfm → remarkSourceListNumbers → [remarkBreaks] → remarkDirective →
+ *  remarkParse → remarkSourceListNumbers → remarkCollapseUnknownTagRuns →
+ *  remarkMath → remarkGfm → [remarkBreaks] → remarkDirective →
  *  remarkDirectiveRehype → remarkRehype(allowDangerousHtml) → rehypeRaw →
  *  rehypeShowRawTags → rehypeHighlight → rehypeRemoveCodeBreaks →
  *  rehypeMarkResultBlock → rehypeProseAlignment → rehypeMathjax → rehypeSourceLine →
@@ -63,13 +62,12 @@ export function buildMarkdownPipeline(opts: MarkdownPipelineOptions) {
   const extraKnownTags = Object.keys(opts.componentMap);
   const pipeline = unified()
     .use(remarkParse)
-    // Stage 1 of unknown-tag display: collapse blank-line-separated
-    // unknown-tag runs into literal text BEFORE any markdown plugin runs,
-    // so the region's inner markdown never parses.
+    .use(remarkSourceListNumbers)
+    // Collapse blank-line-separated unknown tags into literal text before
+    // the remaining transforms process their contents.
     .use(remarkCollapseUnknownTagRuns, { extraKnownTags })
     .use(remarkMath)
     .use(remarkGfm)
-    .use(remarkSourceListNumbers)
     .use(remarkBreaks, Boolean(opts.blankGap))
     .use(remarkDirective)
     .use(remarkDirectiveRehype)

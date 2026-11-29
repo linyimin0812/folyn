@@ -1,36 +1,77 @@
-/**
- * Remark extension: ordered-list items show the number written in the source.
- *
- * CommonMark only honors the FIRST item's number (the list `start`) and
- * renumbers the rest consecutively, so `1. / ~~2. x~~ / 3. / 4.` (the struck
- * line is a lazy continuation of item 1, not an item) previews as 1, 2, 3
- * while the source reads 1, 3, 4. This stamps each listItem with
- * `hProperties.value = <source number>` so remark-rehype emits
- * `<li value="n">` and the marker matches what the writer typed.
- *
- * file.value is the exact markdown string the tree's positions index into
- * (the preprocessed string handed to processSync). Items whose source has no
- * parseable `N.` / `N)` marker, or without offsets, are left untouched.
- */
-const ITEM_NUMBER = /^(\d{1,9})[.)]/;
+import type remarkParse from 'remark-parse';
+import type {} from 'remark-rehype';
+import type { Plugin, Processor } from 'unified';
 
-export function remarkSourceListNumbers() {
-  return (tree: any, file: any) => {
-    const src = typeof file?.value === 'string' ? file.value : null;
-    if (src === null) return;
-    const visit = (node: any) => {
-      const kids = Array.isArray(node?.children) ? node.children : [];
-      if (node.type === 'list' && node.ordered) {
-        for (const item of kids) {
-          const offset = item?.type === 'listItem' ? item.position?.start?.offset : undefined;
-          if (typeof offset !== 'number') continue;
-          const m = ITEM_NUMBER.exec(src.slice(offset, offset + 11));
-          if (!m) continue;
-          item.data = { ...item.data, hProperties: { ...item.data?.hProperties, value: Number(m[1]) } };
+type Root = typeof remarkParse extends Plugin<infer _Params, infer _Input, infer Output> ? Output : never;
+type Node = Root['children'][number];
+type ListItem = Extract<Node, { type: 'listItem' }>;
+
+const ITEM_NUMBER = /^(\d{1,9})([.)])/;
+const STRUCK_PREFIX = /^~~(\d{1,9})([.)]) {1,4}(?=\S)/;
+
+function visitOrderedItems(node: Root | Node, visit: (item: ListItem) => void) {
+  if (node.type === 'list' && node.ordered) node.children.forEach(visit);
+  if ('children' in node) {
+    for (const child of node.children) visitOrderedItems(child, visit);
+  }
+}
+
+/** Keep source numbering and promote whole-line struck continuations to list items. */
+export function remarkSourceListNumbers(this: Processor) {
+  return (tree: Root, file: { value?: unknown }) => {
+    if (typeof file.value !== 'string') return;
+    const source = file.value;
+    const struckPrefixes = new Map<number, string>();
+    if (source.includes('~~')) {
+      visitOrderedItems(tree, (item) => {
+        const start = item.position?.start;
+        if (start?.offset == null) return;
+        const delimiter = ITEM_NUMBER.exec(source.slice(start.offset, start.offset + 10))?.[2];
+        for (const paragraph of item.children) {
+          if (paragraph.type !== 'paragraph') continue;
+          for (const inline of paragraph.children) {
+            if (inline.type !== 'delete' || !inline.position) continue;
+            const { start: opening, end: closing } = inline.position;
+            const offset = opening.offset;
+            if (offset == null || closing.offset == null) continue;
+            if (opening.line <= start.line || opening.line !== closing.line || opening.column !== start.column) continue;
+            const prefix = STRUCK_PREFIX.exec(source.slice(offset, offset + 17));
+            if (!prefix || prefix[2] !== delimiter) continue;
+            const lineEnd = source.indexOf('\n', closing.offset);
+            if (source.slice(closing.offset, lineEnd < 0 ? source.length : lineEnd).trim()) continue;
+            struckPrefixes.set(offset, prefix[0]);
+          }
         }
+      });
+    }
+
+    let numberedSource = source;
+    if (struckPrefixes.size) {
+      // Move the opening tildes behind the marker in the parser input only.
+      // This keeps line and character offsets intact and lets remark parse the
+      // sibling items, nested blocks, and inline formatting normally.
+      const parts: string[] = [];
+      let from = 0;
+      for (const [offset, prefix] of [...struckPrefixes].sort(([a], [b]) => a - b)) {
+        parts.push(source.slice(from, offset), prefix.slice(2), '~~');
+        from = offset + prefix.length;
       }
-      for (const child of kids) visit(child);
-    };
-    visit(tree);
+      parts.push(source.slice(from));
+      numberedSource = parts.join('');
+      tree = this.parse(numberedSource) as Root;
+    }
+
+    visitOrderedItems(tree, (item) => {
+      const offset = item.position?.start.offset;
+      if (offset == null) return;
+      const marker = ITEM_NUMBER.exec(numberedSource.slice(offset, offset + 10));
+      if (!marker) return;
+      const hProperties = { ...item.data?.hProperties, value: Number(marker[1]) };
+      item.data = {
+        ...item.data,
+        hProperties: struckPrefixes.has(offset) ? { ...hProperties, 'data-struck-list-item': '' } : hProperties,
+      };
+    });
+    return tree;
   };
 }
