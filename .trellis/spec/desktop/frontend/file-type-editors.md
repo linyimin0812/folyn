@@ -38,6 +38,37 @@ const handler: FileTypeProvider = {
 - The mode switch shows every mode that is not `hidden`. A provider with one
   mode shows no switch — there is no host-side list of types to hide it for.
 
+### Convention: ⌘F in-document find follows the shell-editor pane
+
+**What**: the shared in-document FindBar (⌘F) is eligible exactly when the
+active tab's CURRENT mode renders the host CodeMirror pane — the active
+`shell-editor` mode (`showCodeMirror`), or a split whose left side is the
+shell editor (`showCodeMirrorInSplit`, incl. a `hidden` left mode such as
+`unsupported-text`'s edit) — plus markdown tabs in every mode (their
+preview-jump branch walks `data-source-line` nodes only the markdown preview
+renders). The gate is the pure predicate `isFindEligible`
+(`components/work-area/findEligibility.ts`, unit-tested; WorkArea renders the
+bar from it — `WorkArea.find.test.tsx` covers the wiring).
+
+**Why**: everything below the gate is editor-generic — `findInDoc` matcher,
+`findMarks` decorations, `scrollEditorToLine` jumps — so any shell-editor
+mode gets find for free, and a provider must NOT wire its own search into a
+shell-editor mode. Component-mode editors own their own search instead
+(json viewer / html visual source canvas use `searchPanelState.ts`); a code
+tab in preview mode (CodeFileViewer) has no editor on screen, so ⌘F is a
+no-op there by design. Non-markdown tabs render FindBar result rows via
+`docKind="text"` (line number only — no heading breadcrumb); jumps always
+take the editor branch, never the preview branch.
+
+**Rules**:
+- A provider adding a shell-editor mode inherits ⌘F find automatically — do
+  not install a custom search panel for that mode.
+- Find-jump preview routing is markdown-only; a non-markdown split must land
+  jumps in the editor (WorkArea gates the branch on
+  `activeTab?.fileType === 'markdown'`).
+- Keep the predicate pure (no store imports) so the gate stays unit-testable
+  without mounting WorkArea.
+
 In `WorkArea`, the Markdown outline is the first pane in the content row.
 The editor/preview resize ratio uses the range from the outline's measured
 right edge to the content row's right edge. Outline auto-collapse measures
