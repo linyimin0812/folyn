@@ -175,9 +175,15 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onInputKey}
         />
-        <span className="md-find-count">
-          {matches.length ? `${index + 1}/${matches.length}` : query ? '0/0' : ''}
-        </span>
+        {/* Fresh open (empty query): do NOT mount the count span — its
+            CSS min-width:40px would leave a dead blank strip right of the
+            flex-grown input (user feedback). It appears with the first
+            keystroke: the count, or 0/0 during the 120ms debounce. */}
+        {(matches.length > 0 || query) && (
+          <span className="md-find-count">
+            {matches.length ? `${index + 1}/${matches.length}` : '0/0'}
+          </span>
+        )}
         <button className="md-find-btn" title="上一个 (Shift+Enter)" disabled={!matches.length} onClick={() => step(-1)}>
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
             <path d="M 3 10 L 8 5 L 13 10" />

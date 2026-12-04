@@ -37,11 +37,37 @@ describe('FindBar', () => {
   it('renders empty until a query is typed, then shows count and results', async () => {
     const { container } = mount();
     const input = container.querySelector('.md-find-input') as HTMLInputElement;
+    // Fresh open (empty query): the count span must NOT be in the DOM —
+    // its CSS min-width:40px would leave a blank strip right of the input
+    // (regression guard for the ⌘F fresh-open blank-strip feedback).
+    expect(container.querySelector('.md-find-count')).toBeNull();
     expect(container.querySelector('.md-find-results')).toBeNull();
     type(input, '苹果');
+    // first keystroke mounts the count (0/0 during the debounce, then the
+    // real count) — never blank again while a query exists
     await waitFor(() => expect(container.querySelectorAll('.md-find-item').length).toBe(3));
-    const count = container.querySelector('.md-find-count')!.textContent;
-    expect(count).toContain('3');
+    const count = container.querySelector('.md-find-count');
+    expect(count).not.toBeNull();
+    expect(count!.textContent).toContain('3');
+  });
+
+  // Per-tab query persistence interplay: the bar can re-mount with the
+  // tab's stored query as initialQuery (mode toggle away/back, version
+  // history show/hide — findUiStore.openByTab stays true through those, so
+  // the bar re-opens instead of starting fresh). query AND debounced are
+  // both seeded, so the count must mount on the FIRST render with the real
+  // result (never a blank span) — and a restored query that no longer
+  // matches still mounts, as 0/0.
+  it('re-mount with a restored initialQuery mounts the count immediately', () => {
+    const hit = render(createElement(FindBar, {
+      content: CONTENT, tabId: 'persist-tab', initialQuery: '苹果', onNavigate, onMatchesChange, onClose: vi.fn(),
+    }));
+    expect(hit.container.querySelector('.md-find-count')!.textContent).toBe('1/3');
+    hit.unmount();
+    const miss = render(createElement(FindBar, {
+      content: CONTENT, tabId: 'persist-tab', initialQuery: '不存在的词', onNavigate, onMatchesChange, onClose: vi.fn(),
+    }));
+    expect(miss.container.querySelector('.md-find-count')!.textContent).toBe('0/0');
   });
 
   it('shows section / container context per result', async () => {
@@ -166,6 +192,8 @@ describe('FindBar', () => {
     type(input, '不存在的词');
     await waitFor(() => expect(container.querySelector('.md-find-empty')).not.toBeNull());
     expect(container.querySelector('.md-find-results')).toBeNull();
+    // a query with no matches still shows the mounted count as 0/0
+    expect(container.querySelector('.md-find-count')!.textContent).toBe('0/0');
   });
 
   // ⌘F editor mirror: the bar reports matches + current index (marks for
