@@ -32,6 +32,7 @@ import { VersionHistoryContentView } from './VersionHistoryContentView';
 import { PresentationOverlay } from './PresentationOverlay';
 import { FileLoadingView } from './FileLoadingView';
 import { WorkAreaEmptyState } from './WorkAreaEmptyState';
+import { isFindEligible } from './findEligibility';
 import { closeTab as closeTabWithSnapshot } from '@/services/editorIoService';
 
 // ponytail: inline `kind: 'component'` editors (Excalidraw / rich-text / web)
@@ -353,9 +354,22 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   // matches are mirrored as decorations via findMarks below.
   const activeTabIdForFind = activeTab?.id;
   const findOpen = useFindUiStore((s) => (activeTabIdForFind ? !!s.openByTab[activeTabIdForFind] : false));
-  const findEligible = !!activeTab
-    && activeTab.fileType === 'markdown'
-    && !showVersionHistoryDiff;
+  // Eligibility: markdown keeps its all-modes eligibility (the preview-jump
+  // branch below needs it); any tab whose CURRENT mode renders the host
+  // CodeMirror pane — edit mode via showCodeMirror, or a split whose left
+  // side is the shell editor via showCodeMirrorInSplit — is eligible too,
+  // because everything below the gate (findInDoc / findMarks decorations /
+  // editor jump routing) is editor-generic. A code tab in preview mode
+  // (CodeFileViewer) has no editor on screen → not eligible, ⌘F stays a
+  // no-op there (unchanged, intended). Pure predicate → findEligibility.ts
+  // (unit-tested there without mounting WorkArea).
+  const findEligible = isFindEligible({
+    hasActiveTab: !!activeTab,
+    fileType: activeTab?.fileType,
+    showCodeMirror,
+    showCodeMirrorInSplit,
+    showVersionHistoryDiff,
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f') return;
@@ -379,7 +393,12 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   }, [activeTabIdForFind]); // eslint-disable-line react-hooks/exhaustive-deps
   const handleFindNavigate = useCallback((line: number, match?: { colStart: number; colEnd: number }) => {
     const container = previewBodyRef.current;
-    if (container && showPreview) {
+    // The preview branch is markdown-only: docLineNavBridge /
+    // navigateToDocLine walk `data-source-line` nodes that only the markdown
+    // preview renders. Non-markdown split types (e.g. unsupported-text in
+    // split) can have a preview pane on screen beside the shell editor —
+    // their jumps must land in the editor branch regardless.
+    if (activeTab?.fileType === 'markdown' && container && showPreview) {
       // Bridge first: the active MarkdownPreview mounts the target line's
       // chunk (large windowed docs) before the reveal + walk. Falls back to
       // the direct DOM path when no preview claimed the bridge (non-chunked
@@ -391,7 +410,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       // the matched text).
       scrollEditorToLine(line, { focus: false, colStart: match?.colStart, colEnd: match?.colEnd });
     }
-  }, [showPreview, scrollEditorToLine]);
+  }, [activeTab?.fileType, showPreview, scrollEditorToLine]);
 
   // Editor-side match highlighting (⌘F): the FindBar reports its matches +
   // current index; they flow to the CodeMirror editor as mark decorations
@@ -627,6 +646,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           content={activeTab.content}
           tabId={activeTab.id}
           initialQuery={useFindUiStore.getState().queryByTab[activeTab.id]}
+          docKind={activeTab.fileType === 'markdown' ? 'markdown' : 'text'}
           onNavigate={handleFindNavigate}
           onMatchesChange={handleFindMatches}
           onClose={() => {

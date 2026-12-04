@@ -58,6 +58,50 @@ describe('FindBar', () => {
     expect(container.querySelector('.md-find-line mark')!.textContent).toBe('苹果隐藏');
   });
 
+  // docKind='text' (code / plain-text files opened in the shell editor):
+  // findInDoc's heading/container context is always empty for non-markdown
+  // text, so the markdown breadcrumb would misleadingly read 「文档开头」 on
+  // every row — the context degrades to just the line number, with no ·
+  // separator and no hidden-container note, even when the text happens to
+  // contain directive-looking lines (findInDoc still parses them as spans).
+  it('docKind="text" shows only the line number as result context', async () => {
+    const text = [
+      ':::collapsible 看起来像指令',  // 1 — directive-looking; parsed as a span
+      '配置 apple',                  // 2 — inside it → inHiddenContainer
+      ':::',                         // 3 — closes it
+      '日志 apple',                  // 4 — plain line, no heading above
+    ].join('\n');
+    const { container } = render(createElement(FindBar, {
+      content: text, tabId: 'text-tab', docKind: 'text', onNavigate, onMatchesChange, onClose: vi.fn(),
+    }));
+    const input = container.querySelector('.md-find-input') as HTMLInputElement;
+    type(input, 'apple');
+    await waitFor(() => expect(container.querySelectorAll('.md-find-item').length).toBe(2));
+    const ctxs = Array.from(container.querySelectorAll('.md-find-ctx')).map((el) => el.textContent);
+    expect(ctxs).toEqual(['2 行', '4 行']);
+  });
+
+  // Contrast: the SAME content without docKind keeps the markdown breadcrumb
+  // (「文档开头」, container labels, hidden-container note) — the prop, not
+  // the content, is what switches the row rendering.
+  it('default docKind keeps the markdown breadcrumb on the same content', async () => {
+    const text = [
+      ':::collapsible 看起来像指令',
+      '配置 apple',
+      ':::',
+      '日志 apple',
+    ].join('\n');
+    const { container } = render(createElement(FindBar, {
+      content: text, tabId: 'md-tab', onNavigate, onMatchesChange, onClose: vi.fn(),
+    }));
+    const input = container.querySelector('.md-find-input') as HTMLInputElement;
+    type(input, 'apple');
+    await waitFor(() => expect(container.querySelectorAll('.md-find-item').length).toBe(2));
+    const ctxs = Array.from(container.querySelectorAll('.md-find-ctx')).map((el) => el.textContent);
+    expect(ctxs[0]).toBe('文档开头 › 折叠 · 看起来像指令 · 2 行 · 含隐藏组件');
+    expect(ctxs[1]).toBe('文档开头 · 4 行');
+  });
+
   it('Enter steps forward through matches and jumps; Shift+Enter steps back', async () => {
     const { container } = mount();
     const input = container.querySelector('.md-find-input') as HTMLInputElement;

@@ -48,6 +48,12 @@ export interface FindBarProps {
   /** Live mirror of matches for editor-side highlighting (⌘F in editor
    *  mode: CodeMirror mark decorations). null = nothing to show. */
   onMatchesChange?: (marks: FindBarMatchMark[] | null) => void;
+  /** Kind of document being searched — shapes the result-row context.
+   *  'markdown' (default): heading/containers breadcrumb + hidden-container
+   *  note. 'text' (code / plain-text files): just the line number —
+   *  findInDoc's headings/containers are always empty for code text, so the
+   *  breadcrumb would misleadingly read 「文档开头」 on every row. */
+  docKind?: 'markdown' | 'text';
 }
 
 const RESULT_RENDER_LIMIT = 200;
@@ -57,7 +63,7 @@ function contextLabel(m: DocMatch): string {
   return parts.join(' › ');
 }
 
-export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onMatchesChange }: FindBarProps) {
+export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onMatchesChange, docKind = 'markdown' }: FindBarProps) {
   const [query, setQuery] = useState(initialQuery ?? '');
   const [debounced, setDebounced] = useState(initialQuery ?? '');
   const [index, setIndex] = useState(0);
@@ -204,7 +210,12 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
                 onClick={() => { setIndex(i); jumpTo(i); }}
               >
                 <span className="md-find-ctx">
-                  {contextLabel(m)} · {m.line} 行{m.inHiddenContainer ? ' · 含隐藏组件' : ''}
+                  {/* docKind='text': no heading/container breadcrumb and no
+                      hidden-container note — code files have neither, so the
+                      markdown path would show 「文档开头」 on every row. */}
+                  {docKind === 'text'
+                    ? `${m.line} 行`
+                    : `${contextLabel(m)} · ${m.line} 行${m.inHiddenContainer ? ' · 含隐藏组件' : ''}`}
                 </span>
                 <span className="md-find-line">
                   {before.length > 42 ? `…${before.slice(-42)}` : before}
