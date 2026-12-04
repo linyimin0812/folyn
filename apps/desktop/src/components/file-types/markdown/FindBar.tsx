@@ -9,12 +9,14 @@
  * editor mode lands the editor cursor. Editor and preview share this one
  * bar — the old per-editor search UI is gone.
  *
- * Keyboard: Enter next · Shift+Enter prev · ↑/↓ step (live jump) · Esc
- * close (document capture, stops the global Esc handlers).
+ * Keyboard: Enter commit (jump to current + close) · Shift+Enter prev ·
+ * ↑/↓ step (live jump) · Esc close (document capture, stops the global
+ * Esc handlers). While an IME composition is active the IME owns the keys
+ * (Enter confirms the composition, arrows move the candidates).
  *
  * Reading-position contract (spec: 查找不破坏当前阅读现场): opening the bar
- * never scrolls; only typing a query or stepping results jumps — exactly
- * the two moments the reader asked to move.
+ * never scrolls; only typing a query, stepping results, or committing with
+ * Enter jumps — the moments the reader asked to move.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -88,7 +90,8 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
   }, [onClose]);
 
   // Autofocus the input on open; a restored query is preselected so typing
-  // replaces it (browser behavior) while Enter re-runs the same search.
+  // replaces it (browser behavior) while Enter jumps to the current match
+  // and closes (commit — see onInputKey).
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
@@ -145,9 +148,29 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
   }, [index, matches, jumpTo]);
 
   const onInputKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+    // IME owns the keyboard while composing (pinyin query entry — this bar
+    // is Chinese-first): the Enter that CONFIRMS a composition must not
+    // commit (jump + close would destroy the in-progress query), and the
+    // arrows move the IME candidate list, not the results. WebKit fires
+    // composition keydowns with isComposing=false but keyCode 229, so both
+    // are checked (same guard as ChatInputBox / AskView).
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      step(e.shiftKey ? -1 : 1);
+      // Enter commits: resolve the LIVE query (the 120ms debounce may not
+      // have flushed the last keystrokes), jump to the current match, close.
+      // matches/jumpTo are keyed on the DEBOUNCED query — a fast typist
+      // pressing Enter inside the window must land on the FINAL query's
+      // match. Math.min clamps a stale index into range; when `live` is
+      // empty it reads live[-1] → undefined → no navigate, bar still
+      // closes (Enter with no matches = dismiss).
+      const live = findInDoc(content, query);
+      const m = live[Math.min(index, live.length - 1)];
+      if (m) onNavigate(m.line, { colStart: m.colStart, colEnd: m.colEnd });
+      onClose();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      step(-1);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       step(1);
@@ -188,7 +211,7 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
             <path d="M 3 10 L 8 5 L 13 10" />
           </svg>
         </button>
-        <button className="md-find-btn" title="下一个 (Enter)" disabled={!matches.length} onClick={() => step(1)}>
+        <button className="md-find-btn" title="下一个 (↓)" disabled={!matches.length} onClick={() => step(1)}>
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
             <path d="M 3 6 L 8 11 L 13 6" />
           </svg>
@@ -208,11 +231,20 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
         <div className="md-find-results" ref={listRef}>
           {shown.map((m, i) => {
             const [before, mid, after] = excerptParts(m);
+            // Click PREVIEWS the row (jump, bar stays open — multi-result
+            // browsing); Enter on the focused row commits: jump + close.
             return (
               <button
                 key={`${m.line}:${m.colStart}`}
                 className={`md-find-item${i === index ? ' is-current' : ''}`}
                 onClick={() => { setIndex(i); jumpTo(i); }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault(); // suppress the native button activation (re-click)
+                  setIndex(i);
+                  jumpTo(i);
+                  onClose();
+                }}
               >
                 <span className="md-find-ctx">
                   {/* docKind='text': no heading/container breadcrumb and no
