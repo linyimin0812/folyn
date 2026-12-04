@@ -980,7 +980,8 @@
   font-size: 11px;
   color: var(--t3);
   white-space: nowrap;
-  min-width: 40px;
+  /* content-width: no min-width — the flex-grown input absorbs free space so the count
+     hugs it; tabular-nums keeps digits equal-width, so jitter only on digit-count change */
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

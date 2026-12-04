@@ -38,7 +38,7 @@ describe('FindBar', () => {
     const { container } = mount();
     const input = container.querySelector('.md-find-input') as HTMLInputElement;
     // Fresh open (empty query): the count span must NOT be in the DOM —
-    // its CSS min-width:40px would leave a blank strip right of the input
+    // even a zero-width span would add a flex gap next to the input
     // (regression guard for the ⌘F fresh-open blank-strip feedback).
     expect(container.querySelector('.md-find-count')).toBeNull();
     expect(container.querySelector('.md-find-results')).toBeNull();

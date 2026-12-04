@@ -175,10 +175,9 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onInputKey}
         />
-        {/* Fresh open (empty query): do NOT mount the count span — its
-            CSS min-width:40px would leave a dead blank strip right of the
-            flex-grown input (user feedback). It appears with the first
-            keystroke: the count, or 0/0 during the 120ms debounce. */}
+        {/* Fresh open (empty query): nothing to count yet — even a zero-width span
+            would still add a flex gap + an empty node. It appears with the first
+            keystroke: the live count, or 0/0 during the 120ms debounce. */}
         {(matches.length > 0 || query) && (
           <span className="md-find-count">
             {matches.length ? `${index + 1}/${matches.length}` : '0/0'}
