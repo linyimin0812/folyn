@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "lint/typecheck/test bar for the check pass"}
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "verify the shell-editor gate follows provider mode semantics"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "verify FindBar prop change matches component conventions"}

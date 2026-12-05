@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "shell-editor mode contract (WorkArea renders the host CodeMirror for kind:'shell-editor'); the eligibility gate change must follow provider modes semantics"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "FindBar gets a new docKind prop — follow component prop/typing conventions"}
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "frontend layer overview / conventions index"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "test conventions for new FindBar/WorkArea test cases"}
