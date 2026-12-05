@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-04-sandbox-curl-extension/research/extension-tool-rpc-exec.md", "reason": "验收对照：RPC 协议、权限门禁、30s 超时规避（job+poll）、manifest 字段是否按调研实证实现"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "desktop 前端检查清单（sandbox iframe、错误处理、测试要求）"}
+{"file": ".trellis/spec/extension-host/frontend/quality-guidelines.md", "reason": "权限门禁先例核对：新 process:exec case 是否 JS 层 tier+programs 双检查、语义与 processCapability 一致"}
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "工具弹窗契约核对：iframe sandbox、folyn-extension scheme、RPC 桥行为"}

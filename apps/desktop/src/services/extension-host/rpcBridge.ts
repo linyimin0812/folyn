@@ -15,7 +15,12 @@
  *   iframe → host: { type: 'invoke-result', id, result?, error? }
  */
 
-import type { ExtensionAiStreamEvent, ExtensionManifest, ExtensionPermissions } from '@folyn/extension-host';
+import type {
+  ExtensionAiStreamEvent,
+  ExtensionExecResult,
+  ExtensionManifest,
+  ExtensionPermissions,
+} from '@folyn/extension-host';
 import type { CliStreamEvent } from '@folyn/cli-adapter';
 import { runRigChat } from '@/services/rigChat';
 import { extensionStoragePrefix } from './extensionStoragePrefix';
@@ -488,6 +493,57 @@ interface ChatJob {
 
 const CHAT_JOBS = new Map<string, ChatJob>();
 
+// ── Tool-window exec jobs (poll-based, same pattern as CHAT_JOBS) ────────────
+//
+// `process:exec` runs a local program (trusted tier only). A curl run can
+// outlive the tool-window fetch transport's 30s RPC timeout
+// (extension_rpc.rs), so the exec starts as a background job and
+// `process:exec` returns `{ jobId }` immediately; the caller polls
+// `process:exec-poll` (~300ms cadence) until done. Results land on the job
+// once; the poll that observes `done` deletes the job; a 10-min TTL reaps
+// jobs that are never polled to completion (window closed mid-run).
+
+/** `extension_exec` result as it crosses the kill-capable job path: a run
+ * cancelled via `process:exec-cancel` reports `exitCode: null` +
+ * `killed: true` (Rust serializes `killed` only when set). The SDK's
+ * `ExtensionExecResult` (`exitCode: number`) describes the main-module
+ * `api.process.exec` path, which is never cancelled — reuse it for every
+ * other field. */
+type ExecInvokeResult = Omit<ExtensionExecResult, 'exitCode'> & {
+  exitCode: number | null;
+  killed?: boolean;
+};
+
+interface ExecJob {
+  /** Extension that started the job (job ids are host-wide UUIDs; only the
+   *  owner may cancel it via `process:exec-cancel`). */
+  owner: string;
+  /** stdout of the finished process (UTF-8 lossy). Set on success. */
+  stdout?: string;
+  /** stderr of the finished process (UTF-8 lossy). Set on success. */
+  stderr?: string;
+  /** Process exit code. Non-zero is NOT an error — the caller decides.
+   *  null when the run was cancelled (`killed` is set instead). */
+  exitCode?: number | null;
+  /** True when the run was cancelled via `process:exec-cancel`. */
+  killed?: boolean;
+  /** Launch failure (e.g. program not found), from the invoke rejection. */
+  error?: string;
+  done: boolean;
+}
+
+const EXEC_JOBS = new Map<string, ExecJob>();
+
+/** Cap the job map (PRD: 64): evict the oldest DONE jobs when exceeded.
+ * Pending jobs are never evicted — the 10-min TTL is their only reaper. */
+function evictDoneExecJobs(limit = 64): void {
+  if (EXEC_JOBS.size <= limit) return;
+  for (const [id, job] of EXEC_JOBS) {
+    if (EXEC_JOBS.size <= limit) break;
+    if (job.done) EXEC_JOBS.delete(id);
+  }
+}
+
 /**
  * Dispatch an RPC method to the matching host capability, gated by the
  * extension's declared `permissions`.
@@ -905,6 +961,122 @@ export async function dispatchExtensionRpc(
       job.thinking = '';
       if (job.done) CHAT_JOBS.delete(jobId);
       return out;
+    }
+
+    // ── process (trusted tier only; job+poll so a long run survives the
+    //    tool-window transport's 30s RPC timeout — same pattern as ai:chat) ──
+    case 'process:exec': {
+      // Trusted tier only — the same boundary Rust enforces
+      // (`check_exec_program` re-reads the on-disk manifest); a sandbox-tier
+      // manifest is denied at both layers.
+      if (manifest.tier !== 'trusted') {
+        throw new Error('process:exec denied: trusted tier only');
+      }
+      const { program, args, cwd } = (params ?? {}) as {
+        program?: string; args?: unknown; cwd?: string;
+      };
+      if (typeof program !== 'string') throw new Error('process:exec requires { program }');
+      if (args !== undefined && (!Array.isArray(args) || args.some((a) => typeof a !== 'string'))) {
+        throw new Error('process:exec args must be string[]');
+      }
+      if (cwd !== undefined && typeof cwd !== 'string') {
+        throw new Error('process:exec cwd must be a string');
+      }
+      // JS fast-fail on an undeclared program — same semantics as the
+      // trusted api.process.exec capability (processCapability.ts); Rust
+      // re-checks the on-disk manifest in `extension_exec`.
+      if (!perms?.exec?.programs?.includes(program)) {
+        throw new Error(`process:exec denied: program not declared: ${program}`);
+      }
+      const argList: string[] = Array.isArray(args) ? args : [];
+      const { invoke } = await import('@tauri-apps/api/core');
+      const jobId = crypto.randomUUID();
+      const job: ExecJob = { owner: extensionId, done: false };
+      EXEC_JOBS.set(jobId, job);
+      evictDoneExecJobs();
+      // Fire-and-forget (CHAT_JOBS pattern): start the exec, return
+      // { jobId } at once, let the caller poll for the result. The jobId
+      // doubles as the Rust-side exec_id — `extension_exec` registers the
+      // child in a killable registry under it, so `process:exec-cancel`
+      // can stop the run (Tauri maps execId → exec_id automatically).
+      void invoke<ExecInvokeResult>('extension_exec', {
+        extensionId,
+        program,
+        args: argList,
+        cwd: cwd ?? null,
+        execId: jobId,
+      })
+        .then((result) => {
+          job.stdout = result.stdout;
+          job.stderr = result.stderr;
+          job.exitCode = result.exitCode;
+          if (result.killed) job.killed = true;
+        })
+        .catch((err: unknown) => {
+          job.error = err instanceof Error ? err.message : String(err);
+        })
+        .finally(() => {
+          job.done = true;
+          setTimeout(() => EXEC_JOBS.delete(jobId), 600_000);
+        });
+      return { jobId };
+    }
+    case 'process:exec-poll': {
+      if (manifest.tier !== 'trusted') {
+        throw new Error('process:exec-poll denied: trusted tier only');
+      }
+      // Poll params carry no program to match — gate on the same
+      // declaration being present (non-empty exec.programs), the way
+      // ai:chat-poll gates on ai.chat.
+      if (!perms?.exec?.programs?.length) {
+        throw new Error('process:exec-poll denied: permissions.exec.programs not granted');
+      }
+      const { jobId } = (params ?? {}) as { jobId?: string };
+      if (typeof jobId !== 'string') throw new Error('process:exec-poll requires { jobId }');
+      const job = EXEC_JOBS.get(jobId);
+      // Unknown jobId (already drained + deleted, or never existed): report
+      // done so a caller that lost the final poll response doesn't hang.
+      if (!job) return { done: true };
+      const out = {
+        done: job.done,
+        ...(job.error ? { error: job.error } : {}),
+        ...(job.stdout !== undefined ? { stdout: job.stdout } : {}),
+        ...(job.stderr !== undefined ? { stderr: job.stderr } : {}),
+        ...(job.exitCode !== undefined ? { exitCode: job.exitCode } : {}),
+        ...(job.killed ? { killed: true } : {}),
+      };
+      if (job.done) EXEC_JOBS.delete(jobId);
+      return out;
+    }
+    case 'process:exec-cancel': {
+      // Same gate as process:exec (trusted tier; exec.programs declared —
+      // cancel carries no program to match, so gate on the declaration being
+      // present, the way exec-poll does). Rust re-checks owner + registry in
+      // `extension_exec_kill`.
+      if (manifest.tier !== 'trusted') {
+        throw new Error('process:exec-cancel denied: trusted tier only');
+      }
+      if (!perms?.exec?.programs?.length) {
+        throw new Error('process:exec-cancel denied: permissions.exec.programs not granted');
+      }
+      const { jobId } = (params ?? {}) as { jobId?: string };
+      if (typeof jobId !== 'string') throw new Error('process:exec-cancel requires { jobId }');
+      const job = EXEC_JOBS.get(jobId);
+      // Unknown jobId: the exec never existed, was drained, or was TTL
+      // reaped — its Rust registry entry is gone with it. Idempotent false,
+      // same semantics as killing an already-finished exec.
+      if (!job) return { cancelled: false };
+      // The job map is shared across extensions (host-wide UUIDs); only the
+      // extension that started the job may cancel it.
+      if (job.owner !== extensionId) {
+        throw new Error(`process:exec-cancel denied: job ${jobId} was not started by ${extensionId}`);
+      }
+      const { invoke } = await import('@tauri-apps/api/core');
+      const cancelled = await invoke<boolean>('extension_exec_kill', {
+        extensionId,
+        execId: jobId,
+      });
+      return { cancelled };
     }
 
     default:

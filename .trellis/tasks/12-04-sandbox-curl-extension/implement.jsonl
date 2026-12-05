@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-04-sandbox-curl-extension/research/extension-tool-rpc-exec.md", "reason": "工具弹窗 iframe + fetch-RPC 桥 + 30s 超时 + process:exec 契约的代码实证调研（含本次 host 改动的安全论证与 job+poll 设计依据）"}
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "extension-tool-panel 窗口契约：host route / iframe sandbox / fetch-RPC 桥 / builtin 分支 —— UI 与 RPC 客户端必须对齐这套已定契约"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "desktop 前端质量底线：sandbox iframe 规则、rpcBridge 所在层的检查清单"}
+{"file": ".trellis/spec/extension-host/frontend/quality-guidelines.md", "reason": "能力/权限门禁模式：新 RPC case 必须走 manifest 权限检查先例（JS 快速失败 + Rust 二次校验语义）"}
+{"file": ".trellis/spec/desktop/frontend/type-safety.md", "reason": "TS 类型规范（RPC case 的窄化、manifest 类型）"}
+{"file": ".trellis/spec/extension-sdk/frontend/index.md", "reason": "SDK 契约边界：manifest/贡献点/ExtensionModule 归属，防止把类型改错位置"}

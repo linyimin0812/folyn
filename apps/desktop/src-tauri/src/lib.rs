@@ -867,6 +867,7 @@ pub fn run() {
             extension_fetch::extension_download_path,
             extension_fetch::extension_downloads_list,
             extension_exec::extension_exec,
+            extension_exec::extension_exec_kill,
             extension_system::extension_front_window,
             extension_net::extension_net_connect,
             extension_net::extension_net_write,

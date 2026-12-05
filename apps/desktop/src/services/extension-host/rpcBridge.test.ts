@@ -65,6 +65,22 @@ function sandboxManifest(overrides: Partial<ExtensionManifest> = {}): ExtensionM
   };
 }
 
+/** Trusted-tier fixture for the process:exec cases: `permissions.exec.programs`
+ * declares `curl` (the shape the curl tool extension ships). */
+function trustedManifest(overrides: Partial<ExtensionManifest> = {}): ExtensionManifest {
+  return {
+    id: 'demo-extension',
+    name: 'Demo',
+    version: '1.0.0',
+    tier: 'trusted',
+    main: 'index.js',
+    permissions: {
+      exec: { programs: ['curl'] },
+    },
+    ...overrides,
+  };
+}
+
 /** A fake target window that captures postMessage calls. */
 function fakeTarget() {
   const sent: unknown[] = [];
@@ -858,6 +874,278 @@ describe('dispatchExtensionRpc / ai:pairs', () => {
     await expect(
       dispatchExtensionRpc(manifest, 'demo', 'ai:pairs', {}, async (p) => p),
     ).rejects.toThrow(/ai:pairs denied/);
+  });
+});
+
+// ── process:exec / process:exec-poll (trusted-tier job+poll) ─────────────────
+
+describe('dispatchExtensionRpc / process:exec', () => {
+  it('returns { jobId } then delivers stdout/stderr/exitCode via process:exec-poll', async () => {
+    const manifest = trustedManifest();
+    invoke.mockResolvedValueOnce({ stdout: 'body\n', stderr: '', exitCode: 0 });
+    const result = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec',
+      { program: 'curl', args: ['https://httpbin.org/get'] },
+      async (p) => p,
+    );
+    const jobId = (result as { jobId?: string }).jobId;
+    expect(typeof jobId).toBe('string');
+    // The exec is fire-and-forget — settle the mock's promise chain before polling.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(invoke).toHaveBeenCalledWith('extension_exec', {
+      extensionId: 'demo',
+      program: 'curl',
+      args: ['https://httpbin.org/get'],
+      cwd: null,
+      execId: jobId,
+    });
+    const poll = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId }, async (p) => p,
+    );
+    expect(poll).toEqual({ done: true, stdout: 'body\n', stderr: '', exitCode: 0 });
+    // The done poll deletes the job — a repeat poll just reports done.
+    const repeat = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId }, async (p) => p,
+    );
+    expect(repeat).toEqual({ done: true });
+  });
+
+  it('sandbox-tier manifest is denied without reaching invoke', async () => {
+    const manifest = sandboxManifest();
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec', { program: 'curl', args: [] }, async (p) => p),
+    ).rejects.toThrow(/trusted tier only/);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('trusted manifest with the program undeclared is denied', async () => {
+    const manifest = trustedManifest({ permissions: { exec: { programs: ['git'] } } });
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec', { program: 'curl', args: [] }, async (p) => p),
+    ).rejects.toThrow(/program not declared: curl/);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('surfaces an exec failure (curl missing) as { done, error } on poll', async () => {
+    const manifest = trustedManifest();
+    invoke.mockRejectedValueOnce(new Error('process:exec failed to run curl: No such file or directory'));
+    const result = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec', { program: 'curl', args: [] }, async (p) => p,
+    );
+    const jobId = (result as { jobId?: string }).jobId;
+    await new Promise((r) => setTimeout(r, 0));
+    const poll = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId }, async (p) => p,
+    );
+    expect(poll).toEqual({
+      done: true,
+      error: 'process:exec failed to run curl: No such file or directory',
+    });
+  });
+
+  it('process:exec-poll rejects on bad params and wrong tier', async () => {
+    const manifest = trustedManifest();
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec-poll', {}, async (p) => p),
+    ).rejects.toThrow(/process:exec-poll requires/);
+    const sandbox = sandboxManifest();
+    await expect(
+      dispatchExtensionRpc(sandbox, 'demo', 'process:exec-poll', { jobId: 'j' }, async (p) => p),
+    ).rejects.toThrow(/trusted tier only/);
+  });
+
+  it('process:exec-poll reports done for an unknown jobId (idempotent)', async () => {
+    const manifest = trustedManifest();
+    const poll = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId: 'no-such-job' }, async (p) => p,
+    );
+    expect(poll).toEqual({ done: true });
+  });
+
+  it('validates process:exec params', async () => {
+    const manifest = trustedManifest();
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec', {}, async (p) => p),
+    ).rejects.toThrow(/process:exec requires/);
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec', { program: 'curl', args: ['-v', 42] }, async (p) => p),
+    ).rejects.toThrow(/args must be string\[\]/);
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec', { program: 'curl', cwd: 123 }, async (p) => p),
+    ).rejects.toThrow(/cwd must be a string/);
+  });
+
+  it('process:exec-poll denied when exec.programs is not granted', async () => {
+    const manifest = trustedManifest({ permissions: {} });
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec-poll', { jobId: 'j' }, async (p) => p),
+    ).rejects.toThrow(/permissions.exec.programs not granted/);
+  });
+
+  it('evicts the oldest done jobs once the map exceeds the 64 cap', async () => {
+    const manifest = trustedManifest();
+    // Deferred completions: create 65 pending jobs, complete them all, then
+    // the 66th insert triggers evictDoneExecJobs() with 65 done entries.
+    const resolvers: Array<(v: { stdout: string; stderr: string; exitCode: number }) => void> = [];
+    invoke.mockImplementation(() => new Promise((res) => { resolvers.push(res); }));
+    const jobIds: string[] = [];
+    for (let k = 0; k < 65; k++) {
+      const r = await dispatchExtensionRpc(
+        manifest, 'demo', 'process:exec', { program: 'curl', args: [] }, async (p) => p,
+      );
+      jobIds.push((r as { jobId?: string }).jobId!);
+    }
+    resolvers.forEach((res) => res({ stdout: 'x', stderr: '', exitCode: 0 }));
+    await new Promise((r) => setTimeout(r, 0)); // settle .then/.finally chains
+    resolvers.length = 0;
+    // Insert #66 → map size 66 > 64 → the two oldest done jobs are evicted.
+    const r66 = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec', { program: 'curl', args: [] }, async (p) => p,
+    );
+    const jobId66 = (r66 as { jobId?: string }).jobId!;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(invoke).toHaveBeenCalledTimes(66);
+    // Evicted (jobs 1, 2) → unknown jobId → bare { done: true }.
+    await expect(dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId: jobIds[0] }, async (p) => p,
+    )).resolves.toEqual({ done: true });
+    await expect(dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId: jobIds[1] }, async (p) => p,
+    )).resolves.toEqual({ done: true });
+    // Kept (job 3) → still delivers its result.
+    await expect(dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId: jobIds[2] }, async (p) => p,
+    )).resolves.toEqual({ done: true, stdout: 'x', stderr: '', exitCode: 0 });
+    // Job 66 is still pending (its resolver was never called).
+    await expect(dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId: jobId66 }, async (p) => p,
+    )).resolves.toEqual({ done: false });
+  });
+});
+
+// ── process:exec-cancel (trusted-tier kill; Rust extension_exec_kill) ────────
+
+describe('dispatchExtensionRpc / process:exec-cancel', () => {
+  /** Start a pending exec (never resolving) and return its jobId — the
+   *  kill path only needs a live job entry, not a real child. */
+  async function startPendingExec(extensionId: string): Promise<string> {
+    invoke.mockImplementation(() => new Promise(() => {}));
+    const r = await dispatchExtensionRpc(
+      trustedManifest(), extensionId, 'process:exec',
+      { program: 'curl', args: [] },
+      async (p) => p,
+    );
+    return (r as { jobId?: string }).jobId!;
+  }
+
+  it('trusted + declared cancels via extension_exec_kill with the jobId as exec id', async () => {
+    const manifest = trustedManifest();
+    invoke.mockImplementation(() => new Promise(() => {}));
+    const r = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec',
+      { program: 'curl', args: [] },
+      async (p) => p,
+    );
+    const jobId = (r as { jobId?: string }).jobId!;
+    invoke.mockReset(); // drop the pending exec's call record for a clean assert
+    invoke.mockResolvedValueOnce(true);
+    const out = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-cancel', { jobId }, async (p) => p,
+    );
+    expect(out).toEqual({ cancelled: true });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith('extension_exec_kill', {
+      extensionId: 'demo',
+      execId: jobId,
+    });
+  });
+
+  it('sandbox-tier manifest is denied without reaching invoke', async () => {
+    const sandbox = sandboxManifest();
+    await expect(
+      dispatchExtensionRpc(sandbox, 'demo', 'process:exec-cancel', { jobId: 'j' }, async (p) => p),
+    ).rejects.toThrow(/trusted tier only/);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('trusted manifest without exec.programs is denied', async () => {
+    const manifest = trustedManifest({ permissions: {} });
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec-cancel', { jobId: 'j' }, async (p) => p),
+    ).rejects.toThrow(/permissions.exec.programs not granted/);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('kill returning false reports cancelled: false', async () => {
+    const manifest = trustedManifest();
+    invoke.mockImplementation(() => new Promise(() => {}));
+    const r = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec',
+      { program: 'curl', args: [] },
+      async (p) => p,
+    );
+    const jobId = (r as { jobId?: string }).jobId!;
+    invoke.mockReset();
+    invoke.mockResolvedValueOnce(false); // already finished / unknown exec id
+    const out = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-cancel', { jobId }, async (p) => p,
+    );
+    expect(out).toEqual({ cancelled: false });
+  });
+
+  it('rejects bad params', async () => {
+    const manifest = trustedManifest();
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec-cancel', {}, async (p) => p),
+    ).rejects.toThrow(/process:exec-cancel requires/);
+    await expect(
+      dispatchExtensionRpc(manifest, 'demo', 'process:exec-cancel', { jobId: 42 }, async (p) => p),
+    ).rejects.toThrow(/process:exec-cancel requires/);
+  });
+
+  it('reports cancelled: false for an unknown jobId without invoking kill', async () => {
+    const manifest = trustedManifest();
+    const out = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-cancel', { jobId: 'no-such-job' }, async (p) => p,
+    );
+    expect(out).toEqual({ cancelled: false });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('only the extension that started the job can cancel it', async () => {
+    const jobId = await startPendingExec('ext-a');
+    await expect(
+      dispatchExtensionRpc(trustedManifest(), 'ext-b', 'process:exec-cancel', { jobId }, async (p) => p),
+    ).rejects.toThrow(/was not started by/);
+    // ext-b never reaches the Rust kill command.
+    expect(invoke).toHaveBeenCalledTimes(1); // only the process:exec call
+    expect(invoke).not.toHaveBeenCalledWith('extension_exec_kill', expect.anything());
+  });
+});
+
+describe('dispatchExtensionRpc / process:exec killed-run delivery', () => {
+  it('delivers a cancelled run as exitCode null + killed true on poll', async () => {
+    const manifest = trustedManifest();
+    // What extension_exec returns for a killed child (Rust: exit_code null,
+    // killed Some(true); serde omits nothing here but null stays null).
+    invoke.mockResolvedValueOnce({ stdout: 'partial\n', stderr: '', exitCode: null, killed: true });
+    const r = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec',
+      { program: 'curl', args: [] },
+      async (p) => p,
+    );
+    const jobId = (r as { jobId?: string }).jobId!;
+    await new Promise((r2) => setTimeout(r2, 0)); // settle the exec invoke chain
+    const poll = await dispatchExtensionRpc(
+      manifest, 'demo', 'process:exec-poll', { jobId }, async (p) => p,
+    );
+    expect(poll).toEqual({
+      done: true,
+      stdout: 'partial\n',
+      stderr: '',
+      exitCode: null,
+      killed: true,
+    });
   });
 });
 
