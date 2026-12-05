@@ -417,15 +417,26 @@ export function MarkdownPreview({
   }, [findText, parsedState, mountedChunkEls, fullRender]);
 
   // Host-side "scroll to source line" (find-bar jumps — docLineNavBridge).
-  // Mount-then-walk, the same contract cursor-sync uses: if the target
-  // line's chunk is unmounted (large windowed docs), stage the mount set
-  // first and run the DOM walk after the commit; mountVersion re-triggers
-  // this effect so the walk sees the freshly mounted blocks. Non-chunked
-  // docs (or already-mounted targets) walk immediately.
+  // Parse-and-mount-then-walk, the same contract cursor-sync uses: on a
+  // fresh open the async markdown parse may not have rendered any
+  // [data-source-line] content yet — a walk right then would find nothing
+  // and silently dead-end, so the line is HELD and the walk runs when the
+  // parse lands. Then, if the target line's chunk is unmounted (large
+  // windowed docs), stage the mount set first and walk after the commit;
+  // mountVersion re-triggers the walk effect so it sees the freshly
+  // mounted blocks. Non-chunked docs with content already rendered walk
+  // immediately.
   const pendingFindLineRef = useRef<number | null>(null);
   const scrollToSourceLine = useCallback((line: number) => {
     const root = containerRef.current;
     if (!root) return;
+    // Parse not landed (no [data-source-line] content yet): hold the line —
+    // the walk effect below re-runs when the parse commits (its parsedState
+    // / mountedChunkEls deps) and completes the jump then.
+    if (!root.querySelector('[data-source-line]')) {
+      pendingFindLineRef.current = line;
+      return;
+    }
     if (windowed.ensureChunkMountedForLine(line)) {
       pendingFindLineRef.current = line;
       return;
@@ -436,17 +447,22 @@ export function MarkdownPreview({
   useLayoutEffect(() => {
     const line = pendingFindLineRef.current;
     if (line == null) return;
-    pendingFindLineRef.current = null;
     const root = containerRef.current;
     if (!root) return;
+    // Keep holding while the parse has not rendered any content — the walk
+    // would dead-end (findBlockAtOrBefore finds no block). parsedState /
+    // mountedChunkEls re-trigger this effect when the parse lands, exactly
+    // like the find-marks effect above keys on the pipeline state.
+    if (!root.querySelector('[data-source-line]')) return;
     // Rare: the commit landed without the target chunk (set got trimmed by
     // another staging pass) — re-stage instead of walking to a wrong block.
     if (windowed.ensureChunkMountedForLine(line)) {
       pendingFindLineRef.current = line;
       return;
     }
+    pendingFindLineRef.current = null;
     navigateToDocLine(root, line, { flash: false });
-  }, [windowed.mountVersion, windowed.ensureChunkMountedForLine]);
+  }, [windowed.mountVersion, windowed.ensureChunkMountedForLine, parsedState, mountedChunkEls]);
 
   // Claim the bridge only while THIS pane is the active preview — parked
   // panes stay mounted but invisible; the token release below is a no-op

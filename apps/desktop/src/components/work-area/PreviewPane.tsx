@@ -345,7 +345,18 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
     // layout effect, so restoringRef is set before the browser fires the
     // scroll event of the content swap clamping scrollTop.
     const lastShownIdRef = useRef<string | null>(null);
+    // StrictMode (dev) double-invokes mount effects: the first setup consumes
+    // the isMount signal (lastShownIdRef), so the second misreads the SAME
+    // mount as a reshow and applies the scroll-hold to the fresh DOM
+    // (scrollTop 0) — the hold then drags the .prev-body back to the top
+    // within a frame. Keying each run by (tab, active) makes the second run
+    // a no-op: one activation restores once. The key also updates on the
+    // !active early return, so park → reactivate cycles re-arm it.
+    const lastRestoreKeyRef = useRef<string | null>(null);
     useLayoutEffect(() => {
+      const restoreKey = `${activeTab.id}:${active}`;
+      if (lastRestoreKeyRef.current === restoreKey) return;
+      lastRestoreKeyRef.current = restoreKey;
       if (!active) return;
       // A pending reader-navigation restore (back/forward, link #fragment)
       // takes priority over the reshow/saved logic — the passive effect
@@ -356,6 +367,19 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
         useEditorViewStateStore.getState().consumePreviewNav();
         lastShownIdRef.current = activeTab.id;
         runNavRestore(nav);
+        return;
+      }
+      // A pending doc-line jump (global search open) targets this tab:
+      // WorkArea's consumer effect runs right after this one and scrolls the
+      // .prev-body onto the matched line. Any hold applied here would drag
+      // the scroll back on its next rAF and clobber the jump — so defer
+      // entirely: mark the tab shown, apply nothing, and let the jump own
+      // the position (the consumer consumes the slot as soon as the bridge
+      // scroller CLAIMS the line — the scroller then owns completing the
+      // landing, parse and chunk-mount included).
+      const jump = useEditorViewStateStore.getState().pendingDocLineJump;
+      if (jump && jump.path === activeTab.path) {
+        lastShownIdRef.current = activeTab.id;
         return;
       }
       // Coming back to the front with the same tab: the DOM kept its scroll,

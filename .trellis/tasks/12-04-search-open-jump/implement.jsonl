@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "openFile/tab-mode lifecycle, editor mount/initialCursorLine, find-jump routing conventions"}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "zustand store patterns for the new pendingDocLineJump slot (mirrors pendingNavRestore)"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "component/effect conventions for the WorkArea consumer effect"}
+{"file": ".trellis/spec/desktop/frontend/markdown-rendering.md", "reason": "async markdown parse pipeline — the scroller parse-await fix depends on it"}

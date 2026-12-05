@@ -52,12 +52,23 @@ export function GlobalSearchPanel() {
     }
   }, [caseSensitive, useRegex, isOpen, query]);
 
+  // Open the file, then land on the matched line: a path-keyed pending
+  // doc-line jump that WorkArea's consumer effect picks up once the tab is
+  // on screen and routes like a find-bar jump (preview scroller / editor
+  // selection spanning the match). The previous 100ms-delayed
+  // setCursorPosition was a visual dead path in every mode — it wrote
+  // runtime cursor state (never scrolls a mounted editor) and .md files
+  // open in preview mode which never consumes it, so the reader stayed on
+  // the top of the file.
   const handleResultClick = useCallback((result: SearchResult) => {
     useSearchStore.getState().closePanel();
     editorIoService.openFile(result.filePath, result.fileName).then(() => {
-      setTimeout(() => {
-        useEditorViewStateStore.getState().setCursorPosition(result.lineNumber, 1);
-      }, 100);
+      useEditorViewStateStore.getState().requestDocLineJump(
+        result.filePath,
+        result.lineNumber,
+        result.matchStart,
+        result.matchEnd,
+      );
     });
   }, []);
 

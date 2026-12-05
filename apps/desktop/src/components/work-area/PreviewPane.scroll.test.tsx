@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
-import { createElement } from 'react';
+import { createElement, StrictMode } from 'react';
 import { PreviewPane } from './PreviewPane';
 import { useEditorStore } from '@/store/editorStore';
+import { useEditorViewStateStore } from '@/store/editorViewState';
 import type { FileTab, ViewMode } from '@/store/editorStore';
 import type { PreviewProps } from '../file-types/types';
 
@@ -179,6 +180,48 @@ describe('PreviewPane scroll on tab switch', () => {
     expect(prevBody()).toBe(body);
     expect(body.closest('[data-preview-hidden]')).toBeNull();
     expect(body.scrollTop).toBe(820);
+  });
+
+  // The two guards of the global-search open-jump fix (12-04): the restore
+  // layout effect must not arm the hold when a doc-line jump owns the
+  // position, and StrictMode's dev double-mount must not misread the mount
+  // as a reshow. Integration coverage lives in
+  // WorkArea.docLineJumpHold.test.tsx; these pin the pane's own behavior.
+  it('does not arm a hold on a StrictMode double-mount of a fresh pane (no saved position)', async () => {
+    render(
+      <StrictMode>
+        <PreviewPane activeTab={tab('a', 'a.md')} Preview={DummyPreview} vaultRoot="/vault" viewMode="preview" />
+      </StrictMode>,
+    );
+    await flushFrames();
+    // Dev StrictMode re-invokes the mount effect; the second run must not
+    // misread the mount as a reshow and hold scrollTop 0 (the hold also
+    // suppresses the reader's first scroll-persist — restoringRef true).
+    expect(prevBody().dataset.restoringScroll).toBeUndefined();
+    expect(prevBody().scrollTop).toBe(0);
+  });
+
+  it('defers to a pending doc-line jump: no hold, the saved position is not applied', async () => {
+    useEditorViewStateStore.setState({
+      pendingDocLineJump: { path: '/vault/b.md', line: 5, colStart: 0, colEnd: 4 },
+    });
+    try {
+      render(
+        <PreviewPane
+          activeTab={tab('b', 'b.md', { previewScrollTop: 1234 })}
+          Preview={DummyPreview}
+          vaultRoot="/vault"
+          viewMode="preview"
+        />,
+      );
+      await flushFrames();
+      // The jump's consumer (WorkArea) owns the scroll position from here —
+      // the pane must not hold the saved 1234 over it.
+      expect(prevBody().dataset.restoringScroll).toBeUndefined();
+      expect(prevBody().scrollTop).toBe(0);
+    } finally {
+      useEditorViewStateStore.setState({ pendingDocLineJump: null });
+    }
   });
 });
 

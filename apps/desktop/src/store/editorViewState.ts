@@ -23,7 +23,7 @@ export interface PreviewComponents {
  * Owns cursor position, word count, and outline/AI-panel visibility — the
  * per-keystroke view state that is conceptually editor-local but written from
  * multiple components (EditorView writes cursor/wordCount; GlobalSearchPanel
- * jumps cursor), so it can't live in component-local `useState`.
+ * requests doc-line jumps), so it can't live in component-local `useState`.
  *
  * Runtime-only — NOT persisted.
  *
@@ -148,6 +148,27 @@ interface EditorViewState {
   }) => void;
   /** Clear the pending request (called by the preview pane on consumption). */
   consumePreviewNav: () => void;
+  /** One pending doc-line jump, produced by GlobalSearchPanel's result click
+   *  (open the file → land on the matched line instead of the top). WorkArea
+   *  consumes it while a tab whose path matches is on screen, routing the
+   *  jump exactly like a find-bar jump: markdown preview → the doc-line
+   *  bridge scroller, otherwise the editor with a selection spanning the
+   *  matched text. Single slot: the latest click wins (a request supersedes
+   *  any pending one); WorkArea clears it on success or after its retry cap
+   *  so a stale line never re-fires on a later open. */
+  pendingDocLineJump: {
+    path: string;
+    line: number;
+    colStart?: number;
+    colEnd?: number;
+  } | null;
+  /** Request a jump to `path`:`line` for the file once it is on screen
+   *  (`colStart`/`colEnd` optional — editor-route jumps select the matched
+   *  text with them). Supersedes any pending request (the latest click
+   *  wins). */
+  requestDocLineJump: (path: string, line: number, colStart?: number, colEnd?: number) => void;
+  /** Clear the pending jump (called by WorkArea on consumption or give-up). */
+  consumeDocLineJump: () => void;
   aiPanelVisible: boolean;
   /** Right-dock terminal panel visibility (independent of the AI panel). */
   terminalPanelVisible: boolean;
@@ -257,6 +278,7 @@ export const useEditorViewStateStore = create<EditorViewState>((set, get) => ({
   outlineVisible: false,
   sessionLabel: null,
   pendingNavRestore: null,
+  pendingDocLineJump: null,
   aiPanelVisible: false,
   terminalPanelVisible: false,
   terminalInRightDock: false,
@@ -363,6 +385,8 @@ export const useEditorViewStateStore = create<EditorViewState>((set, get) => ({
   setSessionLabel: (v) => set((state) => (state.sessionLabel === v ? state : { sessionLabel: v })),
   requestPreviewNav: (path, restore) => set({ pendingNavRestore: { path, ...restore } }),
   consumePreviewNav: () => set((state) => (state.pendingNavRestore ? { pendingNavRestore: null } : state)),
+  requestDocLineJump: (path, line, colStart, colEnd) => set({ pendingDocLineJump: { path, line, colStart, colEnd } }),
+  consumeDocLineJump: () => set((state) => (state.pendingDocLineJump ? { pendingDocLineJump: null } : state)),
   toggleAiPanel: () => set((state) => ({ aiPanelVisible: !state.aiPanelVisible })),
 
   openTerminalDock: () => set({ terminalPanelVisible: true, terminalInRightDock: false }),

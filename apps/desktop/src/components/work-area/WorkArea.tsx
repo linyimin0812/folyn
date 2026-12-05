@@ -33,6 +33,7 @@ import { PresentationOverlay } from './PresentationOverlay';
 import { FileLoadingView } from './FileLoadingView';
 import { WorkAreaEmptyState } from './WorkAreaEmptyState';
 import { isFindEligible } from './findEligibility';
+import { runDocLineJumpRetry } from './docLineJump';
 import { closeTab as closeTabWithSnapshot } from '@/services/editorIoService';
 
 // ponytail: inline `kind: 'component'` editors (Excalidraw / rich-text / web)
@@ -46,6 +47,10 @@ const neverAborts: AbortSignal = new AbortController().signal;
 const MIN_SKELETON_MS = 100;
 /** How many tabs' previews stay mounted (the shown one included). */
 const KEPT_PREVIEWS = 8;
+/** How long the global-search open-jump waits for its target (editor mount /
+ *  preview bridge claim) before giving up and consuming the slot. Mirrors
+ *  PreviewPane's NAV_ANCHOR_WAIT_MS. */
+const DOC_LINE_JUMP_WAIT_MS = 3000;
 
 type ModeRegistration = ReturnType<typeof getMode>;
 type Handler = ReturnType<typeof getHandlerById>;
@@ -411,6 +416,61 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       scrollEditorToLine(line, { focus: false, colStart: match?.colStart, colEnd: match?.colEnd });
     }
   }, [activeTab?.fileType, showPreview, scrollEditorToLine]);
+
+  // ── Global-search open-jump (pendingDocLineJump consumer) ───────────────
+  // GlobalSearchPanel's result click opens the file, then writes the slot
+  // (path-keyed); this effect consumes it while a tab whose path matches is
+  // on screen, routing like handleFindNavigate above: a visible markdown
+  // preview → the bridge scroller (a true return means the jump is in the
+  // scroller's hands — it owns chunk-mount AND parse timing internally),
+  // otherwise the editor with a selection spanning the matched text. focus:
+  // true — there is no find input to keep focus in. One deliberate extra
+  // guard the find route doesn't need: markmap-on counts as "preview not
+  // visible" (the ⌘F entry gate refuses that state; this effect has no
+  // entry gate, so it must self-guard — see the tryApply comment). The target
+  // may not exist yet (skeleton flip, preview claim, editor mount), so the
+  // attempt retries on rAF capped by DOC_LINE_JUMP_WAIT_MS; on give-up the
+  // slot is consumed anyway so a stale line never re-fires on a later open
+  // (bounded staleness — the cap also bounds the version-history diff view,
+  // where neither an editor nor a preview is rendered). Path-keyed: when the
+  // active tab moves away mid-retry the effect re-runs and cancels the loop
+  // WITHOUT consuming — a later activation of a matching tab re-arms it.
+  const pendingDocLineJump = useEditorViewStateStore((s) => s.pendingDocLineJump);
+  useEffect(() => {
+    const jump = pendingDocLineJump;
+    if (!jump || !activeTab) return;
+    if (jump.path !== activeTab.path) return;
+    // Capture the routing fields as values: the tab OBJECT changes identity
+    // on every content keystroke, which must not restart the retry loop (or
+    // its cap). The deps below re-run the effect when the fields change.
+    const fileType = activeTab.fileType;
+    return runDocLineJumpRetry({
+      tryApply: () => {
+        // Fresh ref reads per attempt (findBar parity: markdown + visible
+        // preview + present container → the preview branch; refs may land a
+        // frame after this effect first ran — a stale route would send a
+        // split-mode jump to the editor instead of the preview).
+        // Markmap-on hides the markdown body (the pane stays mounted and
+        // still claims the bridge, so the scroller would silently scroll a
+        // display:none container) — the same DOM state the ⌘F gate refuses.
+        // Checked per attempt: the pane's markmap toggle doesn't re-render
+        // WorkArea, so a render-time read would go stale. Falling through to
+        // the editor branch lands the cursor beside the markmap (split),
+        // else the cap gives up — bounded, never a silent dead jump.
+        if (fileType === 'markdown' && showPreview && previewBodyRef.current
+          && !document.querySelector('[data-markmap="on"]:not([data-preview-hidden])')) {
+          return scrollPreviewToDocLine(jump.line);
+        }
+        const view = editorRef.current?.getView();
+        if (!view) return false;
+        scrollEditorToLine(jump.line, { focus: true, colStart: jump.colStart, colEnd: jump.colEnd });
+        return true;
+      },
+      timeoutMs: DOC_LINE_JUMP_WAIT_MS,
+      onApplied: () => useEditorViewStateStore.getState().consumeDocLineJump(),
+      onGiveUp: () => useEditorViewStateStore.getState().consumeDocLineJump(),
+    });
+  }, [pendingDocLineJump, activeTab?.id, activeTab?.path, activeTab?.fileType, showPreview, scrollEditorToLine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Editor-side match highlighting (⌘F): the FindBar reports its matches +
   // current index; they flow to the CodeMirror editor as mark decorations

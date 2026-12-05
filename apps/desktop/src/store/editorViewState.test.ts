@@ -14,6 +14,7 @@ beforeEach(() => {
     terminalRightWidth: 300,
     versionHistoryVisible: false,
     versionHistorySelection: { selectedKey: null, snapshotContent: null, snapshotError: null },
+    pendingDocLineJump: null,
   });
   useEditorStore.setState({ tabs: [], activeTabId: null });
 });
@@ -237,5 +238,52 @@ describe('useEditorViewStateStore', () => {
     useEditorViewStateStore.getState().toggleVersionHistory();
     expect(useEditorViewStateStore.getState().versionHistoryVisible).toBe(false);
     expect(useEditorViewStateStore.getState().versionHistorySelection.selectedKey).toBeNull();
+  });
+});
+
+describe('pendingDocLineJump (global-search open-jump slot)', () => {
+  it('defaults to null', () => {
+    expect(useEditorViewStateStore.getState().pendingDocLineJump).toBeNull();
+  });
+
+  it('requestDocLineJump writes path, line and the match columns', () => {
+    useEditorViewStateStore.getState().requestDocLineJump('/vault/note.md', 7, 4, 10);
+    expect(useEditorViewStateStore.getState().pendingDocLineJump).toEqual({
+      path: '/vault/note.md',
+      line: 7,
+      colStart: 4,
+      colEnd: 10,
+    });
+  });
+
+  it('requestDocLineJump without match columns stores a line-only jump', () => {
+    useEditorViewStateStore.getState().requestDocLineJump('/vault/note.md', 3);
+    expect(useEditorViewStateStore.getState().pendingDocLineJump).toEqual({
+      path: '/vault/note.md',
+      line: 3,
+    });
+  });
+
+  it('a new request supersedes the pending one (the latest click wins)', () => {
+    useEditorViewStateStore.getState().requestDocLineJump('/vault/a.md', 7);
+    useEditorViewStateStore.getState().requestDocLineJump('/vault/b.md', 12, 0, 6);
+    expect(useEditorViewStateStore.getState().pendingDocLineJump).toEqual({
+      path: '/vault/b.md',
+      line: 12,
+      colStart: 0,
+      colEnd: 6,
+    });
+  });
+
+  it('consumeDocLineJump clears the slot', () => {
+    useEditorViewStateStore.getState().requestDocLineJump('/vault/note.md', 7);
+    useEditorViewStateStore.getState().consumeDocLineJump();
+    expect(useEditorViewStateStore.getState().pendingDocLineJump).toBeNull();
+  });
+
+  it('consumeDocLineJump with no pending jump is a state-identity no-op (no re-render churn)', () => {
+    const before = useEditorViewStateStore.getState();
+    useEditorViewStateStore.getState().consumeDocLineJump();
+    expect(useEditorViewStateStore.getState()).toBe(before);
   });
 });
