@@ -24,7 +24,8 @@ The SDK owns **contracts only**. The split (from `extension-system.SPEC.md`, "La
 
 Rules (in `validateManifest`, in order):
 
-- `manifest.id` must be kebab-case: `^[a-z0-9]+(-[a-z0-9]+)+$`
+- `manifest.id` must be kebab-case: `^[a-z0-9]+(-[a-z0-9]+)+$` — at least one
+  hyphen; single-word ids (`curl`, `notes`) fail install-time validation
 - `manifest.version` and `manifest.main` are required
 - `manifest.tier` must be `'sandbox' | 'trusted'`
 - sandbox tier must declare `manifest.html`

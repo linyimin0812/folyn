@@ -320,7 +320,18 @@ empirically proven to float over every app/Space:
   `folyn-extension://localhost/<ext>/<entry>` — the same origin-isolated
   scheme the dynamic tool windows used, so the permission-checked
   fetch-RPC bridge is unchanged (`extension-rpc-request` is a global Tauri
-  event dispatched by the MAIN window's listener).
+  event dispatched by the MAIN window's listener). Two iframe-side rules:
+  the RPC POST must go to the RELATIVE URL `rpc` (an absolute
+  `folyn-extension://…` fetch throws in Windows WebView2), and any method
+  that can run longer than the transport's 30 s timeout must use the
+  job+poll pattern — see `process-exec-contract.md` (extension-host spec).
+  And keyboard shortcuts the shell provides do NOT reach the iframe:
+  DOM keydown never crosses the iframe boundary, and the app deliberately
+  has no Edit-menu Select All (an accelerator would shadow CodeMirror's
+  Mod-a) — so every tool iframe must ship its own ⌘A fallback
+  (meta/ctrl, no shift/alt, key `a`, target input/textarea →
+  `preventDefault()` + `el.select()`, guard copied from
+  `useGlobalShortcuts.ts`) or native inputs in the tool lose select-all.
 - **builtin branch (translation popup, 2026-09-18 refactor)**: when the
   payload is `builtin:translation` (pet-panel search →
   `pet://menu-action {action:'open-extension-tool'}` → `petHostRouter`
