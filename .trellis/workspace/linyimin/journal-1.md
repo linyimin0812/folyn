@@ -1480,3 +1480,39 @@ CI tsc -b 在 PetPanelApp.tsx L1019 报 TS2322:同一 searchResultsRef 服务 <P
 ### Next Steps
 
 - None - task complete
+
+
+## Session 42: Markdown 单栏实时编辑(live 模式)全面落地
+
+**Date**: 2026-12-06
+**Task**: Markdown 单栏实时编辑(live 模式)全面落地
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+以单栏 live 模式替换 Markdown 分屏:模式注册 edit→live→preview,live 与 edit 共用 shell editor,EditorView 用 Compartment 热切换实时装饰并保持 doc/选区/历史,WorkArea 阅读往返 park 并复用同一编辑器实例。正文用按视口的 ViewPlugin mark/line 装饰加单行 replace 隐藏标记;表格网格读 Lezer GFM 字段边界,单格最小事务(isolateHistory)提交,<br> 解码/编码往返,鼠标激活不 select-all;复杂块(图片缩放写回、代码、公式、Mermaid)与容器指令(:​::)走整段 block-replace widget,复用阅读渲染管线(renderMarkdownBody+buildPreviewComponentMap);live 缩放复用阅读的 --md-zoom 机制(整 scroller zoom 零补偿)。七轮追加修复:容器扫描器对齐 remark-parse@11+remark-directive@3.0.1 真值(base 相对缩进、close 冒号数、dedent 弹栈、未闭合容器到父级末尾),列表 continuation 行对齐(--md-list-indent),strip/restoreContainerIndent 字节级往返,F1 dedent-pop。验证:290+368 测试全绿,tsc -b 通过;规格同步 file-type-editors.md 等;剩余待真机验收 t_5fe91912758e(容器渲染/列表对齐/容器内写回)。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e089325c` | (see git log) |
+| `947cd1c6` | (see git log) |
+| `d120baad` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
