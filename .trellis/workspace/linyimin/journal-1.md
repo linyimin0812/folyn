@@ -1516,3 +1516,40 @@ CI tsc -b 在 PetPanelApp.tsx L1019 报 TS2322:同一 searchResultsRef 服务 <P
 ### Next Steps
 
 - None - task complete
+
+
+## Session 43: JSON 查看器:缩进竖线 + VS Code 高亮色板
+
+**Date**: 2026-12-06
+**Task**: JSON 查看器:缩进竖线 + VS Code 高亮色板
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+两个 JSON 视觉任务:①缩进竖线——共享 jsonIndentMarkers 扩展(Json5CodeMirror+DiffPane 复用),颜色走 var(--cm-indent)/(--cm-indent-active) 主题 token,主题解析统一 useResolvedTheme()(修掉 matchMedia 手动切换不同步),dark 模式 dimming 规则收窄到 .cm-wrapper 修复级联遮蔽。②高亮色板——14 个共享 --cm-* token 换成 VS Code Dark+/Light+ 官方值(修掉深色 number=atom 同色),新增 --cm-punct(深 8c8c8c/浅 707070)+folynHighlightStyle 加 t.punctuation 条目,{}[],: 从无色变柔和灰;契约测试 15 token×2 主题直接对 CSS 文本断言(改动即红)。探测确认 @lezer/json 标点有 tag(brace/squareBracket/separator 继承 punctuation),markdown 标记是 processingInstruction 不受影响。已知副作用:markdown 源码标记随 --cm-meta 换金色系;编辑器代码色与预览 .hljs 旧色板不再一致(后续可对齐,markdown-preview.css 是并发任务脏文件)。92 测试全绿;spec 落 file-type-editors.md(JSON Viewer 章+色板契约段)。真机视觉验收待做:深浅主题看 JSON 文件效果。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `015fe2ae` | (see git log) |
+| `f6317adf` | (see git log) |
+| `a8a96493` | (see git log) |
+| `22ad2885` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
