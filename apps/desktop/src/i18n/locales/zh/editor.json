@@ -1,6 +1,7 @@
 {
   "livePreview": {
     "editSource": "编辑源码",
+    "deleteCodeBlock": "删除代码块",
     "tablePreview": "预览表格",
     "renderError": "无法渲染预览",
     "tableConflict": "表格已更改。复制或放弃草稿后继续。",

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from '@testing-library/react';
+import { history, undo } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { markdownLiveBlocksExtension, restoreContainerIndent, stripContainerIndent } from './MarkdownLiveBlocksExtension';
 
 // previewComponentMap (the container widget's component map) transitively
@@ -23,6 +24,15 @@ const mermaidState: { svg: string | null; error: string | null } = { svg: null, 
 // jsdom doesn't implement blob URLs; LiveDiagram only needs a stable one.
 if (!URL.createObjectURL) URL.createObjectURL = () => 'blob:mock-url';
 if (!URL.revokeObjectURL) URL.revokeObjectURL = () => {};
+
+// CodeMirror can measure a text range on an animation frame during an async test.
+const needsRangeRects = typeof Range.prototype.getClientRects !== 'function';
+beforeAll(() => {
+  if (needsRangeRects) Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] });
+});
+afterAll(() => {
+  if (needsRangeRects) Reflect.deleteProperty(Range.prototype, 'getClientRects');
+});
 
 let editor: EditorView | undefined;
 
@@ -103,6 +113,31 @@ it('uses the reading code layout and syntax highlighting until the source is ope
   expect(editor!.dom.querySelector('.cm-live-block-code')).toBeNull();
   expect(editor!.state.selection.main.head).toBe(doc.indexOf(' ```'));
   expect(editor!.state.doc.toString()).toBe(doc);
+});
+
+it.each([
+  { position: 'between paragraphs', tail: '\n\nKeep reading.', remaining: '\nKeep reading.' },
+  { position: 'at the end of the document', tail: '', remaining: '' },
+])('deletes a rendered code block $position in a single undo step', async ({ tail, remaining }) => {
+  const heading = '# Review\n\n';
+  const block = '```js\nconst limit = 3;\n```   ';
+  const doc = heading + block + tail;
+  await act(async () => {
+    editor = new EditorView({ parent: document.body, state: EditorState.create({
+      doc, extensions: [markdown({ base: markdownLanguage }), history(), markdownLiveBlocksExtension('review.md')],
+    }) });
+  });
+  const remove = editor!.dom.querySelector<HTMLButtonElement>('.cm-live-block-code .cm-live-block-delete');
+  if (!remove) throw new Error('Code block delete action did not mount');
+
+  await act(async () => { editor!.dispatch({ changes: { from: 2, insert: 'Edited ' }, userEvent: 'input.type' }); });
+  const updatedHeading = '# Edited Review\n\n';
+  await act(async () => { remove.click(); });
+  expect(editor!.state.doc.toString()).toBe(updatedHeading + remaining);
+  expect(editor!.state.selection.main.head).toBe(updatedHeading.length);
+
+  await act(async () => { expect(undo(editor!)).toBe(true); });
+  expect(editor!.state.doc.toString()).toBe(updatedHeading + block + tail);
 });
 
 it('uses persisted image width and hides its metadata in the rendered block', async () => {

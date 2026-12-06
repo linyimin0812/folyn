@@ -1,6 +1,7 @@
 {
   "livePreview": {
     "editSource": "Edit source",
+    "deleteCodeBlock": "Delete code block",
     "tablePreview": "Preview table",
     "renderError": "Unable to render the preview",
     "tableConflict": "This table changed. Copy your draft or discard it to continue.",

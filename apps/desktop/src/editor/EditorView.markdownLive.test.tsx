@@ -54,6 +54,64 @@ it('updates the normalized source range when a CRLF document changes externally'
   expect(onChange).toHaveBeenLastCalledWith('First\r\nChanged\r\nThird');
 });
 
+it.each(['rendered code', 'opening fence', 'code content', 'closing fence'])('selects the current block before the whole document from %s', (entry) => {
+  const before = '# Review\n\n';
+  const block = '  ~~~js\n  const value = 1;\n  ~~~   ';
+  const doc = `${before}${block}\n\nKeep reading.\n\n\`\`\`\nOther block\n\`\`\``;
+  const ref = createRef<FolynEditorHandle>();
+  const props = { ref, filePath: 'review.md', initialContent: doc, onChange: vi.fn() };
+  const { rerender } = render(<FolynEditor {...props} markdownLive />);
+  const view = ref.current?.getView();
+  if (!view) throw new Error('Editor did not mount');
+
+  if (entry === 'rendered code') {
+    const preview = view.dom.querySelector('.cm-live-block-code .code-block-scroll code');
+    if (!preview) throw new Error('Code block did not render');
+    // Real browsers deliver the full gesture (mousedown -> mouseup -> click)
+    // before Cmd+A. The mousedown must stay inside the widget: once it leaks
+    // to contentDOM, ancestor handlers can move focus or selection off the
+    // widget before the display's click listener focuses it, which leaves
+    // Mod-a dead in real browsers (jsdom cannot reproduce that focus dance,
+    // so also assert directly that the gesture does not bubble out).
+    const display = preview.closest<HTMLElement>('.cm-live-preview-display');
+    if (!display) throw new Error('Code preview display did not mount');
+    const leakedToEditor = vi.fn();
+    view.contentDOM.addEventListener('mousedown', leakedToEditor);
+    fireEvent.mouseDown(display);
+    fireEvent.mouseUp(display);
+    fireEvent.click(display);
+    view.contentDOM.removeEventListener('mousedown', leakedToEditor);
+    expect(leakedToEditor).not.toHaveBeenCalled();
+  } else {
+    const edit = view.dom.querySelector('.cm-live-block-code .cm-live-block-edit');
+    if (!edit) throw new Error('Code block source action did not mount');
+    fireEvent.click(edit);
+    if (entry === 'code content') {
+      act(() => view.dispatch({ selection: { anchor: doc.indexOf('value') } }));
+    } else if (entry === 'closing fence') {
+      act(() => view.dispatch({ selection: { anchor: before.length + block.length } }));
+    }
+  }
+
+  const selectAll = (target: Element) => fireEvent.keyDown(target, { key: 'a', ctrlKey: true });
+  selectAll(document.activeElement === document.body ? view.contentDOM : document.activeElement!);
+  expect(view.state.selection.main).toMatchObject({ from: before.length, to: before.length + block.length });
+  expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(block);
+  expect(view.state.doc.toString()).toBe(doc);
+
+  selectAll(view.contentDOM);
+  expect(view.state.selection.main).toMatchObject({ from: 0, to: doc.length });
+
+  act(() => view.dispatch({ selection: { anchor: doc.indexOf('Keep reading.') } }));
+  selectAll(view.contentDOM);
+  expect(view.state.selection.main).toMatchObject({ from: 0, to: doc.length });
+
+  rerender(<FolynEditor {...props} />);
+  act(() => view.dispatch({ selection: { anchor: doc.indexOf('const') } }));
+  selectAll(view.contentDOM);
+  expect(view.state.selection.main).toMatchObject({ from: 0, to: doc.length });
+});
+
 it.each(['focused', 'blurred'])('commits the final input after composition in a %s table cell', async (focus) => {
   const ref = createRef<FolynEditorHandle>();
   const onChange = vi.fn();
@@ -328,26 +386,17 @@ describe('container directives in the full app assembly (12-05)', () => {
     expect(view.dom.textContent).not.toContain(':::tabs\n');
   });
 
-  it('indents lazy-continuation lines of list items like the item marker line (bug 1)', () => {
-    // The user-reported document: items 1 and 5 span lines 1–4 / 5–7 (the
-    // struck-through lines are lazy continuations Lezer keeps inside the
-    // ListItem). The reading <li> indents ALL of them; live used to only
-    // style the marker lines, so continuation lines lost the list indent.
-    const doc = '1. 从大文件切换到其他文件，会很卡\n~~2. 实现一个工作日程安排插件~~\n~~3. 实现一个知行空间的插件~~\n~~4. 实现一个数据库查看的插件，支持不同数据库~~\n5. 支持markdown预览UI主题切换\n~~6. markdown预览的对齐感觉有点问题~~\n~~7. 大纲放在左侧吧~~';
+  it('aligns struck ordered markers while keeping ordinary continuations indented', () => {
+    const doc = '1. Prepare\n~~2. Draft~~\n~~3. Review~~\n~~4. Check~~\n5. Publish\n~~6. Verify~~\n~~7. Follow up~~\nOrdinary continuation.';
     const ref = createRef<FolynEditorHandle>();
     render(<FolynEditor ref={ref} filePath="review.md" initialContent={doc} onChange={vi.fn()} markdownLive />);
     const view = ref.current?.getView();
     if (!view) throw new Error('Editor did not mount');
-    // Only the two marker lines (1 and 5) carry the list-item class.
-    const items = view.dom.querySelectorAll('.cm-live-list-item');
-    expect(items).toHaveLength(2);
-    // All five lazy-continuation lines carry the new continuation class
-    // (2–4 belong to item 1, 6–7 to item 5).
-    const continuations = view.dom.querySelectorAll('.cm-live-list-continuation');
-    expect(continuations).toHaveLength(5);
-    expect(Array.from(continuations).map((line) => line.textContent?.slice(0, 2))).toEqual(['2.', '3.', '4.', '6.', '7.']);
-    // Continuation lines are NOT list-item lines: the between-items
-    // spacing selector must not treat them as item starts.
-    expect(view.dom.querySelectorAll('.cm-live-list-continuation.cm-live-list-item')).toHaveLength(0);
+    expect(view.dom.querySelectorAll('.cm-live-list-item')).toHaveLength(7);
+    const struckMarkers = view.dom.querySelectorAll('.cm-live-list-item .cm-live-list-marker-struck');
+    expect(Array.from(struckMarkers, (marker) => marker.textContent)).toEqual(['2.', '3.', '4.', '6.', '7.']);
+    const continuations = view.dom.querySelectorAll('.cm-live-list-continuation:not(.cm-live-list-item)');
+    expect(continuations).toHaveLength(1);
+    expect(continuations[0].textContent).toBe('Ordinary continuation.');
   });
 });

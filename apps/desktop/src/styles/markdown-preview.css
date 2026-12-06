@@ -803,20 +803,41 @@
 }
 .cm-markdown-live .cm-live-block:is(:hover, :focus-within) .cm-live-block-edit { opacity: 1; }
 .cm-markdown-live .cm-live-block-edit:hover { color: var(--rd-acc); }
-.cm-markdown-live .cm-live-block-code > .cm-live-block-edit {
+.cm-markdown-live .cm-live-code-actions {
+  position: absolute;
   inset: 6px 6px auto auto;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  pointer-events: none;
+}
+.cm-markdown-live .cm-live-block-code:is(:hover, :focus-within) .cm-live-code-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.cm-markdown-live .cm-live-code-actions :is(.cm-live-block-edit, .cm-live-block-delete) {
+  position: static;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 24px;
   padding: 0 8px;
   border-radius: 5px;
+  background: var(--rd-fill);
+  font: 500 12px / 1.4 var(--font-ui);
   text-align: center;
   white-space: nowrap;
+  opacity: 1;
 }
-.cm-markdown-live .cm-live-block-code > .cm-live-block-edit:hover { background: var(--hov); }
+.cm-markdown-live .cm-live-code-actions button:hover { background: var(--hov); }
+.cm-markdown-live .cm-live-block-delete { color: var(--rd-muted); }
+.cm-markdown-live .cm-live-block-delete:hover {
+  color: var(--red);
+}
 @media (hover: none) {
   .cm-markdown-live .cm-live-block-edit { opacity: 1; }
+  .cm-markdown-live .cm-live-code-actions { opacity: 1; pointer-events: auto; }
 }
 
 /* ── 9. Container components (docmd-*) ────────────────────────────────── */

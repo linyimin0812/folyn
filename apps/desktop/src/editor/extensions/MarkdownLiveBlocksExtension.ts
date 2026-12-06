@@ -2,9 +2,10 @@ import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } f
 import { createRoot, type Root } from 'react-dom/client';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { useMermaidSvg } from '@folyn/container-extensions';
+import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
-import { RangeSet, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
+import { Prec, RangeSet, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, runScopeHandlers, type DecorationSet } from '@codemirror/view';
 import { renderMarkdownBody } from '@/components/file-types/markdown/markdownPipeline';
 import { buildPreviewComponentMap } from '@/components/file-types/markdown/previewComponentMap';
 import { readSourceWidth } from '@/components/file-types/markdown/mediaResize';
@@ -236,7 +237,56 @@ class BlockPreviewWidget extends WidgetType {
       button.className = 'cm-live-block-edit';
       button.textContent = label;
       button.title = label;
-      host.append(display, button);
+      host.append(display);
+      if (preview.kind === 'code') {
+        display.tabIndex = -1;
+        display.addEventListener('click', () => {
+          const selection = doc.getSelection();
+          if (!selection || selection.isCollapsed || !display.contains(selection.anchorNode)) {
+            display.focus({ preventScroll: true });
+          }
+        });
+        // Keep mouse gestures inside the widget: the mousedown still bubbles
+        // to contentDOM and document-level listeners (CM's own handlers drop
+        // widget events, but ancestor handlers can move focus or selection
+        // before the click listener above focuses the display, leaving Mod-a
+        // dead in real browsers). stopPropagation, not preventDefault, so the
+        // native focus and drag-selection default actions stay intact.
+        display.addEventListener('mousedown', (event) => event.stopPropagation());
+        display.addEventListener('keydown', (event) => {
+          if (!event.isComposing && runScopeHandlers(view, event, 'live-code-block')) event.preventDefault();
+        });
+        const actions = doc.createElement('div');
+        actions.className = 'cm-live-code-actions';
+        const remove = doc.createElement('button');
+        const removeLabel = i18n.t('editor:livePreview.deleteCodeBlock');
+        remove.type = 'button';
+        remove.className = 'cm-live-block-delete';
+        remove.textContent = i18n.t('common:common.delete');
+        remove.title = removeLabel;
+        remove.setAttribute('aria-label', removeLabel);
+        remove.addEventListener('mousedown', (event) => event.preventDefault());
+        remove.addEventListener('click', () => {
+          const current = blockMounts.get(host)?.preview;
+          const { state } = view;
+          if (current?.kind !== 'code' || state.readOnly || view.compositionStarted || isInlineDiffActive(state)) return;
+          if (state.doc.sliceString(current.from, current.to) !== current.source) return;
+
+          const { from, to } = codeSourceRange(state, current);
+          view.dispatch({
+            changes: { from, to: Math.min(to + 1, state.doc.length) },
+            selection: { anchor: from },
+            annotations: isolateHistory.of('full'),
+            scrollIntoView: true,
+            userEvent: 'delete',
+          });
+          view.focus();
+        });
+        actions.append(remove, button);
+        host.append(actions);
+      } else {
+        host.append(button);
+      }
     } else {
       button.className = 'cm-live-inline-edit';
       button.append(display);
@@ -272,6 +322,55 @@ class BlockPreviewWidget extends WidgetType {
     if (mount) queueMicrotask(() => mount.root.unmount());
   }
 }
+
+function codeSourceRange(state: EditorState, { from, to }: SourceRange): SourceRange {
+  const opening = state.doc.lineAt(from);
+  return {
+    from: state.sliceDoc(opening.from, from).trim() ? from : opening.from,
+    to: state.doc.lineAt(to - 1).to,
+  };
+}
+
+function fencedCodeSourceAt(state: EditorState, position: number): SourceRange | null {
+  const line = state.doc.lineAt(position);
+  // The parser can leave whitespace outside the FencedCode node on both fence lines.
+  const first = line.to - line.text.trimStart().length;
+  const last = line.from + line.text.trimEnd().length;
+  const probe = Math.min(last, Math.max(first, position));
+  const tree = syntaxTree(state);
+  for (const side of [1, -1] as const) {
+    let node: ReturnType<typeof tree.resolve> | null = tree.resolve(probe, side);
+    while (node && node.name !== 'FencedCode') node = node.parent;
+    const marks = node?.getChildren('CodeMark');
+    if (node && marks?.length === 2) return codeSourceRange(state, { from: node.from, to: marks[1].to });
+  }
+  return null;
+}
+
+const selectCodeBlock = Prec.highest(keymap.of([{
+  key: 'Mod-a',
+  scope: 'editor live-code-block',
+  stopPropagation: true,
+  run(view) {
+    const { state } = view;
+    if (view.compositionStarted || isInlineDiffActive(state)) return false;
+    const active = view.dom.ownerDocument.activeElement?.closest<HTMLElement>('.cm-live-block-code');
+    const preview = active && view.dom.contains(active) ? blockMounts.get(active)?.preview : undefined;
+    let range: SourceRange | null;
+    if (preview?.kind === 'code') {
+      if (state.sliceDoc(preview.from, preview.to) !== preview.source) return false;
+      range = codeSourceRange(state, preview);
+    } else {
+      const { main, ranges } = state.selection;
+      if (ranges.length !== 1) return false;
+      range = fencedCodeSourceAt(state, main.from);
+      if (!range || main.from < range.from || main.to > range.to || (main.from === range.from && main.to === range.to)) return false;
+    }
+    view.dispatch({ selection: { anchor: range.from, head: range.to }, userEvent: 'select' });
+    if (preview) view.focus();
+    return true;
+  },
+}]));
 
 function intersectsSelection(state: EditorState, from: number, to: number): boolean {
   return state.selection.ranges.some((range) => range.from <= to && range.to >= from);
@@ -418,5 +517,5 @@ export function markdownLiveBlocksExtension(filePath: string): Extension {
     }
   });
 
-  return [blocks, followViewport];
+  return [blocks, followViewport, selectCodeBlock];
 }

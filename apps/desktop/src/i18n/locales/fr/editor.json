@@ -1,6 +1,7 @@
 {
   "livePreview": {
     "editSource": "Modifier la source",
+    "deleteCodeBlock": "Supprimer le bloc de code",
     "tablePreview": "Aperçu du tableau",
     "renderError": "Impossible d’afficher l’aperçu",
     "tableConflict": "Ce tableau a été modifié. Copiez ou abandonnez votre brouillon pour continuer.",

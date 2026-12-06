@@ -1,6 +1,7 @@
 {
   "livePreview": {
     "editSource": "ソースを編集",
+    "deleteCodeBlock": "コードブロックを削除",
     "tablePreview": "表をプレビュー",
     "renderError": "プレビューを表示できません",
     "tableConflict": "表が変更されました。続行するには下書きをコピーするか破棄してください。",

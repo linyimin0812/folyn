@@ -1,6 +1,7 @@
 {
   "livePreview": {
     "editSource": "Editar código fuente",
+    "deleteCodeBlock": "Eliminar bloque de código",
     "tablePreview": "Vista previa de la tabla",
     "renderError": "No se pudo renderizar la vista previa",
     "tableConflict": "Esta tabla cambió. Copia o descarta el borrador para continuar.",

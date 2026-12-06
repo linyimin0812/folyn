@@ -1,6 +1,7 @@
 {
   "livePreview": {
     "editSource": "Quelltext bearbeiten",
+    "deleteCodeBlock": "Codeblock löschen",
     "tablePreview": "Tabellenvorschau",
     "renderError": "Die Vorschau konnte nicht gerendert werden",
     "tableConflict": "Diese Tabelle wurde geändert. Kopiere oder verwerfe deinen Entwurf, um fortzufahren.",

@@ -309,6 +309,10 @@ Inline formatting uses viewport-scoped view decorations. Table and rich-block re
 
 Live editing and reading share the typography, color palette, column width, and block styling in `styles/markdown-preview.css`. Live decorations expose Markdown syntax at the focused source range. Inactive code uses the reading highlighter, while table and block editing controls stay out of document flow. Use CodeMirror line padding for vertical spacing so its measured line height includes the space.
 
+Rendered fenced code blocks offer an explicit Delete code block action. It verifies the widget's current source and removes both fence lines and their contents in one isolated history transaction. The caret moves to the start of the deleted range.
+
+Live editing scopes the first `Mod-a` in a focused fenced code block to its Markdown source, including both fences. Clicking rendered code focuses the block for this shortcut. A second `Mod-a` expands the selection to the whole document. The standard document selection applies outside a code block and in source mode.
+
 `commitPendingEdit()` publishes the active table-cell draft to the current editor document. It returns a boolean for an immediate result or a promise while an input method is composing. Explicit save and view or tab switches wait for the result. A conflict leaves the draft available. The per-tab auto-save timer writes committed text. `saveFile` queues writes to the same file and only clears dirty state when the current tab still contains the saved snapshot.
 
 The live grid reads field boundaries from Lezer's GFM table delimiters and cells. It renders the header width and preserves extra source fields when editing the grid. Single-cell edits replace one source range. Row and column commands update the table in one isolated history transaction. A caret restored inside a rendered table moves to an adjacent source line. An explicit source edit or selected match can reveal the table source. Active inline diff review exposes source and its per-hunk controls. A detached table draft remains available in the recovery panel.
