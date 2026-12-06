@@ -77,9 +77,16 @@ md source
   → ReactNode | HTML string
 ```
 
-### Image resize writeback (MarkdownPreview-only)
+### Image resize writeback (read by reading AND live views)
 
-Image resize via the drag handle writes width back to the source line as an HTML comment placed immediately after the image: `![alt](url)<!-- width=N -->`. The comment is valid CommonMark raw HTML, so other markdown compilers (GitHub, VSCode preview, …) ignore the comment and still render the image at natural size. `readSourceWidth` reads the comment; `applyImageSize` strips any existing comment before writing the new value (or none, on clear). No legacy `=WxH` URL-suffix form is supported — that syntax was not portable CommonMark.
+Image resize via the drag handle writes width back to the source line as an HTML comment placed immediately after the image: `![alt](url)<!-- width=N -->`. The comment is valid CommonMark raw HTML, so other markdown compilers (GitHub, VSCode preview, …) ignore the comment and still render the image at natural size. No legacy `=WxH` URL-suffix form is supported — that syntax was not portable CommonMark.
+
+Marker contract (`mediaResize.ts`; reading view = `ResizableMedia`, live view = `MarkdownLiveBlocksExtension` image branch):
+
+- **Writes are always integers.** `getResizedMediaWidth` rounds AFTER clamping — the clamp bound comes from `getBoundingClientRect().width` and is fractional (e.g. `737.796875`); rounding before the clamp let the fractional bound leak into the marker. `applyImageSize` also rounds the width it writes.
+- **Reads tolerate polluted lines.** The pre-fix fractional markers survived the then integer-only strip regex, so every resize appended another marker (`<!-- width=720 --><!-- width=720.859375 --><!-- width=737.796875 -->`). `readSourceWidth('img')` matches ALL fractional-tolerant markers on the line and returns the LAST (most recent write); `applyImageSize` strips ALL markers (fractional included) before writing one rounded marker.
+- **Live view hides the whole trailing comment run.** The image decoration covers the image syntax plus any run of width comments after it — regex `^(?:\s*<!--\s*width=\d+(?:\.\d+)?\s*-->)+` (leading `\s*` joins markers inside the run; the run stops at the first other character, so a following space, second image, or note stays visible). The persisted width applies whenever a run exists — the marker text itself never renders, matching reading mode where remark drops the comment as raw HTML.
+- **Ceiling**: fence/mermaid width markers (` ```mermaid width=300 `) stay integer-only; a pre-fix polluted fractional fence marker leaves `.NNNN` residue on the next fence resize.
 
 `processSync` is used. MathJax SVG output is generated at parse time, not via async `typesetPromise`.
 

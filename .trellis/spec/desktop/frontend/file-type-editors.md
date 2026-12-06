@@ -92,10 +92,10 @@ this way are ALSO registered in the Files-panel 外部/external section (see
 "Sidebar external section contract" below). Only two flows know the file they open is freshly created and pass an override:
 the create-new-file flow (`SidebarActions.confirmNewItem` →
 `handleFileClick(path, name, { viewMode })`), where a freshly created markdown
-doc opens `'split'` (the user is about to write) while an existing md opens
+doc opens `'live'` (the user is about to write) while an existing md opens
 `'preview'` (reading-first); and the demo-example first open (empty-state
 「试用示例」 button → `work-area/exampleDoc.ts` → `openExternalPaths([path],
-{ viewMode: 'split' })`), which writes `~/.folyn/examples/folyn-demo.md`
+{ viewMode: 'live' })`), which writes `~/.folyn/examples/folyn-demo.md`
 (write-if-missing) before opening. Both overrides use
 `detectFileType(path) === 'markdown'`-equivalent context (the example file is
 `folyn-demo.md`), not a bare extension check, so an Open-With preference
@@ -108,6 +108,20 @@ mode; callers that pass no opts get byte-identical legacy behavior.
 look like"; a per-entry-point default would need ~30 `openFile` call sites to
 each decide, and only flows that just created the file on disk know it is new
 (the demo example and create-new-file both write the file before opening it).
+
+Restored-session and re-opened tabs validate the PERSISTED `viewMode` through
+`normalizeRestoredViewMode(mode, fileType)` (services/editorIoService.ts): a
+saved mode can outlive the handler that offered it (markdown's `split` was
+removed — every pre-upgrade split-mode md tab still persists it), and an
+unsupported mode resolves to no mode in WorkArea, i.e. a blank pane. The
+helper maps stale/undefined modes to `getDefaultMode(handler)`. All four
+restore paths go through it: `restoreOpenTabs` file tabs and web tabs,
+`restoreExternalTabs`, and `openFile`'s existing-tab re-activation (which
+rewrites the tab's `viewMode` so later activations keep the invariant).
+Handlers that still offer a mode keep their saved mode (e.g. markmap files
+still support `split`). Pinned by `editorIoService.openFileViewMode.test.ts`
+(file-tab restore, external-tab restore, re-open existing tab,
+markmap-split preserved).
 
 ### Sidebar external section contract
 
@@ -287,6 +301,246 @@ Reference: `apps/desktop/src/editor/EditorView.tsx`, `apps/desktop/src/component
 
 ---
 
+## Markdown Live Editing
+
+The Markdown provider offers `edit`, `live`, and `preview` in that order. `live` and `edit` use the same shell editor. `FolynEditor` reconfigures its live `Compartment` on mode changes, keeping the current `EditorState.doc`, selection, and history. WorkArea parks the already-mounted editor during a reading round trip on the same tab and only registers an active editor handle while its editing view is visible.
+
+Inline formatting uses viewport-scoped view decorations. Table and rich-block replacements provide decorations directly from a state field because these replacements affect document height. Image decorations cover the image syntax plus its trailing `<!-- width=N -->` marker run so the marker never renders as text — the marker contract lives in `markdown-rendering.md` → "Image resize writeback". Source edit positions come from the CodeMirror document. Preview `data-source-line` attributes support cross-view navigation. The preview aligns to the incoming source line as windowed chunks settle, and reader input cancels alignment.
+
+Live editing and reading share the typography, color palette, column width, and block styling in `styles/markdown-preview.css`. Live decorations expose Markdown syntax at the focused source range. Inactive code uses the reading highlighter, while table and block editing controls stay out of document flow. Use CodeMirror line padding for vertical spacing so its measured line height includes the space.
+
+`commitPendingEdit()` publishes the active table-cell draft to the current editor document. It returns a boolean for an immediate result or a promise while an input method is composing. Explicit save and view or tab switches wait for the result. A conflict leaves the draft available. The per-tab auto-save timer writes committed text. `saveFile` queues writes to the same file and only clears dirty state when the current tab still contains the saved snapshot.
+
+The live grid reads field boundaries from Lezer's GFM table delimiters and cells. It renders the header width and preserves extra source fields when editing the grid. Single-cell edits replace one source range. Row and column commands update the table in one isolated history transaction. A caret restored inside a rendered table moves to an adjacent source line. An explicit source edit or selected match can reveal the table source. Active inline diff review exposes source and its per-hunk controls. A detached table draft remains available in the recovery panel.
+
+An explicit table source edit shows a Preview table action above the parsed table. It returns to the grid even when the table fills the document. Moving the caret outside the parsed range or editing a cell in another table also returns to the grid. The active range follows the current parse so a new blank line after the table counts as outside it.
+
+Live table discovery traverses list items. The renderer uses the table syntax nodes' text with the container prefixes removed. Source edits use the original coordinates and retain each existing line's prefix. Inserted rows use the separator's continuation prefix.
+
+After inserting a row or column, the grid opens a draft in the new row at the selected column or in the new column at the selected row. The previously active draft commits before the insertion. An empty draft reserves enough width to display the caret in a horizontally scrolling table.
+
+The active cell uses a transparent textarea with the cell's typography. Its rendered content reserves the original row height and column width while the user types. The textarea soft-wraps at the cell width and fits its content when opened, on input, and when the width changes. Soft wraps leave the Markdown source on one line.
+
+Cell activation never select-alls on the mouse path — the first keystroke must not wipe the cell. A click resolves its coordinates via `document.caretRangeFromPoint` while the rendered content is still in the cell (before the input swap), walks the cell's text nodes into a clamped offset, and places a collapsed caret there; unresolvable hits (no API, synthetic clicks, padding, empty cells) land at the end of the value. Keyboard activation (Enter/Space/F2 on the cell, Tab navigation) keeps the spreadsheet "type to replace" select-all. The caret contract is pinned in `MarkdownLiveTableExtension.test.ts`.
+
+The live grid renders `<br>` as a line break like the reading pipeline. `renderedTableRows` enables raw HTML and then applies the existing restrictive DOMPurify allow-list, which strips scripts, handlers, and unsupported tags. The textarea decodes bare `<br>` variants to newlines and retains variants with attributes as source text. Enter inserts a newline in drafts opened with explicit breaks and commits other drafts. Tab and blur commit, and Escape cancels. Key events for these actions stay within the draft. The WorkArea Esc guard finds the textarea through `cm-live-table-draft-input`.
+
+Commit compares the draft against the decoded original to preserve untouched break spellings. Actual newlines are encoded as `<br>` before calling `markdownLiveTableCellChange` to keep the table row on one source line. The click-caret walk counts each rendered `br` as one character to match the decoded value. `MarkdownLiveTableExtension.test.ts` covers the draft and its commit behavior.
+
+The row and column menu keeps a native disclosure in the table and mounts the open panel beside the CodeMirror scroller. The panel stays above cell drafts and outside the scroller's clip. It anchors to the trigger, opens upward when that side has more room, and scrolls internally if neither side fits. The panel counts as inside for outside-click dismissal. Escape closes it and restores focus to the trigger. The widget removes its listeners and panel when destroyed.
+
+Container directives (`:::name … :::`) render in live mode through the full reading pipeline. `markdownLiveContainers.ts` scans the document line by line: an open line carries `B ≤ indent ≤ B+3` where `B` is the enclosing content base — the content column of the Lezer ancestor chain (ListItem marker width, Blockquote marker, else 0), with a lazy-continuation escape so an unindented paragraph line inside a list item does not inflate the base — then 3+ colons, then a name (`[A-Za-z][-\w]*` — no space between colons and name, no trailing colons) followed by whitespace, `{`, `[`, or end of line; a close line is colons only with at least the innermost open's count (`:::` does not close `::::a`); nesting emits only the outermost block, and a line dedented below an inner container's base pops the stack top BEFORE close/open checks, so an outer container can never swallow trailing lines remark leaves outside it (nested-container boundary, verified against real remark-parse@11 + remark-directive@3.0.1). Lines covered by Lezer `FencedCode`/`CodeBlock`/`HTMLBlock`/`Table` nodes are immune, so a literal `:::` in fenced code is not a container; a top-level 4-space indent is CodeBlock-immune (remark agrees). An unclosed container runs to its parent's end — base 0 to document end, base > 0 to the first following non-blank line with indent < B — matching remark's unclosed-directive semantics instead of dropping the block as raw text; an unfinished open fence while typing is guarded by the inclusive selection gate below, not by dropping the block. The scan semantics remain a simplified subset of micromark-extension-directive: corner-case open lines remark rejects (bare trailing text, a space before `{attrs}`, attributes before a label) are still accepted — harmless because the widget renders those regions through the same remark pipeline both views use, so live and reading show the same text. A container inside a blockquote (`> :::a`) is never scanned — fail-open to source, a documented gap.
+
+A container is active when no selection range touches it (inclusive bounds, the same formula the blocks extension's `intersectsSelection` uses). Active containers get one block-replace widget rendering the source with `renderMarkdownBody` and `buildPreviewComponentMap` — the same callouts, resolved images, code blocks, and tables as reading. In-container write-backs (image resize, code edit) dispatch a whole-container-range replacement guarded by readOnly, composition, inline diff, and a stale-source check: the widget renders the base-stripped slice (`stripContainerIndent`) and every write-back restores each line's original prefix via `restoreContainerIndent` — the strip/restore round-trip must be byte-identical, blank lines included, so a write-back never silently rewrites the container's untouched lines. Each `ContainerDirectiveBlock` records its `base`, and the active-widget `sameContent` comparison includes it. All three rich-block consumers skip their own decorations inside active containers — the blocks field skips image/code/math widgets, `readTables` skips tables (the table field reparses on selection-only transactions for this), and the inline-styling plugin skips marks and blank-line hiding — so the container widget can never overlap another block replace. The container display carries the `md-preview` class for reading typography; `.cm-markdown-live .cm-live-block-container .md-preview` resets `zoom: 1` because the scroller-level live zoom must not apply twice.
+
+Live list markers align with reading's native `outside` markers: `.cm-live-list-marker` uses `text-align: end`, so the marker's trailing edge hugs the content column and multi-digit ordered markers overflow left like native ones. Continuation lines (lines 2..N of the parent ListItem range) get `cm-live-list-continuation` (`cm-live-task-item` on task items) with `padding-inline-start: var(--md-list-indent)`, so a multi-line list item's follow-up lines align with the content column instead of column 0; line classes are unconditional while the marker REPLACE stays selection-gated, and the item-spacing adjacency selector covers `continuation + item` as well as `item + item`.
+
+### Live-view zoom (shared with reading)
+
+Live-view zoom is the reading view's mechanism, not a second one.
+`usePreviewZoom(enabled, el: HTMLElement | null)` takes the ELEMENT (state),
+not a ref: CodeMirror's `.cm-scroller` only exists after the mount effect, so
+`FolynEditor` publishes `view.scrollDOM` as `liveScrollEl` state inside the
+mount effect (cleared in the destroy cleanup; a key-remount republishes).
+PreviewPane mirrors this with a `bodyEl` state twin of its `bodyRef`. The
+hook sets `--md-zoom` on that scroll container; CSS applies
+`zoom: var(--md-zoom, 1)` to the `.cm-wrapper .cm-markdown-live
+.cm-scroller` ITSELF (the scroller reads its own var) with NO size
+compensation: standardized zoom (WebKit ≥16.4 — the model the reading view
+already observes, "zoom divides the available width") resolves a zoomed
+element's OWN percentage/auto sizes against the containing block CONVERTED
+to the element's local units, so CM's base sizing (`height: 100%`, block
+auto width — index.css sets neither) already yields local W/z × H/z →
+visual W×H; a `width/height: calc(100% / var(--md-zoom, 1))` would
+double-divide (local W/z²) and collapse the editor toward the top-left as
+zoom rises (the「不是居中缩放」re-report; research/live-zoom-cursor-fix.md
+addendum 追加二). The zoom
+MUST cover the whole scroller, not just `.cm-content`: CodeMirror's
+cursor/selection layers (`.cm-cursorLayer`/`.cm-selectionLayer`) are
+`.cm-content`'s SIBLINGS under `.cm-scroller`, and CM 6.41's scale
+detection (`getScale(view.contentDOM)` in `measure()`) counter-transforms
+them with `scale(1/z)` and computes layer marker coords with
+`scrollTop·scaleY` — math that only holds when the zoom covers the layers.
+A content-only zoom leaves the caret/selection drawn at ~position/z with
+scroll-dependent drift. Reading keeps its inner zoom (`.prev-body` →
+`.md-preview`) because it has no layers. The content column uses plain
+`width: min(var(--md-column-width), calc(100% - 4rem))`: its percentage
+basis is the scroller's LOCAL content width (≈ (W−g)/z), so the local
+column shrinks ∝1/z and the visual column is `min(col·z, W−g−4rem·z)` —
+never wider than the viewport, centered, re-wrapping on zoom: the §12
+column exactly, matching reading's viewport-capped semantics (a
+calc(100%·z − 4rem) would instead pin the LOCAL column constant and make
+the visual one overflow for z ≳ 1.4). The zoom VALUE
+is shared and persisted via `appearanceStore.mdPreviewZoom` (clamped 0.5–3):
+reading and live show the same zoom, and round trips keep it. Enable gates:
+reading `active && viewMode === 'preview' && markdown && !markmapMode`;
+live `markdownLive && active`. Source mode is excluded — the editor font
+size governs there. When either hook disables it, it REMOVES the
+`--md-zoom` property so the CSS fallback (1) restores 1:1 geometry.
+
+CodeMirror geometry: the zoomed element is now the scroller CM's own
+ResizeObserver watches, and its visual box is invariant (standardized zoom
+keeps own percentage/auto sizes at visual W×H without any calc), so the
+stale-geometry risk during a zoom gesture is CM's SCALE DETECTION
+(`scaleX/scaleY` that drives the layer counter-transform), not the
+heightmap — zoom ease frames change `--md-zoom` without any scroll event,
+and `view.measure()` must re-run to re-detect. Two safety nets re-measure:
+a `ResizeObserver` on `view.contentDOM` → `view.requestMeasure()` (created
+with the view, disconnected on destroy, jsdom-guarded) and a remeasure
+effect on `mdPreviewZoom` commits. Do not drop either when touching zoom or
+the mount effect. The hook's anchor scroll compensation divides the visual
+delta by the scroll container's OWN zoom (`ownZoom(el)`, measured as
+`getBoundingClientRect().width / offsetWidth` — the same technique as CM's
+own `getScale`; 0-width and non-finite ratios fall back to 1) because
+scroll offsets are local css units when the container itself is zoomed;
+reading's `.prev-body` has own
+zoom 1, so the division is a no-op there.
+
+Anchor selection and the pin are containment-first + NEAREST-fallback +
+fractional (research/live-zoom-cursor-fix.md addendum 追加三): the walk
+descends into the child whose rect CONTAINS the gesture point, or — for
+points in a block gap, beside the column, or in the end-of-document
+padding, where no child rect contains it — the child with the smallest
+squared outside-distance (dx/dy clamped at 0; zero-area rects, e.g. CM's
+cursor/selection layers, are skipped). Containment-only walking returned
+the whole `.cm-content` (or null → `firstElementChild`) for those points,
+pinning the DOC TOP (tens-of-px drift). The pin is fractional WITHIN the
+anchor: `anchorY` = the pinned visual y and
+`anchorFrac = (y − rect.top) / rect.height` (may be <0/>1 — off-rect
+points extrapolate), and both compensation sites apply
+`delta = r.top + anchorFrac·r.height − anchorY` before the `ownZoom`
+division — identical to the old top-pin when the anchor's height is
+unchanged, exact when line heights grow under zoom. `anchorEl`,
+`anchorY`, `anchorFrac` are assigned together at the FIRST input of a
+gesture and cleared together when it settles, so a fresh gesture always
+re-measures all three. `findAnchorEl`/`ownZoom` are module-private to the
+hook — cursor-sync and gap-compensation walk their own trees and are
+unaffected. Pinned by
+`EditorView.markdownLive.test.tsx` (stored value applied
+on attach, shortcut zoom updates the var and store, var removed when
+leaving live, source mode inert) and `usePreviewZoom.test.ts` (own-zoom
+division, nearest-fallback extrapolation, frac pin under anchor height
+change).
+
+### Zoom-aware click mapping (markdownLiveZoomCoords)
+
+CodeMirror 6.41 has **zero support for CSS `zoom`** (grep-verified, and the
+maintainer closed the issue as unsupported): mouse `clientX/Y` live in
+viewport space while `getBoundingClientRect`/`getClientRects` return
+zoom-scaled rects and `viewState.paddingTop` comes from unscaled computed
+styles — `posAtCoords` mixes the frames, so at zoom ≠ 1 clicks and
+drag-selections land on wrong lines (drift grows with scroll). The
+REPRODUCED zoom≠1 caret defect (「光标完全不对」: caret/selection drawn
+off-position after §13.1) was NOT this, however — it was the layer
+topology (layers outside a content-only zoom getting CM's counter-
+transform), fixed in CSS by zooming the whole scroller (see the
+"Live-view zoom" section above). With the scroller-covering zoom,
+posAtCoords' frames are consistent and the caret/selection layers align
+natively; `markdownLiveZoomCoords` remains as belt-and-braces. It is the
+live-only extension
+`apps/desktop/src/editor/extensions/markdownLiveZoomCoords.ts`, wired into
+the `markdownLiveCompartment`'s `liveExtensions` so it exists only in live
+mode. Contract (pinned by `markdownLiveZoomCoords.test.ts` + live-mode
+tests in `EditorView.markdownLive.test.tsx`):
+
+- Instance-level overrides of `posAtCoords`/`posAndSideAtCoords` (own
+  properties shadowing the prototype — never prototype mutation; other CM
+  views unaffected), deleted again in `destroy()`, which the compartment
+  reconfigure runs on every mode switch.
+- Zoom is read from `--md-zoom` on `view.scrollDOM` (the var we write — the
+  only source of truth; do NOT read computed `zoom`, whose cross-engine
+  semantics differ). NaN/≤0 → 1; zoom 1 → pure pass-through (zero behavior
+  change).
+- zoom ≠ 1: prefer `document.caretRangeFromPoint(x, y)` (browser-native,
+  zoom-aware; exists in BOTH WebKit and Chromium — WebKit lacks
+  `caretPositionFromPoint`), require `view.contentDOM.contains(
+  range.startContainer)`, map via `view.posAtDOM` in try/catch; otherwise
+  fall back to the ORIGINAL prototype method with the coords passed
+  through RAW (undivided) — CM 6.41's `posAtCoords` contract is visual
+  viewport coords (its mouse handlers pass `event.clientX/Y` untouched),
+  so dividing was the old content-only-zoom topology's error.
+- `coordsAtPos` (the inverse direction) is deliberately NOT overridden:
+with the scroller-covering zoom, CM's own scale compensation renders the
+cursor/selection layers correctly. Do not "fix" the inverse direction with
+an override — if the caret draws wrong again, first check the ZOOM
+TOPOLOGY (the zoom must cover `.cm-scroller > *`, layers included), not
+coordsAtPos.
+
+### Right-middle tool rail (markdownToolRail)
+
+The markdown right-middle floating rail (markmap, outline, presentation —
+that order) is ONE module,
+`apps/desktop/src/components/work-area/markdownToolRail.tsx`, rendered by
+both PreviewPane (`group/prev`) and the live EditorPane (`group/live`):
+identical markup, classes, and position
+(`absolute right-2 top-1/2 -translate-y-1/2 z-10 flex flex-col gap-1.5`),
+so the two views cannot drift. Hover-scoped opacity uses Tailwind named
+groups; the class helper keeps the `group-hover/...` fragments as static
+literal strings (template interpolation would evade Tailwind's raw-text
+extractor and silently drop the hover classes).
+
+Tool buttons live in the pane rails, NOT in the Topbar: the Topbar renders
+the mode segment only — never per-mode tool buttons (the live-only Topbar
+outline button was removed under this rule; the outline entry is the rail).
+
+`markmapMode` is a field on the `editorViewState` store (runtime-only), not
+PreviewPane state. The live rail's markmap click ENTERS the mindmap view:
+`setMarkmapMode(true)` then `useEditorStore.getState().setViewMode('preview')`
+— the `runAfterActiveEditorEdit` path commits pending live table-cell edits
+before the switch, and `setViewMode` persists the per-tab mode. WorkArea
+clears `markmapMode` when `shownViewMode` leaves `'preview'`, so the flag is
+strictly a reading-view state (the enter path goes TO preview, so the clear
+effect never trips it). `markmapAssetBase` stays PreviewPane-local (derived
+from the tab path). Pinned by `EditorPane.markdownRail.test.tsx`,
+`WorkArea.find.test.tsx` (clear + enter), `PreviewPane.scroll.test.tsx`
+(toggle + `data-markmap`), `editorViewState.test.ts` (setter semantics).
+
+### Fullscreen presentation from live mode is the live editor, not the deck
+
+`presentationMode` (editorViewState store) is routed by MODE, not a
+second flag: `liveFullscreen = presentationMode && markdownLive` renders
+the already-mounted EditorPane fullscreen (root gets
+`fixed inset-0 z-[200] bg-bg`) — a STYLE change, never a remount, so
+cursor/scroll/undo stay intact and ⌘S/zoom keep working. Presentation
+entered from READING (or any non-live mode) renders the read-only
+`PresentationOverlay` deck exactly as before. Pinned by
+`EditorPane.fullscreen.test.tsx` + `WorkArea.find.test.tsx`.
+
+Rules the implementation depends on:
+
+- **`editorActive` stays true during liveFullscreen** (find routing,
+  docLineJump, activeEditorHandle must not drop) — WorkArea gates it with
+  `!(presentationMode && !markdownLive)`, so non-live presentation keeps
+  the historical deactivate-everything behavior.
+- **Esc exits fullscreen** via a window CAPTURE-phase listener (capture
+  beats editor keymaps). Guards that must SKIP the exit: an open code
+  focus view (`.md-code-focus-overlay`), image lightbox
+  (`.image-lightbox`), an open table-cell draft
+  (`.cm-live-table-draft-input` — the class the table extension puts on
+  the draft `<input>`, so Esc cancels the draft instead), the live-table
+  conflict panel (`.cm-live-table-conflict:not([hidden])` — every live
+  table widget carries a hidden notice, hence the `:not([hidden])`), and
+  **IME composition** (`e.isComposing || e.keyCode === 229`) — Esc during
+  CJK composition must cancel the composition, not exit fullscreen.
+- The rail in fullscreen shows ONLY the presentation button (outline /
+  markmap are pointless under a `fixed inset-0` layer); the button toggles
+  the same `presentationMode` flag — one exit semantic with Esc.
+- **FindBar must stay reachable**: in liveFullscreen WorkArea passes
+  `elevated` to FindBar (`.md-find-bar-elevated { z-index: 210 }`), above
+  the fullscreen layer's z-200, same stacking context. ⌘F during the
+  READ-ONLY deck is refused instead — the deck's root carries the
+  `presentation-overlay` class that WorkArea's ⌘F gate queries
+  (`.md-code-focus-overlay, .image-lightbox, .presentation-overlay`).
+  That class was missing for a long time (the gate never matched, find
+  opened invisibly under the deck) — keep it on the deck root.
+- **Pet hide/restore is shared** by both fullscreen modes via
+  `usePresentationPetHide({ enabled })` (Tauri-guarded `pet.hide()`,
+  restore on unmount, late-async-hide self-restore bookkeeping). The
+  hook is `enabled`-gated at the CALL SITE — PresentationOverlay passes
+  nothing (mounted == presenting); EditorPane passes `!!fullscreen`.
+  Never call it unconditionally from an always-mounted pane: it hid the
+  always-on-top pet during ALL editing until the `enabled` gate landed.
+
 ## Markdown Source-Mode Table Editing (Tab/Enter cell navigation)
 
 `MarkdownTableExtension` (`apps/desktop/src/editor/extensions/MarkdownTableExtension.ts`) gives the CodeMirror markdown source editor cell-navigation keys inside piped GFM tables — the piece the paste converter (`detectMarkdownTable` etc.) never covered:
@@ -381,7 +635,7 @@ Reference: `apps/desktop/src/components/file-types/drawio/DrawioEditor.tsx`, `ap
 
 ## Internal Mode Switching
 
-The HTML editor exposes multiple internal modes (visual/source). The active mode is derived from the global editor store's `viewMode` (owned by the Topbar segment, shared with Markdown's split/edit/preview); preview mode is rendered by `WorkArea` via `HtmlPreview`, so `HtmlVisualEditor` only handles `visual` + `source`.
+The HTML editor exposes multiple internal modes (visual/source). Its mode is derived from the global editor store's `viewMode`, owned by the Topbar segment. `WorkArea` renders preview mode via `HtmlPreview`; `HtmlVisualEditor` handles `visual` and `source`.
 
 ```tsx
 // HtmlVisualEditor.tsx

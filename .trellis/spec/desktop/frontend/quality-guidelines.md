@@ -265,3 +265,20 @@ Observed convention (enforced by reading order, not tooling):
 - [ ] New files follow naming conventions (PascalCase components, camelCase stores)
 - [ ] No circular imports between store files
 - [ ] Iframes rendering untrusted content use `sandbox="allow-scripts"` (no `allow-same-origin`); host manipulation goes via `srcDoc` injection, not `contentDocument`
+
+### Common Mistake: green vitest ≠ green build (vitest does not typecheck)
+
+**Symptom**: all tests pass; `tsc -b` (the typecheck half of `pnpm build`)
+fails — e.g. importing `type Extension` from `@codemirror/view` (TS2459:
+it is exported by `@codemirror/state`).
+
+**Cause**: vitest transpiles per file without cross-file type resolution;
+wrong-package type imports resolve to `any` at runtime and stay green.
+
+**Fix/Prevention**: when adding CM extension code, double-check type-only
+imports against the actual package exports
+(`@codemirror/state`: `Extension`, `StateEffect`, `Compartment`;
+`@codemirror/view`: `EditorView`, `ViewPlugin`, `keymap`, `Prec`).
+Whole-project `tsc -b` is expensive on this machine — don't run it
+routinely; rely on correct imports + review, and treat any reported TS
+class error in a just-written file as a real signal.
