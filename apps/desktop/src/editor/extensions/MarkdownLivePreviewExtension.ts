@@ -3,6 +3,7 @@ import { StateEffect, type EditorState, type Range, type Text } from '@codemirro
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { findSection, headingSlug } from '@/components/file-types/markdown/linkPreviewModel';
 import { classifyLinkHref } from '@/components/file-types/markdown/linkTarget';
+import { readStruckOrderedListPrefix } from '@/components/file-types/markdown/remarkSourceListNumbers';
 import { openFile } from '@/services/editorIoService';
 import { openLinkByMode } from '@/services/externalLinks';
 import { useEditorStore } from '@/store/editorStore';
@@ -37,17 +38,31 @@ function touchesSelection(state: EditorState, from: number, to: number): boolean
 }
 
 class ListMarker extends WidgetType {
-  constructor(private readonly text: string) { super(); }
+  constructor(private readonly text: string, private readonly struck = false) { super(); }
 
   toDOM(view: EditorView): HTMLElement {
     const marker = view.dom.ownerDocument.createElement('span');
     marker.className = 'cm-live-list-marker';
+    if (this.struck) marker.classList.add('cm-live-list-marker-struck');
     marker.textContent = this.text;
     marker.setAttribute('aria-hidden', 'true');
     return marker;
   }
 
-  eq(other: ListMarker): boolean { return other.text === this.text; }
+  eq(other: ListMarker): boolean { return other.text === this.text && other.struck === this.struck; }
+}
+
+function struckOrderedListPrefix(state: EditorState, node: MarkdownNode): string | null {
+  const paragraph = node.parent;
+  const item = paragraph?.parent;
+  if (paragraph?.name !== 'Paragraph' || item?.parent?.name !== 'OrderedList') return null;
+  const marker = item.getChild('ListMark');
+  if (!marker) return null;
+  const line = state.doc.lineAt(node.from);
+  const markerLine = state.doc.lineAt(marker.from);
+  if (line.number <= markerLine.number || node.to > line.to || state.sliceDoc(node.to, line.to).trim()) return null;
+  if (node.from - line.from !== marker.from - markerLine.from) return null;
+  return readStruckOrderedListPrefix(state.sliceDoc(node.from, node.to), state.sliceDoc(marker.to - 1, marker.to));
 }
 
 class TaskCheckbox extends WidgetType {
@@ -191,9 +206,19 @@ export function buildMarkdownLiveDecorations(
           const start = delimiters[0];
           const end = delimiters.at(-1);
           if (start && end && start !== end) {
-            style(start.to, end.from, inline.style);
-            if (!selected(ref.from, ref.to)) {
-              for (const delimiter of delimiters) replace(delimiter.from, delimiter.to);
+            const prefix = ref.name === 'Strikethrough' ? struckOrderedListPrefix(state, ref.node) : null;
+            const showSource = selected(ref.from, ref.to);
+            const contentFrom = prefix && !showSource ? ref.from + prefix.length : start.to;
+            if (prefix) marks.push(Decoration.line({ class: 'cm-live-list-item' }).range(state.doc.lineAt(ref.from).from));
+            style(contentFrom, end.from, inline.style);
+            if (!showSource) {
+              if (prefix) {
+                const marker = new ListMarker(prefix.slice(2).trimEnd().replace(/\)$/, '.'), true);
+                replace(ref.from, contentFrom, Decoration.replace({ widget: marker }));
+                replace(end.from, end.to);
+              } else {
+                for (const delimiter of delimiters) replace(delimiter.from, delimiter.to);
+              }
             }
           }
         } else if (ref.name === 'Link' || ref.name === 'Autolink') {

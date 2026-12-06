@@ -59,6 +59,31 @@ describe('Markdown live formatting', () => {
     expect(hiddenText(focused)).toEqual(['- ', '- ']);
   });
 
+  it('aligns whole-line struck ordered entries with the list markers', async () => {
+    const doc = 'Notes\n\n1. Prepare\n~~2. Checked~~\n~~3. Review **limits**~~\n5. Publish';
+    const view = new EditorView({
+      doc,
+      extensions: [language, markdownLivePreviewExtension('test.md')],
+      parent: document.body,
+    });
+    const markers = () => Array.from(view.dom.querySelectorAll('.cm-live-list-marker'), (marker) => marker.textContent);
+    try {
+      expect(markers()).toEqual(['1.', '2.', '3.', '5.']);
+      const struckMarker = view.dom.querySelector('.cm-live-list-marker-struck');
+      expect(struckMarker?.closest('.cm-live-strike')).toBeNull();
+      expect(struckMarker?.parentElement?.querySelector('.cm-live-strike')?.textContent).toBe('Checked');
+
+      view.focus();
+      view.dispatch({ selection: { anchor: doc.indexOf('Checked') } });
+      await waitFor(() => expect(markers()).toEqual(['1.', '3.', '5.']));
+      const lines = Array.from(view.dom.querySelectorAll('.cm-live-list-item'), (line) => line.textContent);
+      expect(lines).toContain('~~2. Checked~~');
+      expect(view.state.doc.toString()).toBe(doc);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it('shows heading syntax only while its source is focused', async () => {
     const view = new EditorView({
       doc: '# Review\n\nContinue.',

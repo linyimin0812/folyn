@@ -9,6 +9,11 @@ type ListItem = Extract<Node, { type: 'listItem' }>;
 const ITEM_NUMBER = /^(\d{1,9})([.)])/;
 const STRUCK_PREFIX = /^~~(\d{1,9})([.)]) {1,4}(?=\S)/;
 
+export function readStruckOrderedListPrefix(source: string, delimiter: string | undefined): string | null {
+  const prefix = STRUCK_PREFIX.exec(source);
+  return prefix && prefix[2] === delimiter ? prefix[0] : null;
+}
+
 function visitOrderedItems(node: Root | Node, visit: (item: ListItem) => void) {
   if (node.type === 'list' && node.ordered) node.children.forEach(visit);
   if ('children' in node) {
@@ -35,11 +40,11 @@ export function remarkSourceListNumbers(this: Processor) {
             const offset = opening.offset;
             if (offset == null || closing.offset == null) continue;
             if (opening.line <= start.line || opening.line !== closing.line || opening.column !== start.column) continue;
-            const prefix = STRUCK_PREFIX.exec(source.slice(offset, offset + 17));
-            if (!prefix || prefix[2] !== delimiter) continue;
+            const prefix = readStruckOrderedListPrefix(source.slice(offset, offset + 17), delimiter);
+            if (!prefix) continue;
             const lineEnd = source.indexOf('\n', closing.offset);
             if (source.slice(closing.offset, lineEnd < 0 ? source.length : lineEnd).trim()) continue;
-            struckPrefixes.set(offset, prefix[0]);
+            struckPrefixes.set(offset, prefix);
           }
         }
       });
