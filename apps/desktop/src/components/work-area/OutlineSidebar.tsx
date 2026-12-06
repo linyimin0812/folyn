@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
+import type { EditorView } from '@codemirror/view';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import {
   computeOutlineSource,
@@ -6,11 +7,13 @@ import {
   computeActiveHeading,
   type OutlineItem,
 } from '@/components/file-types/markdown/outlineModel';
+import { editorViewportLine } from './markdownViewAnchor';
 
 interface OutlineSidebarProps {
   panelRef: React.RefObject<HTMLDivElement>;
   content: string;
   previewBodyRef: React.RefObject<HTMLDivElement | null>;
+  getEditorView?: () => EditorView | null;
   onHeadingClick: (line: number) => void;
   /** Split-area width below which the outline auto-collapses. */
   minAreaWidth: number;
@@ -42,7 +45,7 @@ interface OutlineSidebarProps {
  * No header bar: the entries list runs edge-to-edge — the sidebar is
  * reading chrome, not a titled panel.
  */
-export function OutlineSidebar({ panelRef, content, previewBodyRef, onHeadingClick, minAreaWidth }: OutlineSidebarProps) {
+export function OutlineSidebar({ panelRef, content, previewBodyRef, getEditorView, onHeadingClick, minAreaWidth }: OutlineSidebarProps) {
   const visible = useEditorViewStateStore((s) => s.outlineVisible);
   const [width, setWidth] = useState(300);
   const [isDragging, setIsDragging] = useState(false);
@@ -55,16 +58,18 @@ export function OutlineSidebar({ panelRef, content, previewBodyRef, onHeadingCli
   // Source model (headings + directive spans) recomputed per content edit;
   // the DOM-visible merge runs on mutations below.
   const source = useMemo(() => computeOutlineSource(content), [content]);
-  const [items, setItems] = useState<OutlineItem[]>(() =>
+  const [previewItems, setPreviewItems] = useState<OutlineItem[]>(() =>
     mergeOutlineVisibility(source, previewBodyRef.current),
   );
+  const items = getEditorView ? source.headings : previewItems;
   // Prime the list when the source changes (parse landed / doc switched).
   useEffect(() => {
-    setItems(mergeOutlineVisibility(source, previewBodyRef.current));
-  }, [source, previewBodyRef]);
+    if (!getEditorView) setPreviewItems(mergeOutlineVisibility(source, previewBodyRef.current));
+  }, [source, previewBodyRef, getEditorView]);
 
   // Re-merge when React flips panels/collapsibles or chunks mount/unmount.
   useEffect(() => {
+    if (getEditorView) return;
     const body = previewBodyRef.current;
     if (!body) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -72,7 +77,7 @@ export function OutlineSidebar({ panelRef, content, previewBodyRef, onHeadingCli
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        setItems(mergeOutlineVisibility(computeOutlineSource(contentRef.current), body));
+        setPreviewItems(mergeOutlineVisibility(computeOutlineSource(contentRef.current), body));
       }, 150);
     };
     const obs = new MutationObserver(remeasure);
@@ -81,10 +86,40 @@ export function OutlineSidebar({ panelRef, content, previewBodyRef, onHeadingCli
       obs.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, [previewBodyRef, visible]);
+  }, [previewBodyRef, visible, getEditorView]);
 
   // Scroll-spy: passive + rAF-throttled recompute of the active heading.
   useEffect(() => {
+    if (getEditorView) {
+      if (!visible) return;
+      let raf = 0;
+      let scrollDOM: HTMLElement | undefined;
+      function update() {
+        raf = 0;
+        const view = getEditorView?.();
+        if (!view) return;
+        const line = editorViewportLine(view);
+        let heading: number | null = null;
+        for (const item of items) {
+          if (item.line > line) break;
+          heading = item.line;
+        }
+        setActiveLine(heading);
+      }
+      const onScroll = () => {
+        if (!raf) raf = requestAnimationFrame(update);
+      };
+      const frame = requestAnimationFrame(() => {
+        scrollDOM = getEditorView()?.scrollDOM;
+        scrollDOM?.addEventListener('scroll', onScroll, { passive: true });
+        update();
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        if (raf) cancelAnimationFrame(raf);
+        scrollDOM?.removeEventListener('scroll', onScroll);
+      };
+    }
     const body = previewBodyRef.current;
     if (!body) return;
     let raf = 0;
@@ -101,7 +136,7 @@ export function OutlineSidebar({ panelRef, content, previewBodyRef, onHeadingCli
       body.removeEventListener('scroll', onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [previewBodyRef, items, visible]);
+  }, [previewBodyRef, items, visible, getEditorView]);
 
   // Keep the active entry in view inside the sidebar itself.
   useEffect(() => {

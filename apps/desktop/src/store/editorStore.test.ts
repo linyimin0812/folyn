@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { detectFileType, detectActivity, useEditorStore } from './editorStore';
 import { useVaultStore } from './vaultStore';
+import { setActiveEditorHandle } from '@/services/editorHandleRegistry';
 import {
   flushPersistOpenTabs,
   flushPersistExternalOpenTabs,
@@ -21,6 +22,8 @@ vi.mock('./editorPersistence', async (importOriginal) => {
 beforeEach(() => {
   useEditorStore.setState({ tabs: [], activeTabId: null, mruOrder: [] });
 });
+
+afterEach(() => setActiveEditorHandle(null));
 
 // ── closeTab persistence ──────────────────────────────────────────────────
 // closeTab must flush immediately (no debounce) so a quit right after closing
@@ -143,6 +146,23 @@ describe('rewriteTabPrefixes', () => {
 function mk(id: string, path = `${id}.md`, pinned = false) {
   return { id, name: path, path, content: '', isDirty: false, fileType: 'markdown' as const, activity: 'files' as const, pinned };
 }
+
+it('applies requested mode and tab switches after the active editor finishes composition', async () => {
+  useEditorStore.setState({ tabs: [mk('t1'), mk('t2')], activeTabId: 't1', viewMode: 'live' });
+  let finish!: (committed: boolean) => void;
+  const pending = new Promise<boolean>((resolve) => { finish = resolve; });
+  setActiveEditorHandle({ getView: () => null, getScrollDOM: () => null, replaceContent: vi.fn(), commitPendingEdit: () => pending }, 't1');
+
+  useEditorStore.getState().setViewMode('edit');
+  useEditorStore.getState().setActiveTab('t2');
+  expect(useEditorStore.getState()).toMatchObject({ activeTabId: 't1', viewMode: 'live' });
+
+  finish(true);
+  await pending;
+  await Promise.resolve();
+  expect(useEditorStore.getState()).toMatchObject({ activeTabId: 't2', viewMode: 'edit' });
+  expect(useEditorStore.getState().tabs[0].viewMode).toBe('edit');
+});
 
 describe('6.2 MRU tracking', () => {
   it('setActiveTab moves the tab to the front of mruOrder', () => {

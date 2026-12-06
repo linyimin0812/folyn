@@ -22,6 +22,8 @@ const raf = (fn: () => void) =>
     ? requestAnimationFrame(fn)
     : setTimeout(fn, 16) as unknown as number;
 
+const MODE_ANCHOR_SETTLE_MS = 1000;
+
 /** Minimal CSS ident escaper (CSS.escape isn't in every host). */
 const cssEscape = (id: string): string => id.replace(/[^a-zA-Z0-9_\u00A0-\uFFFF-]/g, (ch) => `\\${ch}`);
 
@@ -256,11 +258,13 @@ function anyMountedBlock(container: Element): HTMLElement | null {
 export function navigateToDocLine(
   container: Element,
   line: number,
-  opts: { smooth?: boolean; waitMs?: number; flash?: boolean } = {},
+  opts: { smooth?: boolean; waitMs?: number; flash?: boolean; offsetY?: number; isCurrent?: () => boolean } = {},
 ): void {
   const { smooth = false, waitMs = 3000, flash = true } = opts;
+  if (opts.isCurrent?.() === false) return;
 
   const scrollAndFlash = () => {
+    if (opts.isCurrent?.() === false) return;
     // The reveal clicks flip React state; commits land a couple of frames
     // later and a collapsible body REMOUNTS its children — re-query the
     // live node before scrolling (element identity is stale by now).
@@ -273,7 +277,38 @@ export function navigateToDocLine(
       target.classList.add('md-find-flash');
       target.addEventListener('animationend', () => target.classList.remove('md-find-flash'), { once: true });
     }
-    target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+    const scroller = opts.offsetY === undefined ? null : container.closest<HTMLElement>('.prev-body');
+    if (scroller && opts.offsetY !== undefined) {
+      const offsetY = opts.offsetY;
+      const align = (block: HTMLElement) => {
+        const offset = Math.min(offsetY, Math.max(0, scroller.clientHeight - 1));
+        const next = scroller.scrollTop + block.getBoundingClientRect().top - scroller.getBoundingClientRect().top - offset;
+        if (Math.abs(next - scroller.scrollTop) > 1) scroller.scrollTop = next;
+      };
+      align(target);
+      if (typeof ResizeObserver === 'undefined') return;
+      // Windowed chunks can change height as they settle around the new viewport.
+      // Keep the source block aligned until the reader takes over.
+      let framePending = false;
+      const observer = new ResizeObserver(() => {
+        if (framePending) return;
+        framePending = true;
+        raf(() => {
+          framePending = false;
+          if (!container.isConnected || opts.isCurrent?.() === false) {
+            observer.disconnect();
+            return;
+          }
+          const block = findBlockAtOrBefore(container, line);
+          if (block) align(block);
+        });
+      });
+      observer.observe(container);
+      observer.observe(scroller);
+      setTimeout(() => observer.disconnect(), MODE_ANCHOR_SETTLE_MS);
+    } else {
+      target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+    }
   };
 
   const el = findBlockAtOrBefore(container, line);

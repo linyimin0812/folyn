@@ -6,6 +6,7 @@ import { WorkArea } from './WorkArea';
 import { useEditorStore, type FileTab, type ViewMode } from '@/store/editorStore';
 import { useFindUiStore } from '@/store/findUiStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
+import { getActiveEditorHandleFor } from '@/services/editorHandleRegistry';
 
 // WorkArea's module graph is jsdom-hostile at module-eval (excalidraw runs
 // canvas code on import; the registry pulls every file type). The same mock
@@ -17,8 +18,7 @@ import { useEditorViewStateStore } from '@/store/editorViewState';
 // (pendingDocLineJump): FolynEditor forwards a handle whose getView()
 // returns this — scrollEditorToLine's real CodeMirror calls (focus /
 // dispatch with a selection + scrollIntoView effect) become assertable
-// without CodeMirror in jsdom. Renders null, exactly like the previous
-// `FolynEditor: () => null` mock the find tests run under.
+// without CodeMirror in jsdom. A retained DOM marker makes remounts visible.
 // doc.line(l) → { from: (l−1)·21, length: 20 } keeps the line math simple.
 const { fakeEditorView } = vi.hoisted(() => {
   const dispatch = vi.fn();
@@ -27,7 +27,14 @@ const { fakeEditorView } = vi.hoisted(() => {
     fakeEditorView: {
       dispatch,
       focus,
-      state: { doc: { lines: 100, line: (l: number) => ({ from: (l - 1) * 21, length: 20 }) } },
+      scrollDOM: document.createElement('div'),
+      documentTop: 0,
+      lineBlockAt: () => ({ top: 0, from: 0 }),
+      lineBlockAtHeight: () => ({ from: 0 }),
+      state: {
+        selection: { main: { head: 0 } },
+        doc: { lines: 100, line: (l: number) => ({ from: (l - 1) * 21, length: 20, number: l }), lineAt: () => ({ number: 1 }) },
+      },
     },
   };
 });
@@ -39,9 +46,14 @@ const { scrollPreviewToDocLineMock } = vi.hoisted(() => ({
 }));
 vi.mock('@/components/file-types/markdown/docLineNavBridge', () => ({
   scrollPreviewToDocLine: (line: number) => scrollPreviewToDocLineMock(line),
+  // The real MarkdownPreview (mounted by the presentation deck tests below)
+  // claims the doc-line bridge on mount; a no-op claim/release keeps that
+  // path inert while scrollPreviewToDocLine stays controllable.
+  claimDocLineScroller: () => ({}),
+  releaseDocLineScroller: () => {},
 }));
 vi.mock('@/editor/EditorView', async () => {
-  const { forwardRef, useImperativeHandle } = await import('react');
+  const { createElement, forwardRef, useImperativeHandle } = await import('react');
   return {
     FolynEditor: forwardRef((_props: Record<string, unknown>, ref: { current: unknown }) => {
       useImperativeHandle(ref, () => ({
@@ -49,12 +61,15 @@ vi.mock('@/editor/EditorView', async () => {
         getScrollDOM: () => null,
         replaceContent: () => {},
       }));
-      return null;
+      return createElement('div', { 'data-testid': 'work-area-editor' });
     }),
   };
 });
 vi.mock('../file-types/web/WebViewer', () => ({ getWebviewLabels: () => [] }));
 vi.mock('../file-types/excalidraw/ExcalidrawPreview', () => ({ ExcalidrawPreview: () => null }));
+// The markmap render path (markmap-view) needs a real browser. The clear-
+// effect tests below only assert the markmap FLAG routing, not the canvas.
+vi.mock('../file-types/markmap/MarkmapCanvas', () => ({ MarkmapCanvas: () => null }));
 
 // Mini registry with the real semantics the render gates rely on:
 // getSupportedModes drops `hidden` modes, getDefaultMode falls back to the
@@ -87,7 +102,7 @@ beforeAll(() => {
 
 // The three providers whose mode shapes matter for the gate (mirrors the
 // real handlers): code = edit(shell-editor)/preview(component);
-// markdown = edit/split/preview; unsupported-text = preview(component) with
+// markdown = preview/live/edit; unsupported-text = preview(component) with
 // a split whose left is the HIDDEN shell-editor edit mode.
 handlers.code = {
   id: 'code',
@@ -99,11 +114,11 @@ handlers.code = {
 };
 handlers.markdown = {
   id: 'markdown',
-  defaultMode: 'split',
+  defaultMode: 'preview',
   modes: [
-    { id: 'edit', kind: 'shell-editor' },
-    { id: 'split', kind: 'split', split: { left: 'edit', right: 'preview' } },
     { id: 'preview', kind: 'component', component: DummyPreview },
+    { id: 'live', kind: 'shell-editor' },
+    { id: 'edit', kind: 'shell-editor' },
   ],
 };
 handlers['unsupported-text'] = {
@@ -145,8 +160,30 @@ beforeEach(() => {
     activePanel: 'files', isFileLoading: false,
   });
   useFindUiStore.setState({ openByTab: {}, queryByTab: {} });
+  useEditorViewStateStore.setState({ markmapMode: false, presentationMode: false });
 });
 afterEach(cleanup);
+
+it('parks the same Markdown editor during a reading round trip', async () => {
+  useEditorStore.setState({
+    tabs: [tab('review', 'markdown', '# Review', 'live')], activeTabId: 'review', viewMode: 'live',
+  });
+  scrollPreviewToDocLineMock.mockReturnValue(true);
+  fakeEditorView.dispatch.mockClear();
+  const { getByTestId } = render(createElement(WorkArea));
+  await flushShownTab();
+  const editor = getByTestId('work-area-editor');
+  expect(getActiveEditorHandleFor('review')).not.toBeNull();
+
+  act(() => useEditorStore.getState().setViewMode('preview'));
+  expect(getByTestId('work-area-editor')).toBe(editor);
+  expect(getActiveEditorHandleFor('review')).toBeNull();
+
+  act(() => useEditorStore.getState().setViewMode('live'));
+  expect(getByTestId('work-area-editor')).toBe(editor);
+  expect(getActiveEditorHandleFor('review')).not.toBeNull();
+  expect(fakeEditorView.dispatch).toHaveBeenCalledWith(expect.objectContaining({ selection: undefined, effects: expect.anything() }));
+});
 
 describe('WorkArea ⌘F find eligibility', () => {
   it('code tab in edit mode: ⌘F opens the shared FindBar; text rows show line-only context', async () => {
@@ -313,18 +350,13 @@ describe('WorkArea global-search open-jump (pendingDocLineJump consumer)', () =>
     expect(scrollPreviewToDocLineMock.mock.calls.length).toBe(callsAtGiveUp);
   });
 
-  it('markmap-on hides the preview body: split mode routes to the editor instead of a hidden scroller', async () => {
+  it('real-time editing routes search to the editor while a reading Markmap pane is parked', async () => {
     useEditorStore.setState({
-      tabs: [tab('k1', 'markdown', 'line one\nline two', 'split')], activeTabId: 'k1', viewMode: 'split',
+      tabs: [tab('k1', 'markdown', 'line one\nline two', 'live')], activeTabId: 'k1', viewMode: 'live',
     });
-    // The pane's markmap toggle hides .prev-body via CSS while the
-    // MarkdownPreview stays mounted (and would still claim the bridge in
-    // the real app) — the shown pane root carries data-markmap="on". The
-    // jump must NOT take that hidden-scroller route: split falls through
-    // to the editor branch (visible selection), like the ⌘F gate refuses
-    // find while markmap owns the pane.
     const markmapRoot = document.createElement('div');
     markmapRoot.setAttribute('data-markmap', 'on');
+    markmapRoot.setAttribute('data-preview-hidden', '');
     document.body.appendChild(markmapRoot);
     try {
       render(createElement(WorkArea));
@@ -344,5 +376,184 @@ describe('WorkArea global-search open-jump (pendingDocLineJump consumer)', () =>
     } finally {
       markmapRoot.remove();
     }
+  });
+});
+
+describe('WorkArea markmap reset (markmap is strictly a reading-view state)', () => {
+  // PRD §12: the LIVE view's rail button enters markmap (flag first, then
+  // the mode switch); WorkArea's clear effect resets the flag once the shown
+  // mode leaves `preview` so live/source/split never carry a stale
+  // highlighted state. Same harness as the find tests above.
+  it('clears a stale markmap flag when the shown mode is live', async () => {
+    useEditorStore.setState({
+      tabs: [tab('m1', 'markdown', '# Doc', 'live')], activeTabId: 'm1', viewMode: 'live',
+    });
+    useEditorViewStateStore.setState({ markmapMode: true });
+
+    render(createElement(WorkArea));
+    await flushShownTab();
+
+    expect(useEditorStore.getState().viewMode).toBe('live');
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(false);
+  });
+
+  it('keeps markmap ON while the shown mode is reading (preview)', async () => {
+    useEditorStore.setState({
+      tabs: [tab('m1', 'markdown', '# Doc', 'preview')], activeTabId: 'm1', viewMode: 'preview',
+    });
+    useEditorViewStateStore.setState({ markmapMode: true });
+
+    render(createElement(WorkArea));
+    await flushShownTab();
+
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
+  });
+
+  it('enter-markmap (flag first, then mode switch) survives the clear effect', async () => {
+    useEditorStore.setState({
+      tabs: [tab('m1', 'markdown', '# Doc', 'live')], activeTabId: 'm1', viewMode: 'live',
+    });
+    render(createElement(WorkArea));
+    await flushShownTab();
+
+    // Exactly what EditorPane's rail button does (enterMarkmap).
+    act(() => {
+      useEditorViewStateStore.getState().setMarkmapMode(true);
+      useEditorStore.getState().setViewMode('preview');
+    });
+    await flushShownTab();
+
+    expect(useEditorStore.getState().viewMode).toBe('preview');
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
+  });
+
+  it('clears markmap when the user later leaves reading for source mode', async () => {
+    useEditorStore.setState({
+      tabs: [tab('m1', 'markdown', '# Doc', 'preview')], activeTabId: 'm1', viewMode: 'preview',
+    });
+    useEditorViewStateStore.setState({ markmapMode: true });
+    render(createElement(WorkArea));
+    await flushShownTab();
+
+    act(() => { useEditorStore.getState().setViewMode('edit'); });
+    await flushShownTab();
+
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(false);
+  });
+});
+
+describe('WorkArea presentation routing (PRD §13.2 — live fullscreen editing)', () => {
+  /** The EditorPane root (class "group/live …"): reached via the doc-surface. */
+  function editorPaneRoot(): HTMLElement {
+    const surface = document.querySelector<HTMLElement>('.doc-surface');
+    const el = surface?.parentElement;
+    if (!el) throw new Error('EditorPane root did not mount');
+    return el;
+  }
+
+  it('live + presentation: the editor pane itself goes fullscreen — no deck overlay, no remount, handle stays active', async () => {
+    useEditorStore.setState({
+      tabs: [tab('p1', 'markdown', '# Deck\n\nbody', 'live')], activeTabId: 'p1', viewMode: 'live',
+    });
+    const { getByTestId } = render(createElement(WorkArea));
+    await flushShownTab();
+
+    const editorBefore = getByTestId('work-area-editor');
+    expect(getActiveEditorHandleFor('p1')).not.toBeNull();
+    expect(editorPaneRoot().classList.contains('fixed')).toBe(false);
+
+    // Enter presentation from live mode (what the rail button / shortcut do).
+    act(() => { useEditorViewStateStore.getState().setPresentationMode(true); });
+    await flushShownTab();
+
+    // The mounted editor pane IS the fullscreen surface…
+    const root = editorPaneRoot();
+    for (const cls of ['fixed', 'inset-0', 'z-[200]', 'bg-bg']) {
+      expect(root.classList.contains(cls)).toBe(true);
+    }
+    // …not the read-only deck.
+    expect(document.querySelector('.presentation-overlay')).toBeNull();
+    expect(document.querySelector('.presentation-mode')).toBeNull();
+    // No remount: same DOM node, still the active editor controller (find
+    // routing / docLineJump / activeEditorHandle keep working).
+    expect(getByTestId('work-area-editor')).toBe(editorBefore);
+    expect(getActiveEditorHandleFor('p1')).not.toBeNull();
+
+    // Exit restores the normal pane — again without a remount.
+    act(() => { useEditorViewStateStore.getState().setPresentationMode(false); });
+    await flushShownTab();
+    expect(editorPaneRoot().classList.contains('fixed')).toBe(false);
+    expect(getByTestId('work-area-editor')).toBe(editorBefore);
+    expect(getActiveEditorHandleFor('p1')).not.toBeNull();
+  });
+
+  it('reading mode + presentation: still the read-only deck overlay (existing behavior preserved)', async () => {
+    useEditorStore.setState({
+      tabs: [tab('p2', 'markdown', '# Title', 'preview')], activeTabId: 'p2', viewMode: 'preview',
+    });
+    render(createElement(WorkArea));
+    await flushShownTab();
+
+    act(() => { useEditorViewStateStore.getState().setPresentationMode(true); });
+    await flushShownTab();
+
+    // The deck mounts with BOTH classes: presentation-mode (CSS hooks) and
+    // presentation-overlay (the ⌘F gate's query target — PRD §13.2 顺手修复).
+    const deck = document.querySelector('.presentation-overlay');
+    expect(deck).toBeTruthy();
+    expect(deck?.classList.contains('presentation-mode')).toBe(true);
+    expect(deck?.classList.contains('fixed')).toBe(true);
+  });
+
+  it('live fullscreen: ⌘F opens the find bar ABOVE the fullscreen layer (elevated)', async () => {
+    useEditorStore.setState({
+      tabs: [tab('p3', 'markdown', 'needle one\nneedle two', 'live')], activeTabId: 'p3', viewMode: 'live',
+    });
+    render(createElement(WorkArea));
+    await flushShownTab();
+
+    act(() => { useEditorViewStateStore.getState().setPresentationMode(true); });
+    await flushShownTab();
+
+    pressCmdF();
+    const bar = document.querySelector('.md-find-bar');
+    expect(bar).toBeTruthy();
+    expect(bar?.classList.contains('md-find-bar-elevated')).toBe(true);
+    expect(useFindUiStore.getState().openByTab['p3']).toBe(true);
+  });
+
+  it('reading-mode deck: ⌘F is refused while the deck covers the work area (gate now actually matches)', async () => {
+    useEditorStore.setState({
+      tabs: [tab('p4', 'markdown', 'needle', 'preview')], activeTabId: 'p4', viewMode: 'preview',
+    });
+    render(createElement(WorkArea));
+    await flushShownTab();
+
+    act(() => { useEditorViewStateStore.getState().setPresentationMode(true); });
+    await flushShownTab();
+    expect(document.querySelector('.presentation-overlay')).toBeTruthy();
+
+    // The gate queries .presentation-overlay — the class the deck root now
+    // carries — so find no longer opens a bar buried under the deck.
+    pressCmdF();
+    expect(document.querySelector('.md-find-bar')).toBeNull();
+    expect(useFindUiStore.getState().openByTab['p4']).toBeUndefined();
+  });
+
+  it('non-live presentation keeps the editor inactive (source-mode presentation deactivates the controller)', async () => {
+    useEditorStore.setState({
+      tabs: [tab('p5', 'markdown', 'content', 'edit')], activeTabId: 'p5', viewMode: 'edit',
+    });
+    render(createElement(WorkArea));
+    await flushShownTab();
+    expect(getActiveEditorHandleFor('p5')).not.toBeNull();
+
+    act(() => { useEditorViewStateStore.getState().setPresentationMode(true); });
+    await flushShownTab();
+
+    // Not live → presentation shows the deck and the editor controller is
+    // deactivated exactly as before (editorActive keeps its old semantics
+    // outside live mode).
+    expect(getActiveEditorHandleFor('p5')).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ beforeEach(() => {
     cursorCol: 1,
     wordCount: 0,
     outlineVisible: false,
+    markmapMode: false,
     aiPanelVisible: false,
     terminalPanelVisible: false,
     terminalInRightDock: false,
@@ -43,6 +44,19 @@ describe('useEditorViewStateStore', () => {
     expect(useEditorViewStateStore.getState().outlineVisible).toBe(true);
     useEditorViewStateStore.getState().toggleOutline();
     expect(useEditorViewStateStore.getState().outlineVisible).toBe(false);
+  });
+
+  it('markmapMode defaults false and setMarkmapMode updates it (no-op when equal)', () => {
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(false);
+    useEditorViewStateStore.getState().setMarkmapMode(true);
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
+    useEditorViewStateStore.getState().setMarkmapMode(false);
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(false);
+    // Same-value writes keep the SAME state object (mirror of setOutlineVisible's
+    // no-op guard — subscribers must not re-render on a no-op write).
+    const before = useEditorViewStateStore.getState();
+    useEditorViewStateStore.getState().setMarkmapMode(false);
+    expect(useEditorViewStateStore.getState()).toBe(before);
   });
 
   it('toggleAiPanel flips aiPanelVisible', () => {

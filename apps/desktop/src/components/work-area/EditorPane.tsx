@@ -1,4 +1,5 @@
 import { useRef, useState, useCallback, useEffect, useImperativeHandle, forwardRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useVaultStore } from '@/store/vaultStore';
 import { FolynEditor, type FolynEditorHandle } from '@/editor/EditorView';
 import { SlashMenu, type SlashMenuItem } from '../editor/SlashMenu';
@@ -8,8 +9,12 @@ import { type SlashMenuState } from '@/editor/extensions/SlashCommandExtension';
 import { type CodeBlockMenuState } from '@/editor/extensions/CodeBlockExtension';
 import { getStrategy, fileToBase64, convertImageFormat } from '@/utils/imageUploader';
 import type { FileTab } from '@/store/editorStore';
+import { useEditorStore } from '@/store/editorStore';
+import { useEditorViewStateStore } from '@/store/editorViewState';
 import { DiffReviewBar } from './DiffReviewBar';
 import { getHandlerById } from '../file-types/registry';
+import { MARKDOWN_TOOL_RAIL_CLASS, MarkmapRailButton, OutlineRailButton, PresentationRailButton } from './markdownToolRail';
+import { usePresentationPetHide } from './usePresentationPetHide';
 
 interface EditorPaneProps {
   activeTab: FileTab | undefined;
@@ -22,12 +27,19 @@ interface EditorPaneProps {
   editorFont: string;
   editorFontSize: number;
   style?: React.CSSProperties;
+  markdownLive?: boolean;
+  active?: boolean;
   /** ponytail: read-only mode for the version-history snapshot view. Passes
    *  through to FolynEditor's `EditorState.readOnly.of(true)`. */
   readOnly?: boolean;
   /** ⌘F match highlighting in the editor (FindBar mirror): null/undefined
    *  clears. Passes through to FolynEditor's findMarks decorations. */
   findMarks?: Array<{ line: number; colStart: number; colEnd: number; current: boolean }> | null;
+  /** PRD §13.2 — live fullscreen presentation: the mounted editor pane
+   *  itself goes fullscreen (fixed inset-0, same layer as the read-only
+   *  PresentationOverlay deck) and stays editable. Styling + chrome only —
+   *  the editor is NOT remounted (cursor, scroll, undo history intact). */
+  fullscreen?: boolean;
 }
 
 export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
@@ -43,17 +55,22 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
       editorFont,
       editorFontSize,
       style,
+      markdownLive,
+      active = true,
       readOnly,
       findMarks,
+      fullscreen,
     },
     ref,
   ) {
     const editorRef = useRef<FolynEditorHandle>(null);
+    const { t } = useTranslation();
 
     // Expose FolynEditorHandle to parent via forwarded ref
     useImperativeHandle(ref, () => ({
       getView: () => editorRef.current?.getView() ?? null,
       getScrollDOM: () => editorRef.current?.getScrollDOM() ?? null,
+      commitPendingEdit: () => editorRef.current?.commitPendingEdit?.() ?? true,
       replaceContent: (content: string) => {
         editorRef.current?.replaceContent(content);
       },
@@ -210,13 +227,77 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
 
     const EditorAccessory = activeTab ? getHandlerById(activeTab.fileType)?.editorAccessory : undefined;
 
+    // Right-middle floating rail in live mode (PRD §12): the SAME rail the
+    // reading pane shows (shared markdownToolRail buttons). `group/live` on
+    // the pane root scopes the buttons' hover-clarify to this pane, exactly
+    // like `group/prev` on the reading pane. Outline/presentation behave
+    // identically; markmap in live = "enter mindmap": flip to reading mode
+    // (through editorStore.setViewMode — commits any pending live table-cell
+    // edit + persists the per-tab mode) with markmap on. Flag FIRST, mode
+    // second: WorkArea's clear effect resets markmap only when the shown
+    // mode is not `preview`, so the enter path must not trip it.
+    const markmapMode = useEditorViewStateStore((s) => s.markmapMode);
+    const enterMarkmap = useCallback(() => {
+      useEditorViewStateStore.getState().setMarkmapMode(true);
+      useEditorStore.getState().setViewMode('preview');
+    }, []);
+
+    // ── Live fullscreen chrome (PRD §13.2) ──────────────────────────────
+    // Esc exits, mirroring PresentationOverlay's mechanism (window CAPTURE
+    // phase — it must beat the editor's keymaps, which listen on the content
+    // DOM in bubble phase). Guards: overlays and in-flight table drafts own
+    // the Esc key first — a live table-cell draft input cancels the draft
+    // (its own keydown handler runs after ours and stops propagation), a
+    // visible table-conflict notice / recovery panel keeps the keyboard, and
+    // the code-focus view + image lightbox close themselves. The conflict
+    // selector needs `:not([hidden])`: every live table widget carries a
+    // hidden `.cm-live-table-conflict` notice node, so a bare class match
+    // would refuse Esc forever.
+    const [hintVisible, setHintVisible] = useState(true);
+    useEffect(() => {
+      if (!fullscreen) return;
+      setHintVisible(true);
+      const timer = setTimeout(() => setHintVisible(false), 3000);
+      return () => clearTimeout(timer);
+    }, [fullscreen]);
+
+    useEffect(() => {
+      if (!fullscreen) return;
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        // IME owns the keyboard while composing (CJK Esc cancels the
+        // composition, not the fullscreen — same convention as FindBar /
+        // SlashMenu; some WebKit versions report keyCode 229 with
+        // isComposing already false).
+        if (e.isComposing || e.keyCode === 229) return;
+        if (document.querySelector('.md-code-focus-overlay, .image-lightbox, .cm-live-table-draft-input, .cm-live-table-conflict:not([hidden])')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        useEditorViewStateStore.getState().setPresentationMode(false);
+      };
+      // Capture phase: same reason as PresentationOverlay — the exit must
+      // beat the editor's own Esc handling on the visible surface.
+      window.addEventListener('keydown', onKey, true);
+      return () => window.removeEventListener('keydown', onKey, true);
+    }, [fullscreen]);
+
+    // Same pet window handling as the read-only deck (shared hook) — ONLY
+    // while this pane is the fullscreen surface: the pane mounts for every
+    // editor tab, and an ungated hide would dismiss the pet during ordinary
+    // editing.
+    usePresentationPetHide(!!fullscreen);
+
     return (
-      <div className="flex-1 flex flex-col overflow-hidden border-r border-brd min-w-[200px]" style={style}>
+      <div
+        className={`group/live flex-1 overflow-hidden min-w-[200px] ${active ? 'flex flex-col' : 'hidden'} ${markdownLive ? '' : 'border-r border-brd'} ${fullscreen ? 'fixed inset-0 z-[200] bg-bg' : ''}`}
+        style={style}
+      >
         <DiffReviewBar editorRef={editorRef} activeTab={activeTab} />
         <div className="flex-1 overflow-hidden flex flex-col min-h-0 relative doc-surface">
           <FolynEditor
             key={`${showLineNumbers}-${tabSize}-${wrapColumn}-${editorFont}-${editorFontSize}`}
             ref={editorRef}
+            tabId={activeTab?.id}
             filePath={activeTab?.path ?? ''}
             initialContent={activeTab?.content ?? ''}
             initialCursorLine={activeTab?.cursorLine}
@@ -236,23 +317,46 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
               setImagePasteVisible(true);
             }}
             readOnly={readOnly}
+            markdownLive={markdownLive}
+            active={active}
             findMarks={findMarks}
           />
+          {markdownLive && active && activeTab?.fileType === 'markdown' && (
+            <div className={MARKDOWN_TOOL_RAIL_CLASS}>
+              {/* Fullscreen keeps ONLY the presentation button (its click
+                  exits); the outline sidebar is covered by the fullscreen
+                  layer and markmap would switch the mode — both pointless
+                  here (PRD §13.2). */}
+              {!fullscreen && <MarkmapRailButton group="live" active={markmapMode} onClick={enterMarkmap} />}
+              {!fullscreen && <OutlineRailButton group="live" />}
+              <PresentationRailButton group="live" />
+            </div>
+          )}
+          {/* Top-center exit hint — the same 3s-fading shape as the deck's
+              (kept mounted so it fades instead of popping). */}
+          {fullscreen && (
+            <div
+              className="absolute top-6 left-1/2 -translate-x-1/2 px-4 py-2 rounded-[8px] bg-panel border border-brd text-t2 text-[13px] shadow-[0_2px_12px_rgba(0,0,0,0.15)] select-none pointer-events-none transition-opacity duration-500"
+              style={{ opacity: hintVisible ? 1 : 0 }}
+            >
+              {t('editor:presentation.exitHintLive')}
+            </div>
+          )}
           <SlashMenu
-            visible={slashMenu.visible}
+            visible={active && slashMenu.visible}
             filter={slashMenu.filter}
             position={slashMenuPosition}
             onSelect={handleSlashSelect}
             onClose={handleSlashClose}
           />
           <CodeBlockLangMenu
-            visible={codeBlockMenu.visible}
+            visible={active && codeBlockMenu.visible}
             menuState={codeBlockMenu}
             position={codeBlockMenuPosition}
             getView={getView}
           />
           <ImagePasteDialog
-            visible={imagePasteVisible}
+            visible={active && imagePasteVisible}
             previewUrl={imagePastePreviewUrl}
             currentFilePath={activeTab?.path ?? ''}
             vaultRoot={vaultRoot}

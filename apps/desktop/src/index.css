@@ -249,9 +249,9 @@ html.is-resizing::after { content: ''; position: fixed; inset: 0; z-index: 99999
 .cm-wrapper .cm-gutters { background: var(--surf); border-right: none !important; color: var(--t3); }
 .cm-wrapper .cm-lineNumbers .cm-gutterElement { padding: 0 2px 0 8px !important; }
 .cm-wrapper .cm-activeLineGutter { background: var(--surf2) !important; }
-.cm-wrapper .cm-activeLine { background: transparent !important; }
-.cm-wrapper .cm-selectionBackground { background: #b3d4fc !important; }
-[data-theme="dark"] .cm-wrapper .cm-selectionBackground { background: #3a5da8 !important; }
+.cm-wrapper .cm-activeLine:not(.cm-live-quote, .cm-live-code-source) { background: transparent !important; }
+.cm-wrapper .cm-selectionBackground { background: var(--rd-sel, #b3d4fc) !important; }
+[data-theme="dark"] .cm-wrapper .cm-selectionBackground { background: var(--rd-sel, #3a5da8) !important; }
 /* ⌘F match mirror (FindBar → findMarksField decorations): all matches tinted
    with the accent, the current one stronger + outlined. Browsers give a
    mark decoration a subtle dark tint by default; explicit colors keep light/

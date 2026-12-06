@@ -28,6 +28,8 @@
     "open": "Terminal öffnen"
   },
   "viewMode": {
+    "live": "Live-Bearbeitung",
+    "reading": "Lesen",
     "split": "Teilen",
     "edit": "Bearbeiten",
     "preview": "Vorschau",

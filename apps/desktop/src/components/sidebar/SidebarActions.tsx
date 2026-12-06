@@ -103,15 +103,10 @@ export function useSidebarActions({ handleFileClick, setExpandedDirs, revealItem
     setNewItemExtension(null);
 
     if (newItemType === 'file') {
-      // PRD 11-28: a freshly created md opens in split (edit+preview) — the
-      // user is about to write. Opening an EXISTING md defaults to preview
-      // (the markdown handler's defaultMode), so only the create flow passes
-      // the override. detectFileType (not a bare extension check) so the
-      // Open-With preference is respected: only a file that will actually
-      // open with the markdown handler forces split; others use their own
-      // handler defaults.
+      // New Markdown files open for writing. Use the resolved provider so an
+      // Open With preference still selects that provider's own default mode.
       const openOpts = detectFileType(fullPath) === 'markdown'
-        ? { viewMode: 'split' as ViewMode }
+        ? { viewMode: 'live' as ViewMode }
         : undefined;
       handleFileClick(fullPath, finalName, openOpts);
     } else {

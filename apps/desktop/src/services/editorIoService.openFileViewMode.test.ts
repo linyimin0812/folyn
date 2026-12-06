@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  * PRD 11-28-md-open-preview-split-default — openFile's view-mode decision:
  * opening an EXISTING markdown file defaults to preview (the markdown
  * handler's `defaultMode`), while the create-flow caller passes an explicit
- * `{ viewMode: 'split' }` override. Background opens keep the global mode
+ * `{ viewMode: 'live' }` override. Background opens keep the global mode
  * untouched; re-opening an existing tab always restores that tab's saved mode.
  *
  * The registry mock comes from test/setup.desktop.ts (a real HandlerRegistry
@@ -92,7 +92,8 @@ vi.mock('@/services/externalFileProvider', () => ({
   },
 }));
 
-import { openFile } from './editorIoService';
+import { openFile, restoreOpenTabs } from './editorIoService';
+import { loadPersistedOpenTabs, type PersistedOpenTabs, type PersistedTabInfo } from '@/store/editorPersistence';
 import markdownHandler from '@/components/file-types/markdown';
 import type { FileTypeProvider } from '@/components/file-types/types';
 import { registerFileTypeHandler } from '@/components/file-types/registry';
@@ -124,9 +125,9 @@ beforeEach(() => {
 });
 
 describe('openFile view-mode decision (PRD: existing md opens in preview)', () => {
-  it("markdown handler's defaultMode is 'preview' with modes order unchanged", () => {
+  it("markdown handler's defaultMode is 'preview' with source, live editing, and preview in order", () => {
     expect(markdownHandler.defaultMode).toBe('preview');
-    expect(markdownHandler.modes.map((m) => m.id)).toEqual(['edit', 'split', 'preview']);
+    expect(markdownHandler.modes.map((m) => m.id)).toEqual(['edit', 'live', 'preview']);
   });
 
   it('opening an existing .md without an override → preview tab + global viewMode preview', async () => {
@@ -136,10 +137,10 @@ describe('openFile view-mode decision (PRD: existing md opens in preview)', () =
     expect(mocks.state.activeTabId).toBe('v1:notes/topic.md');
   });
 
-  it("an explicit viewMode override (the create flow) → the new tab opens in 'split'", async () => {
-    await openFile('fresh.md', 'fresh.md', { viewMode: 'split' });
-    expect(tab('fresh.md')?.viewMode).toBe('split');
-    expect(mocks.state.viewMode).toBe('split');
+  it("an explicit viewMode override (the create flow) → the new tab opens in 'live'", async () => {
+    await openFile('fresh.md', 'fresh.md', { viewMode: 'live' });
+    expect(tab('fresh.md')?.viewMode).toBe('live');
+    expect(mocks.state.viewMode).toBe('live');
   });
 
   it('a background open carries its own viewMode but never touches the global one', async () => {
@@ -163,7 +164,7 @@ describe('openFile view-mode decision (PRD: existing md opens in preview)', () =
       isDirty: false, fileType: 'markdown', activity: 'files', viewMode: 'edit',
     }];
 
-    await openFile('a.md', 'a.md', { viewMode: 'split' });
+    await openFile('a.md', 'a.md', { viewMode: 'live' });
 
     expect(mocks.state.tabs).toHaveLength(1); // no duplicate tab
     expect(mocks.state.tabs[0].viewMode).toBe('edit'); // saved mode wins
@@ -185,5 +186,69 @@ describe('openFile view-mode decision (PRD: existing md opens in preview)', () =
     await openFile('mind.mm', 'mind.mm');
     expect(tab('mind.mm')?.viewMode).toBe('split');
     expect(mocks.state.viewMode).toBe('split');
+  });
+});
+
+describe('persisted viewMode migration (markdown split was removed)', () => {
+  // PRD §12 removed markdown's split mode, but sessions persisted before
+  // the change carry `viewMode: 'split'` on markdown tabs (it was the old
+  // default). An unsupported mode resolves to NO mode in WorkArea → blank
+  // pane. Restore and re-open normalize a stale saved mode to the handler's
+  // current default; handlers that still offer split keep it.
+  const session = (t: PersistedTabInfo): PersistedOpenTabs => ({
+    tabs: [t],
+    activeTabPath: t.path,
+    activeTabId: t.id,
+  });
+
+  beforeEach(() => {
+    vi.mocked(loadPersistedOpenTabs).mockReset();
+    vi.mocked(loadPersistedOpenTabs).mockResolvedValue(null);
+  });
+
+  it('a pre-upgrade markdown tab persisted as split restores to reading (not a blank pane)', async () => {
+    vi.mocked(loadPersistedOpenTabs).mockResolvedValue(session({
+      id: 'v1:a.md', path: 'a.md', name: 'a.md', fileType: 'markdown', viewMode: 'split',
+    }));
+
+    await restoreOpenTabs();
+
+    expect(tab('a.md')?.viewMode).toBe('preview');
+    expect(mocks.state.activeTabId).toBe('v1:a.md');
+    expect(mocks.state.viewMode).toBe('preview');
+  });
+
+  it('a legacy restored markdown tab with NO saved viewMode lands on the handler default', async () => {
+    vi.mocked(loadPersistedOpenTabs).mockResolvedValue(session({
+      id: 'v1:legacy.md', path: 'legacy.md', name: 'legacy.md', fileType: 'markdown',
+    }));
+
+    await restoreOpenTabs();
+
+    expect(tab('legacy.md')?.viewMode).toBe('preview');
+    expect(mocks.state.viewMode).toBe('preview');
+  });
+
+  it('restore keeps a mode the handler still offers (markmap split untouched)', async () => {
+    vi.mocked(loadPersistedOpenTabs).mockResolvedValue(session({
+      id: 'v1:mind.mm', path: 'mind.mm', name: 'mind.mm', fileType: 'markmap', viewMode: 'split',
+    }));
+
+    await restoreOpenTabs();
+
+    expect(tab('mind.mm')?.viewMode).toBe('split');
+    expect(mocks.state.viewMode).toBe('split');
+  });
+
+  it('re-opening a tab whose saved mode is stale rewrites the tab field (later activations stay valid)', async () => {
+    mocks.state.tabs = [{
+      id: 'v1:old.md', name: 'old.md', path: 'old.md', content: 'kept',
+      isDirty: false, fileType: 'markdown', activity: 'files', viewMode: 'split',
+    }];
+
+    await openFile('old.md', 'old.md');
+
+    expect(mocks.state.viewMode).toBe('preview');
+    expect(mocks.state.tabs[0].viewMode).toBe('preview');
   });
 });

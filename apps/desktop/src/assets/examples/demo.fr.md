@@ -1,7 +1,7 @@
 # Document projet d'exemple · Plateforme de contenu Aurora
 
-> Ceci est un document d'exemple Folyn : modifiez à gauche, consultez l'aperçu en direct à droite, les modifications sont enregistrées automatiquement.
-> Changez un paragraphe ou renommez un nœud dans l'un des diagrammes : l'aperçu se re-rend instantanément.
+> Ceci est un document d’exemple Folyn. Modifiez le contenu mis en forme sur place. Vos modifications sont enregistrées automatiquement.
+> Modifiez un paragraphe ou le code source d’un diagramme. Le résultat se met à jour au même endroit.
 
 ## Aperçu du projet
 

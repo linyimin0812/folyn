@@ -21,7 +21,12 @@
  * claims while usePreviewActive() is true.
  */
 
-export type DocLineScroller = (line: number) => void;
+export interface DocLineScrollOptions {
+  offsetY?: number;
+  isCurrent?: () => boolean;
+}
+
+export type DocLineScroller = (line: number, options?: DocLineScrollOptions) => void;
 
 interface ScrollerToken {
   fn: DocLineScroller;
@@ -46,8 +51,9 @@ export function releaseDocLineScroller(token: ScrollerToken): void {
  * markdown preview claimed the bridge (caller should fall back to its own
  * direct-DOM path).
  */
-export function scrollPreviewToDocLine(line: number): boolean {
+export function scrollPreviewToDocLine(line: number, options?: DocLineScrollOptions): boolean {
   if (current === null) return false;
-  current.fn(line);
+  if (options) current.fn(line, options);
+  else current.fn(line);
   return true;
 }

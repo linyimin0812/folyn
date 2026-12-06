@@ -45,7 +45,7 @@
    white text (halation on dark surfaces) and keeps every tier ≥ 4.5:1 except
    the decorative --rd-faint. The focus overlay and link popover are portals
    outside .md-preview, so they take the same tokens. */
-[data-theme="light"] :is(.md-preview, .md-code-focus, .md-link-pop) {
+[data-theme="light"] :is(.md-preview, .cm-markdown-live, .md-code-focus, .md-link-pop) {
   --rd-head: #17191e;
   --rd-text: #2e323a;
   --rd-muted: #5c6370;
@@ -59,7 +59,7 @@
   --rd-acc: #3b63e0;
   --rd-acc-soft: #f3f6fd;
 }
-[data-theme="dark"] :is(.md-preview, .md-code-focus, .md-link-pop) {
+[data-theme="dark"] :is(.md-preview, .cm-markdown-live, .md-code-focus, .md-link-pop) {
   --rd-head: #eceef2;
   --rd-text: #c8ccd4;
   --rd-muted: #969dab;
@@ -78,9 +78,19 @@
 
 /* Reading face: the system CJK sans stack (PingFang / Noto / YaHei), not the
    UI font — the wide geometric UI face reads poorly in long CJK prose. */
-.md-preview {
+:is(.md-preview, .cm-markdown-live) {
+  --md-column-width: 720px;
+  --md-body-size: 16px;
+  --md-title-size: 1.95;
+  --md-title-gap: .7;
+  --md-section-size: 1.2;
+  --md-section-gap: .55;
+  --md-list-indent: 1.4em;
+}
+
+:is(.md-preview, .cm-markdown-live .cm-content) {
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-  font-size: 16px;
+  font-size: var(--md-body-size);
   line-height: 1.8;
   letter-spacing: .01em;
   color: var(--rd-text);
@@ -88,13 +98,18 @@
   font-kerning: normal;
   overflow-wrap: break-word;
   text-align: left;
-  max-width: 720px;
+}
+
+.md-preview {
+  max-width: var(--md-column-width);
   margin-left: auto;
   margin-right: auto;
 }
 
-/* Preview-only-mode visual zoom (pinch / ctrl+wheel / Cmd±/0). The var lives
-   on the .prev-body scroll container (set by PreviewPane + usePreviewZoom);
+/* Reading-view visual zoom (pinch / ctrl+wheel / Cmd±/0), shared with the
+   live editing view (the live counterpart lives on
+   `.cm-wrapper .cm-markdown-live .cm-scroller` below). The var lives on the
+   .prev-body scroll container (set by PreviewPane + usePreviewZoom);
    `zoom` (not transform) keeps getBoundingClientRect() in zoomed pixels, so
    cursor-sync / gap-compensation geometry stays exact. */
 .md-preview { zoom: var(--md-zoom, 1); }
@@ -145,33 +160,34 @@
 /* Hierarchy from size, weight and space alone; h1/h2 close with a hairline.
    Headings sit closer to the text they introduce than to the text above. */
 
-.md-preview ::selection { background: var(--rd-sel); }
+:is(.md-preview, .cm-markdown-live) ::selection { background: var(--rd-sel); }
 
-.md-preview a code { color: inherit; }
-.md-preview :is(h1,h2,h3,h4,h5,h6) { color: var(--rd-head); line-height: 1.35; overflow-wrap: break-word; scroll-margin-top: 1.5em; }
-.md-preview h1 { font-size: 1.95em; line-height: 1.25; font-weight: 700; margin: 1.6em 0 .7em; padding-bottom: .4em; border-bottom: 1px solid var(--rd-line); letter-spacing: -.015em; }
-.md-preview h2 { position: relative; font-size: 1.45em; line-height: 1.35; font-weight: 650; margin: 2em 0 .7em; padding-bottom: .3em; border-bottom: 1px solid var(--rd-line); letter-spacing: -.008em; }
+:is(.md-preview a code, .cm-markdown-live .cm-live-link .cm-live-code) { color: inherit; }
+:is(.md-preview :is(h1,h2,h3,h4,h5,h6), .cm-markdown-live .cm-live-heading) { color: var(--rd-head); line-height: 1.35; overflow-wrap: break-word; scroll-margin-top: 1.5em; }
+:is(.md-preview h1, .cm-markdown-live .cm-live-heading-1) { --md-heading-before: 1.6em; --md-heading-after: calc(var(--md-title-gap) * 1em); font-size: calc(var(--md-title-size) * 1em); line-height: 1.25; font-weight: 700; padding-bottom: .4em; border-bottom: 1px solid var(--rd-line); letter-spacing: -.015em; }
+:is(.md-preview h2, .cm-markdown-live .cm-live-heading-2) { --md-heading-before: 2em; --md-heading-after: .7em; position: relative; font-size: 1.45em; font-weight: 650; padding-bottom: .3em; border-bottom: 1px solid var(--rd-line); letter-spacing: -.008em; }
 /* Keep the accent in the margin so wrapped headings share the prose edge. */
-.md-preview h2::before {
+:is(.md-preview h2, .cm-markdown-live .cm-live-heading-2)::before {
   content: '';
   position: absolute;
-  inset-block-start: .25em;
+  inset-block-start: calc(var(--md-heading-inset, 0px) + .25em);
   inset-inline-end: calc(100% + .4em);
   width: 3px;
   height: .85em;
   border-radius: 2px;
   background: var(--rd-acc);
 }
-.md-preview h3 { font-size: 1.2em; font-weight: 650; margin: 1.7em 0 .55em; }
-.md-preview h4 { font-size: 1.05em; font-weight: 600; margin: 1.5em 0 .5em; }
-.md-preview h5 { font-size: 1em; font-weight: 600; margin: 1.3em 0 .4em; color: var(--rd-muted); }
-.md-preview h6 { font-size: .92em; font-weight: 600; margin: 1.3em 0 .4em; color: var(--rd-muted); letter-spacing: .03em; }
+:is(.md-preview h3, .cm-markdown-live .cm-live-heading-3) { --md-heading-before: 1.7em; --md-heading-after: calc(var(--md-section-gap) * 1em); font-size: calc(var(--md-section-size) * 1em); font-weight: 650; }
+:is(.md-preview h4, .cm-markdown-live .cm-live-heading-4) { --md-heading-before: 1.5em; --md-heading-after: .5em; font-size: 1.05em; font-weight: 600; }
+:is(.md-preview h5, .cm-markdown-live .cm-live-heading-5) { --md-heading-before: 1.3em; --md-heading-after: .4em; font-size: 1em; font-weight: 600; color: var(--rd-muted); }
+:is(.md-preview h6, .cm-markdown-live .cm-live-heading-6) { --md-heading-before: 1.3em; --md-heading-after: .4em; font-size: .92em; font-weight: 600; color: var(--rd-muted); letter-spacing: .03em; }
+.md-preview :is(h1,h2,h3,h4,h5,h6) { margin: var(--md-heading-before) 0 var(--md-heading-after); }
 .md-preview > :is(h1,h2,h3,h4,h5,h6):first-child { margin-top: 0; }
 
 .md-preview p { margin: 0 0 1em; }
-.md-preview strong { font-weight: 650; color: var(--rd-head); }
-.md-preview em { font-style: italic; }
-.md-preview del { text-decoration: line-through; color: var(--rd-faint); }
+:is(.md-preview strong, .cm-markdown-live :is(strong, .cm-live-strong)) { font-weight: 650; color: var(--rd-head); }
+:is(.md-preview em, .cm-markdown-live :is(em, .cm-live-emphasis)) { font-style: italic; }
+:is(.md-preview del, .cm-markdown-live :is(del, .cm-live-strike)) { text-decoration: line-through; color: var(--rd-faint); }
 .md-preview mark { background: var(--rd-mark); color: inherit; padding: .05em .2em; border-radius: 3px; }
 .md-preview :is(sub, sup) { font-size: .75em; line-height: 0; }
 .md-preview kbd {
@@ -185,7 +201,7 @@
   color: var(--rd-head);
 }
 
-.md-preview a {
+:is(.md-preview a, .cm-markdown-live :is(a, .cm-live-link)) {
   color: var(--rd-acc);
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -193,11 +209,11 @@
   text-decoration-color: color-mix(in srgb, var(--rd-acc) 35%, transparent);
   transition: text-decoration-color .12s;
 }
-.md-preview a:hover { text-decoration-color: var(--rd-acc); }
+:is(.md-preview a, .cm-markdown-live :is(a, .cm-live-link)):hover { text-decoration-color: var(--rd-acc); }
 
 /* Inline code: neutral chip, text one step toward the accent so it reads
    as code without shouting. */
-.md-preview code {
+.md-preview code, .cm-markdown-live .cm-live-code, .cm-markdown-live .md-table-wrap code {
   font-family: var(--font-mono);
   font-size: .86em;
   letter-spacing: normal;
@@ -221,8 +237,8 @@
 
 /* ── 4. Lists ──────────────────────────────────────────────────────────── */
 
-.md-preview ul { padding-left: 1.4em; margin: 0 0 1em; list-style-type: disc; }
-.md-preview ol { padding-left: 1.4em; margin: 0 0 1em; list-style-type: decimal; }
+.md-preview ul { padding-left: var(--md-list-indent); margin: 0 0 1em; list-style-type: disc; }
+.md-preview ol { padding-left: var(--md-list-indent); margin: 0 0 1em; list-style-type: decimal; }
 .md-preview li { margin: .35em 0; }
 .md-preview li > p { margin-bottom: .5em; }
 .md-preview li > :is(ul,ol) { margin: .3em 0 0; }
@@ -236,7 +252,7 @@
 .md-preview ul.contains-task-list { list-style-type: none; padding-left: 4px; }
 
 /* Task checkboxes: quiet custom check, view-only (no toggle from preview). */
-.md-preview input[type="checkbox"] {
+:is(.md-preview input[type="checkbox"], .cm-markdown-live .cm-live-checkbox) {
   appearance: none;
   -webkit-appearance: none;
   position: relative;
@@ -247,9 +263,9 @@
   border-radius: 4px;
   background: var(--doc-bg);
 }
-.md-preview input[type="checkbox"]:checked { background: var(--rd-acc); border-color: var(--rd-acc); }
+:is(.md-preview input[type="checkbox"], .cm-markdown-live .cm-live-checkbox):checked { background: var(--rd-acc); border-color: var(--rd-acc); }
 .md-preview li.task-list-item:has(> input:checked) { color: var(--rd-muted); }
-.md-preview input[type="checkbox"]:checked::after {
+:is(.md-preview input[type="checkbox"], .cm-markdown-live .cm-live-checkbox):checked::after {
   content: '';
   position: absolute;
   left: 4px; top: 1px;
@@ -262,14 +278,14 @@
 /* ── 5. Blockquote ─────────────────────────────────────────────────────── */
 
 /* Quotation: muted accent rule on a barely-there wash. */
-.md-preview blockquote {
+:is(.md-preview blockquote, .cm-markdown-live .cm-live-quote) {
   border-left: 3px solid color-mix(in srgb, var(--rd-acc) 45%, var(--rd-quote));
   border-radius: 0 6px 6px 0;
-  padding: .4em 1.1em;
-  margin: 0 0 1em;
+  padding-inline: 1.1em;
   color: var(--rd-muted);
   background: var(--rd-acc-soft);
 }
+.md-preview blockquote { padding-block: .4em; margin: 0 0 1em; }
 .md-preview blockquote > :first-child { margin-top: 0; }
 .md-preview blockquote > :last-child { margin-bottom: 0; }
 .md-preview blockquote p { color: inherit; }
@@ -288,8 +304,8 @@
 
 .md-preview hr { border: none; border-top: 1px solid var(--rd-line); margin: 2.4em auto; width: 100%; }
 
-.md-preview img { max-width: 100%; border-radius: 6px; margin: 8px auto; display: block; }
-[data-theme="dark"] .md-preview img { filter: brightness(.92); }
+:is(.md-preview img, .cm-markdown-live .cm-live-block-image img) { max-width: 100%; border-radius: 6px; margin: 8px auto; display: block; }
+[data-theme="dark"] :is(.md-preview img, .cm-markdown-live .cm-live-block-image img) { filter: brightness(.92); }
 
 /* Resizable media (images / rendered diagram fences): drag-resize writes
    back to source; keep the shrink-to-fit + width-100% functional rules. */
@@ -433,6 +449,7 @@
 .code-block-inner pre { margin: 0; border: none; border-radius: 0; background: transparent; padding: 0; overflow: visible; }
 .code-block-inner .code-block-scroll > pre { display: inline-block; min-width: 100%; box-sizing: border-box; }
 .code-block-inner pre code { display: block; padding: 12px 16px; font-size: .86em; line-height: 1.6; color: var(--rd-text, var(--t1)); background: none; border: none; white-space: pre; }
+.cm-markdown-live .code-block-inner pre code { font-family: var(--font-mono); }
 .code-block-inner pre code br { display: none; }
 
 /* Collapsed (user toggle): only the header remains. Drop the header's
@@ -565,7 +582,7 @@
    text wraps inside its cell, and a genuinely wide table scrolls
    horizontally INSIDE its own frame — the page never scrolls sideways. */
 
-:is(.md-preview, .md-code-focus-body) .md-table-wrap {
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap {
   margin: 0 0 1em;
   overflow-x: auto;
   border: 1px solid var(--rd-line);
@@ -573,13 +590,13 @@
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap:hover { scrollbar-color: var(--t4) transparent; }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap::-webkit-scrollbar { height: 6px; }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap:hover::-webkit-scrollbar-thumb { background: var(--t4); }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap::-webkit-scrollbar-track { background: transparent; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap:hover { scrollbar-color: var(--t4) transparent; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap::-webkit-scrollbar { height: 6px; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap:hover::-webkit-scrollbar-thumb { background: var(--t4); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap::-webkit-scrollbar-track { background: transparent; }
 
-:is(.md-preview, .md-code-focus-body) .md-table-wrap table {
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap table {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
@@ -588,8 +605,21 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap th,
-:is(.md-preview, .md-code-focus-body) .md-table-wrap td {
+/* Empty cells keep one line of height. The render pipeline emits a bare
+   <td></td> (zero child nodes) — no line box, so an all-empty row collapses
+   to padding-only height, far shorter than a single-line text row. Reserving
+   the line via a ::after block on :empty cells is the only spelling that
+   survives the app's global `* { box-sizing: border-box }` (index.css):
+   border-box folds cell padding into a `height` floor (measured in the
+   app's WKWebView: text row 42px, empty row with height:1lh 24px, empty row
+   with this ::after reserve 42px) and `min-height` on table cells is ignored
+   entirely. The pseudo is not a DOM child — it never enters childNodes
+   copies, :empty re-matching, selection or copy — and it disappears the
+   moment real content (or the live draft editor span) lands in the cell.
+   1lh tracks the line-height above if it changes; never pad with &nbsp;:
+   it leaks into selection. */
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap th,
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td {
   padding: .55em .9em;
   font-size: .94em;
   line-height: 1.6;
@@ -597,9 +627,15 @@
   vertical-align: top;
   border-bottom: 1px solid var(--rd-line);
 }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap th:empty::after,
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td:empty::after {
+  content: '';
+  display: block;
+  height: 1lh;
+}
 /* keep-all: CJK header labels don't split mid-phrase (字段名不拆行);
    break-word stays as the long-token escape hatch. */
-:is(.md-preview, .md-code-focus-body) .md-table-wrap th {
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap th {
   font-weight: 600;
   color: var(--rd-head);
   background: var(--rd-fill);
@@ -608,15 +644,180 @@
   overflow-wrap: break-word;
 }
 /* Long descriptions can otherwise squeeze the first column to one short word. */
-:is(.md-preview, .md-code-focus-body) .md-table-wrap thead > tr:first-child > th:first-child:not([colspan]) {
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap thead > tr:first-child > th:first-child:not([colspan]) {
   min-width: 6.5em;
 }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap td { overflow-wrap: break-word; word-break: normal; }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap td[data-justify-cjk] { text-align: justify; }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--rd-fill) 50%, transparent); }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap tbody tr:hover td { background: color-mix(in srgb, var(--rd-link) 5%, transparent); }
-:is(.md-preview, .md-code-focus-body) .md-table-wrap tbody tr:last-child td,
-:is(.md-preview, .md-code-focus-body) .md-table-wrap thead:last-child tr:last-child th { border-bottom: none; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td { overflow-wrap: break-word; word-break: normal; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td[data-justify-cjk] { text-align: justify; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--rd-fill) 50%, transparent); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap tbody tr:hover td { background: color-mix(in srgb, var(--rd-link) 5%, transparent); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap tbody tr:last-child td,
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap thead:last-child tr:last-child th { border-bottom: none; }
+
+.cm-markdown-live .md-table-wrap { margin-bottom: 0; white-space: normal; }
+
+/* Live-view visual zoom (PRD §12, reworked by §13.1's layer fix) — same
+   `--md-zoom` var as the reading `.md-preview` above, but the zoom covers
+   the WHOLE scroller: CodeMirror's cursor/selection LAYERS
+   (`.cm-cursorLayer`/`.cm-selectionLayer`) are SIBLINGS of `.cm-content`
+   under the `.cm-scroller`, and CM 6.41 detects the content's scale
+   (getScale of contentDOM) and counter-transforms those layers
+   (`transform: scale(1/z)`) plus a `scrollTop·scaleY` term — math that is
+   only consistent when the zoom covers the layers too. Zooming
+   `.cm-content` alone left the layers OUTSIDE the zoom, drawing the caret
+   and selection at ~pos/z with scroll-dependent drift (the「光标完全不对」
+   re-report; research/live-zoom-cursor-fix.md addendum). The scroller reads
+   its OWN `--md-zoom` — still written by usePreviewZoom on the scroller, so
+   the wiring is unchanged — and needs NO size compensation: standardized
+   zoom (WebKit ≥16.4 reworked; the model the reading view already observes,
+   "zoom divides the available width") resolves a zoomed element's OWN
+   percentage/auto sizes against the containing block CONVERTED to the
+   element's local units, so CM's base sizing (`height: 100%`, block auto
+   width — index.css sets neither) already yields local W/z × H/z → visual
+   W × H. Adding `calc(100% / z)` here double-divides and collapses the
+   whole editor toward the top-left as zoom rises (the「不是居中缩放」
+   re-report; research/live-zoom-cursor-fix.md addendum 追加二). Inside, the
+   content column uses plain `calc(100% - 4rem)`: its percentage basis is
+   the scroller's LOCAL content width (≈ (W−g)/z), so the local column
+   shrinks ∝1/z and the visual column stays `min(col·z, W−g−4rem·z)` —
+   exactly the pre-topology-change (§12) column: never wider than the
+   viewport, centered, re-wrapping on zoom. Reading's `.md-preview` caps
+   the visual column at the viewport the same way (its zoom sits on the
+   column element itself). Source mode has no `.cm-markdown-live` wrapper,
+   so it stays 1:1 with the editor font size. */
+.cm-wrapper .cm-markdown-live .cm-scroller {
+  zoom: var(--md-zoom, 1);
+}
+.cm-wrapper .cm-markdown-live .cm-content {
+  /* CodeMirror lines remain editable. Use padding and line height here so
+     their measured height includes the space between reading blocks. */
+  flex: 0 0 auto;
+  width: min(var(--md-column-width), calc(100% - 4rem));
+  min-width: 0;
+  margin-inline: auto;
+  padding: .5rem 0 20vh;
+}
+.cm-wrapper .cm-markdown-live .cm-gutters { display: none; }
+.cm-wrapper .cm-markdown-live.cm-focused { outline: none; }
+.cm-wrapper .cm-markdown-live .cm-content .cm-line { padding-inline: 0; }
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-blank { line-height: 1em; }
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-heading-1 + .cm-live-blank:not(:has(+ .cm-live-heading)) {
+  line-height: calc(var(--md-title-size) * var(--md-title-gap) * 1em);
+}
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-heading-3 + .cm-live-blank:not(:has(+ .cm-live-heading)) {
+  line-height: calc(var(--md-section-size) * var(--md-section-gap) * 1em);
+}
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-setext-mark { line-height: 0; }
+.cm-markdown-live .cm-live-heading { --md-heading-inset: var(--md-heading-before); padding-top: var(--md-heading-inset); }
+.cm-markdown-live .cm-live-blank + .cm-live-heading {
+  --md-heading-inset: max(0px, calc(var(--md-heading-before) - var(--md-body-size)));
+}
+.cm-markdown-live .cm-live-rule + .cm-live-blank + .cm-live-heading {
+  --md-heading-inset: max(0px, calc(var(--md-heading-before) - 2.4 * var(--md-body-size)));
+}
+.cm-markdown-live .cm-live-heading:first-child { --md-heading-inset: 0px; }
+/* Heading and link syntax highlighting belongs to the source surface. */
+.cm-markdown-live .cm-live-heading span:not(.cm-live-link, .cm-live-strike),
+.cm-markdown-live .cm-live-link span:not(.cm-live-strike) { text-decoration-line: none; }
+.cm-markdown-live .cm-live-heading span:not(.cm-live-strong) { font-weight: inherit; }
+.cm-markdown-live .cm-live-strong span { font-weight: inherit; }
+
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-list-item { padding-inline-start: var(--md-list-indent); }
+/* 12-05 — lazy-continuation / wrapped lines inside a ListItem indent like
+   the item's own line (aligning struck-through continuation lines with the
+   item text, as the reading <li> does). Same specificity and padding as
+   cm-live-list-item; task items come after so their 4px column wins on
+   lines carrying both (task marker + continuation of a task item). */
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-list-continuation { padding-inline-start: var(--md-list-indent); }
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-task-item { padding-inline-start: 4px; }
+/* Between-items spacing also applies when the previous line is a
+   continuation (an item's lazy/wrapped tail) rather than another marker. */
+.cm-markdown-live .cm-live-list-item + .cm-live-list-item,
+.cm-markdown-live .cm-live-list-continuation + .cm-live-list-item { padding-top: .35em; }
+.cm-markdown-live .cm-live-list-marker {
+  display: inline-block;
+  width: var(--md-list-indent);
+  margin-inline-start: calc(-1 * var(--md-list-indent));
+  /* research/live-zoom-cursor-fix.md 追加六 — native list-style-position:outside
+     markers right-align against the li content edge; centering put the live
+     bullet ~0.4em left of the reading marker. `end` matches the right edge;
+     over-wide multi-digit numbers overflow left like native markers. */
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--rd-acc) 60%, var(--rd-faint));
+}
+.cm-markdown-live .cm-live-task-item:has(> .cm-live-checkbox:checked) { color: var(--rd-muted); }
+
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-quote { padding-inline: 1.1em; }
+.cm-markdown-live .cm-live-quote:not(.cm-live-quote-first) { border-start-end-radius: 0; }
+.cm-markdown-live .cm-live-quote:not(.cm-live-quote-last) { border-end-end-radius: 0; }
+.cm-markdown-live .cm-live-quote-first { padding-top: .4em; }
+.cm-markdown-live .cm-live-quote-last { padding-bottom: .4em; }
+.cm-markdown-live .cm-live-rule { position: relative; height: 2.8em; line-height: 0; }
+.cm-markdown-live .cm-live-rule::before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid var(--rd-line);
+}
+
+.cm-markdown-live .cm-live-block { position: relative; display: flow-root; white-space: normal; }
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-code-source {
+  background: var(--rd-fill);
+  border-inline: 1px solid var(--rd-line);
+  padding-inline: 16px;
+  font: .86em / 1.6 var(--font-mono);
+  letter-spacing: normal;
+}
+.cm-markdown-live .cm-live-code-start { border-top: 1px solid var(--rd-line); border-radius: 8px 8px 0 0; padding-top: 12px; }
+.cm-markdown-live .cm-live-code-end { border-bottom: 1px solid var(--rd-line); border-radius: 0 0 8px 8px; padding-bottom: 12px; }
+.cm-markdown-live .cm-live-block :is(.code-block-wrapper, .docmd-diagram, .docmd-diagram-error, .docmd-diagram-loading) { margin-block: 0; }
+/* 追加六 — container directives render through the full reading pipeline,
+   so their inner .md-preview must not re-apply the reading zoom: the live
+   scroller already carries --md-zoom (rule above) and `.md-preview`'s own
+   `zoom: var(--md-zoom, 1)` would double-scale the container's content.
+   Specificity 0,3,0 beats `.md-preview`'s 0,1,0; the reading-mode variant
+   selectors (presentation / is-split / container-preview-frame) all gate on
+   ancestors that don't exist in the live view, so they stay inert here. */
+.cm-markdown-live .cm-live-block-container .md-preview { zoom: 1; }
+.cm-markdown-live .cm-live-block-math mjx-container[display] { margin-block: 0; overflow-x: auto; }
+.cm-markdown-live .cm-live-block-mermaid .docmd-diagram { width: fit-content; max-width: 100%; margin-inline: auto; }
+.cm-markdown-live .cm-live-diagram { max-width: 100%; height: auto; }
+/* Mermaid always renders light-themed; the reading view inverts the SVG in
+   dark mode (MermaidBlock's inline filter) — mirror it on the live editor's
+   blob <img> so diagrams stay readable in dark live mode. The filter sits on
+   the img itself (the SVG is transparent), never on the wrapper surface. */
+[data-theme="dark"] .cm-markdown-live .cm-live-diagram { filter: invert(0.92) hue-rotate(180deg); }
+.cm-markdown-live .cm-live-inline-edit { color: inherit; font: inherit; padding: 0; }
+.cm-markdown-live .cm-live-inline-edit img { display: inline; max-width: 100%; vertical-align: middle; border-radius: 6px; }
+.cm-markdown-live .cm-live-block-edit {
+  position: absolute;
+  inset: 0 .25rem auto auto;
+  z-index: 1;
+  padding: .25rem .45rem;
+  border-radius: 4px;
+  color: var(--rd-muted);
+  background: var(--rd-fill);
+  font: 500 12px / 1.4 var(--font-ui);
+  opacity: 0;
+}
+.cm-markdown-live .cm-live-block:is(:hover, :focus-within) .cm-live-block-edit { opacity: 1; }
+.cm-markdown-live .cm-live-block-edit:hover { color: var(--rd-acc); }
+.cm-markdown-live .cm-live-block-code > .cm-live-block-edit {
+  inset: 6px 6px auto auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  text-align: center;
+  white-space: nowrap;
+}
+.cm-markdown-live .cm-live-block-code > .cm-live-block-edit:hover { background: var(--hov); }
+@media (hover: none) {
+  .cm-markdown-live .cm-live-block-edit { opacity: 1; }
+}
 
 /* ── 9. Container components (docmd-*) ────────────────────────────────── */
 /* Unified component language: hairlines + flat tints, no shadows, no hover
@@ -894,33 +1095,33 @@
    and strings carry the structure, nothing glows. Light ≈ GitHub, dark ≈
    One Dark softened to the reading surface. */
 
-[data-theme="light"] :is(.md-preview, .md-code-focus-body) {
+[data-theme="light"] :is(.md-preview, .cm-markdown-live, .md-code-focus-body) {
   --hl-comment: #6e7781; --hl-keyword: #c0365a; --hl-string: #0a6b3d;
   --hl-number: #0550ae; --hl-title: #6639ba; --hl-type: #953800;
   --hl-attr: #0550ae; --hl-tag: #116329; --hl-meta: #57606a;
   --hl-regexp: #0a6b3d; --hl-del: #b42318; --hl-add: #0a6b3d;
 }
-[data-theme="dark"] :is(.md-preview, .md-code-focus-body) {
+[data-theme="dark"] :is(.md-preview, .cm-markdown-live, .md-code-focus-body) {
   --hl-comment: #7a828f; --hl-keyword: #d68ad6; --hl-string: #98c379;
   --hl-number: #d19a66; --hl-title: #7fb0f0; --hl-type: #e0c07a;
   --hl-attr: #d19a66; --hl-tag: #e07a82; --hl-meta: #8b93a1;
   --hl-regexp: #56b6c2; --hl-del: #e07a82; --hl-add: #98c379;
 }
 
-:is(.md-preview, .md-code-focus-body) :is(.hljs-comment, .hljs-quote) { color: var(--hl-comment); font-style: italic; }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-keyword, .hljs-selector-tag, .hljs-symbol, .hljs-bullet, .hljs-doctag) { color: var(--hl-keyword); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-string, .hljs-char, .hljs-template-tag) { color: var(--hl-string); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-number, .hljs-literal) { color: var(--hl-number); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-title, .hljs-section, .hljs-function .hljs-title, .hljs-title.function_) { color: var(--hl-title); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-type, .hljs-built_in, .hljs-builtin-name, .hljs-class .hljs-title, .hljs-title.class_) { color: var(--hl-type); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-property, .hljs-selector-class, .hljs-selector-id) { color: var(--hl-attr); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-tag, .hljs-name) { color: var(--hl-tag); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-meta, .hljs-meta .hljs-keyword) { color: var(--hl-meta); }
-:is(.md-preview, .md-code-focus-body) :is(.hljs-regexp, .hljs-link) { color: var(--hl-regexp); }
-:is(.md-preview, .md-code-focus-body) .hljs-deletion { color: var(--hl-del); background: color-mix(in srgb, var(--hl-del) 10%, transparent); }
-:is(.md-preview, .md-code-focus-body) .hljs-addition { color: var(--hl-add); background: color-mix(in srgb, var(--hl-add) 10%, transparent); }
-:is(.md-preview, .md-code-focus-body) .hljs-emphasis { font-style: italic; }
-:is(.md-preview, .md-code-focus-body) .hljs-strong { font-weight: bold; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-comment, .hljs-quote) { color: var(--hl-comment); font-style: italic; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-keyword, .hljs-selector-tag, .hljs-symbol, .hljs-bullet, .hljs-doctag) { color: var(--hl-keyword); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-string, .hljs-char, .hljs-template-tag) { color: var(--hl-string); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-number, .hljs-literal) { color: var(--hl-number); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-title, .hljs-section, .hljs-function .hljs-title, .hljs-title.function_) { color: var(--hl-title); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-type, .hljs-built_in, .hljs-builtin-name, .hljs-class .hljs-title, .hljs-title.class_) { color: var(--hl-type); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-property, .hljs-selector-class, .hljs-selector-id) { color: var(--hl-attr); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-tag, .hljs-name) { color: var(--hl-tag); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-meta, .hljs-meta .hljs-keyword) { color: var(--hl-meta); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) :is(.hljs-regexp, .hljs-link) { color: var(--hl-regexp); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .hljs-deletion { color: var(--hl-del); background: color-mix(in srgb, var(--hl-del) 10%, transparent); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .hljs-addition { color: var(--hl-add); background: color-mix(in srgb, var(--hl-add) 10%, transparent); }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .hljs-emphasis { font-style: italic; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .hljs-strong { font-weight: bold; }
 
 /* ── 11. Cursor-sync highlight (split mode) ────────────────────────────── */
 /* Persistent calm highlight on the preview block the editor cursor syncs
@@ -954,6 +1155,11 @@
   box-shadow: 0 10px 32px rgba(0, 0, 0, .16);
   overflow: hidden;
 }
+/* PRD §13.2 — live fullscreen presentation: the editor pane covers the work
+   area at z-index 200 (fixed inset-0), so ⌘F must float the bar above that
+   layer. Same stacking context as the fullscreen pane (both positioned
+   descendants of the content row), so the raw z-index comparison holds. */
+.md-find-bar.md-find-bar-elevated { z-index: 210; }
 .md-find-row {
   display: flex;
   align-items: center;

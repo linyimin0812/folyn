@@ -149,10 +149,6 @@
       "label": "Enregistrement auto",
       "description": "Enregistrer le document courant toutes les 5s"
     },
-    "cursorSyncPreview": {
-      "label": "Synchronisation du curseur",
-      "description": "En mode scindé, l'aperçu défile vers le bloc correspondant au curseur de l'éditeur"
-    },
     "linkOpenMode": {
       "label": "Mode d'ouverture des liens",
       "description": "Comportement par défaut au clic sur un lien",
@@ -176,9 +172,8 @@
       "code": "Code en ligne",
       "link": "Insérer un lien",
       "togglePetPanel": "Ouvrir le panneau du pet",
-      "cursorSync": "Synchronisation du curseur",
       "presentationMode": "Mode présentation",
-      "cycleViewMode": "Changer de mode d’affichage (édition / partagé / aperçu)"
+      "cycleViewMode": "Changer de mode d’affichage"
     },
     "appItems": {
       "focusMode": "Basculer le mode concentration",

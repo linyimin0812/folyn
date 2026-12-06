@@ -28,6 +28,8 @@
     "open": "ターミナルを開く"
   },
   "viewMode": {
+    "live": "ライブ編集",
+    "reading": "閲覧",
     "split": "分割",
     "edit": "編集",
     "preview": "プレビュー",

@@ -137,13 +137,13 @@ describe('resolveDemoTemplate — language selection & zh fallback', () => {
   });
 });
 
-describe('openExampleDoc — write-if-missing + split open', () => {
-  it('creates the demo file with the current language template and opens it split', async () => {
+describe('openExampleDoc — write-if-missing + live editing open', () => {
+  it('creates the demo file with the current language template and opens it for live editing', async () => {
     await openExampleDoc();
 
     expect(mkdir).toHaveBeenCalledWith(DEMO_DIR, { recursive: true });
     expect(writeTextFile).toHaveBeenCalledWith(DEMO_PATH, demoZh);
-    expect(openExternalPathsMock).toHaveBeenCalledWith([DEMO_PATH], { viewMode: 'split' });
+    expect(openExternalPathsMock).toHaveBeenCalledWith([DEMO_PATH], { viewMode: 'live' });
   });
 
   it('follows the UI language (ja UI writes the ja template)', async () => {
@@ -163,7 +163,7 @@ describe('openExampleDoc — write-if-missing + split open', () => {
     expect(writeTextFile).not.toHaveBeenCalled();
     expect(mkdir).not.toHaveBeenCalled();
     // Still opens the existing file.
-    expect(openExternalPathsMock).toHaveBeenCalledWith([DEMO_PATH], { viewMode: 'split' });
+    expect(openExternalPathsMock).toHaveBeenCalledWith([DEMO_PATH], { viewMode: 'live' });
     expect(await readTextFile(DEMO_PATH)).toBe('# my own edits');
   });
 

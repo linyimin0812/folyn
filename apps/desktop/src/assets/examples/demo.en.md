@@ -1,7 +1,7 @@
 # Sample Project Doc · Aurora Content Platform
 
-> This is a Folyn sample document: edit on the left, see the live preview on the right, and changes save automatically.
-> Try rewriting a paragraph, or rename a node in one of the diagrams below — the preview re-renders instantly.
+> This is a Folyn sample document. Edit the formatted content in place and your changes save automatically.
+> Try rewriting a paragraph or editing a diagram’s source. The result updates in place.
 
 ## Project Overview
 

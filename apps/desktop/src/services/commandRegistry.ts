@@ -13,7 +13,8 @@
 
 import { useNavStore } from '@/store/navStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
-import { useEditorStore } from '@/store/editorStore';
+import { useEditorStore, type ViewMode } from '@/store/editorStore';
+import { getHandlerById, getSupportedModes } from '@/components/file-types/registry';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import * as editorIoService from '@/services/editorIoService';
 import { useImportFlowStore } from '@/store/importFlowStore';
@@ -113,6 +114,28 @@ export async function runCommand(id: string): Promise<void> {
 function gotoPanel(panel: ActivityPanel): void {
   useNavStore.getState().setCurrentPage('editor');
   useEditorStore.getState().setActivePanel(panel);
+}
+
+function activeFileType() {
+  const { tabs, activeTabId } = useEditorStore.getState();
+  return tabs.find((tab) => tab.id === activeTabId)?.fileType;
+}
+
+function viewModeCommand(mode: ViewMode, title: string, markdownTitle = title): Command {
+  const enabled = () => {
+    const fileType = activeFileType();
+    return fileType !== undefined && getSupportedModes(getHandlerById(fileType)).includes(mode);
+  };
+  return {
+    id: `mode.${mode}`,
+    get title() { return `View: ${activeFileType() === 'markdown' ? markdownTitle : title}`; },
+    category: 'panel-mode',
+    keywords: ['view', 'editor'],
+    enabled,
+    run: () => {
+      if (enabled()) useEditorStore.getState().setViewMode(mode);
+    },
+  };
 }
 
 /**
@@ -246,27 +269,10 @@ export function registerBuiltinCommands(): void {
     },
 
     // ── Editor view modes ──
-    {
-      id: 'mode.split',
-      title: 'View: Split',
-      category: 'panel-mode',
-      keywords: ['view', 'editor'],
-      run: () => useEditorStore.getState().setViewMode('split'),
-    },
-    {
-      id: 'mode.edit',
-      title: 'View: Edit Only',
-      category: 'panel-mode',
-      keywords: ['view', 'editor'],
-      run: () => useEditorStore.getState().setViewMode('edit'),
-    },
-    {
-      id: 'mode.preview',
-      title: 'View: Preview Only',
-      category: 'panel-mode',
-      keywords: ['view', 'render'],
-      run: () => useEditorStore.getState().setViewMode('preview'),
-    },
+    viewModeCommand('preview', 'Preview Only', 'Reading'),
+    viewModeCommand('live', 'Live Editing'),
+    viewModeCommand('edit', 'Edit Only', 'Source'),
+    viewModeCommand('split', 'Split'),
 
     // ── Focus mode ──
     {

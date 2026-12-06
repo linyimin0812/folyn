@@ -105,7 +105,7 @@ function windowHasFenceMarker(state: EditorState, fromLine: number, toLine: numb
  * positions: the shared scanner runs on the window slice (`doc.sliceString`
  * over just those lines), and the slice-local offsets are mapped back.
  */
-function findMathSegmentsInWindow(state: EditorState, from: number, to: number): MathSegment[] {
+export function findMathSegmentsInWindow(state: EditorState, from: number, to: number): MathSegment[] {
   const { fromLine, toLine } = runContextLines(state, from, to);
   const windowFrom = state.doc.line(fromLine).from;
   const windowTo = state.doc.line(toLine).to;

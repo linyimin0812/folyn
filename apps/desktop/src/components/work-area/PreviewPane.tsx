@@ -1,24 +1,16 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, forwardRef, type ComponentType } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { FileTab, ViewMode } from '@/store/editorStore';
 import type { PreviewProps } from '../file-types/types';
 import { useEditorViewStateStore, type PreviewComponents } from '@/store/editorViewState';
-import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 import { debounce } from '@/utils/debounce';
 import { MarkmapCanvas } from '../file-types/markmap/MarkmapCanvas';
 import { resolveAssetBase } from '../file-types/previewPath';
 import { usePreviewZoom } from '../file-types/markdown/usePreviewZoom';
+import { MARKDOWN_TOOL_RAIL_CLASS, MarkmapRailButton, OutlineRailButton, PresentationRailButton } from './markdownToolRail';
 import { navigateToHeadingId, restoreComponentState, snapshotComponentState } from '../file-types/markdown/headingNav';
 import { computeOutlineSource, computeActiveHeading, mergeOutlineVisibility } from '../file-types/markdown/outlineModel';
 import { useEditorStore } from '@/store/editorStore';
 import { PreviewActiveContext } from '../file-types/markdown/PreviewActiveContext';
-
-// Quiet floating preview tools: bare icons, faint at rest, clearer while the
-// preview pane is hovered (`group/prev` on the pane root), full + hover fill on
-// the button itself. Active state = accent icon at full opacity.
-function previewToolClass(active = false): string {
-  return `flex items-center justify-center w-7 h-7 rounded-[6px] cursor-pointer transition-[opacity,color,background-color] duration-[140ms] hover:opacity-100 hover:bg-hov ${active ? 'opacity-100 text-acc' : 'opacity-35 group-hover/prev:opacity-70 text-t2 hover:text-t1'}`;
-}
 
 /** How long a tab switch holds the restored preview position against late layout. */
 const RESTORE_HOLD_MS = 1500;
@@ -53,6 +45,8 @@ interface PreviewPaneProps {
    * scroll. Defaults to true.
    */
   active?: boolean;
+  /** A source-line jump can own the position instead of the saved scroll. */
+  restoreScroll?: boolean;
   /**
    * ⌘F 预览侧词级高亮：当前查找词（来自 FindBar marks）。null/undefined
    * = 无高亮。仅 markdown 预览消费（MarkdownPreview findText）；其他
@@ -63,15 +57,12 @@ interface PreviewPaneProps {
 
 export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
   function PreviewPane(
-    { activeTab, Preview, vaultRoot, viewMode, previewFlex, onChange, onHeadingClick, active = true, findText = null },
+    { activeTab, Preview, vaultRoot, viewMode, previewFlex, onChange, onHeadingClick, active = true, restoreScroll = true, findText = null },
     ref,
   ) {
     // ponytail: cursor line drives preview scroll-sync in split mode only.
     // In preview-only mode the editor is unmounted, so cursorLine never
     // changes; passing it would scroll to a stale position on tab switch.
-    const cursorSyncPreview = useEditorPrefsStore((s) => s.cursorSyncPreview);
-    const setCursorSyncPreview = useEditorPrefsStore((s) => s.setCursorSyncPreview);
-    const { t } = useTranslation();
     const setPreviewScrollTopForTab = useEditorViewStateStore((s) => s.setPreviewScrollTopForTab);
     // ponytail: the .prev-body scroll container keeps its scrollTop while the
     // pane lives (WorkArea keeps one pane per tab; the version-history view
@@ -83,9 +74,14 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
     // the next tab while the work area still shows this one (it trails the
     // switch by a frame) and while the trailing debounce is pending.
     const bodyRef = useRef<HTMLDivElement | null>(null);
+    // Element state twin of bodyRef (usePreviewZoom takes an element, not a
+    // ref — the live view's CM scroller only exists after mount, so the hook
+    // shares the element-state shape between both call sites).
+    const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
     const setBodyRef = useCallback((el: HTMLDivElement | null) => {
       const prev = bodyRef.current;
       bodyRef.current = el;
+      setBodyEl(el);
       if (typeof ref === 'function') ref(el);
       // Detaching clears the shared ref only if it still points here: when
       // another kept pane takes the ref over, it may have attached first.
@@ -199,7 +195,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
     }, [onHeadingClick]);
     // A hidden pane keeps the cursor values it last had: dropping them to 0
     // would flip MarkdownPreview's sync gaps and re-parse it in the background.
-    const syncLive = viewMode === 'split' && cursorSyncPreview;
+    const syncLive = viewMode === 'split';
     const frozenCursorRef = useRef({ cursorLine: 0, cursorViewportY: 0, editorViewportTop: 0, hasSelection: false });
     const frozen = frozenCursorRef.current;
     const cursorLine = useEditorViewStateStore((s) => !active ? frozen.cursorLine : syncLive ? s.cursorLine : 0);
@@ -207,8 +203,6 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
     const editorViewportTop = useEditorViewStateStore((s) => !active ? frozen.editorViewportTop : syncLive ? s.editorViewportTop : 0);
     const hasSelection = useEditorViewStateStore((s) => !active ? frozen.hasSelection : viewMode === 'split' ? s.hasSelection : false);
     if (active) frozenCursorRef.current = { cursorLine, cursorViewportY, editorViewportTop, hasSelection };
-    const outlineVisible = useEditorViewStateStore((s) => s.outlineVisible);
-    const toggleOutline = useEditorViewStateStore((s) => s.toggleOutline);
     const pendingNavRestore = useEditorViewStateStore((s) => s.pendingNavRestore);
 
     // ponytail: the scroll-hold controller. A restore (tab switch, reader
@@ -298,19 +292,23 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
       useEditorViewStateStore.getState().consumePreviewNav();
       runNavRestore(nav);
     }, [pendingNavRestore, active, activeTab.id, activeTab.path, runNavRestore]); // eslint-disable-line react-hooks/exhaustive-deps
-    const togglePresentationMode = useEditorViewStateStore((s) => s.togglePresentationMode);
     // Markmap preview toggle (markdown only). Default false = normal preview.
-    const [markmapMode, setMarkmapMode] = useState(false);
+    // Store-lifted (PRD §12) so the live view's rail can ENTER markmap
+    // (switch here + turn it on); WorkArea resets it when leaving reading.
+    const markmapMode = useEditorViewStateStore((s) => s.markmapMode);
+    const setMarkmapMode = useEditorViewStateStore((s) => s.setMarkmapMode);
     const [markmapAssetBase, setMarkmapAssetBase] = useState<string | null>(null);
     // In-document find (spec 5.3) lives at the WorkArea level now — editor
     // and preview share the one FindBar, and its Cmd+F listener is bound
     // there. The pane only exposes the markmap flag for that listener
     // (data-markmap on the root below).
-    // ponytail: preview visual zoom (pinch/ctrl+wheel + Cmd±/0) —
-    // preview-only mode: split mode must stay 1:1 with the editor so the
-    // cursor-sync / gap-compensation line grid stays exact.
+    // ponytail: visual zoom (pinch/ctrl+wheel + Cmd±/0) — shared with the
+    // live editing view (same persisted appearanceStore.mdPreviewZoom, so
+    // the value survives a reading ⇄ live round trip). Split mode still
+    // must stay 1:1 with the editor so the cursor-sync / gap-compensation
+    // line grid stays exact.
     const zoomEnabled = active && viewMode === 'preview' && activeTab.fileType === 'markdown' && !markmapMode;
-    usePreviewZoom(zoomEnabled, bodyRef);
+    usePreviewZoom(zoomEnabled, bodyEl);
 
     // Resolve the markdown file's asset base so markmap nodes can inline
     // relative `![](img.png)` references (mirrors MarkdownPreview's own
@@ -357,6 +355,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
       const restoreKey = `${activeTab.id}:${active}`;
       if (lastRestoreKeyRef.current === restoreKey) return;
       lastRestoreKeyRef.current = restoreKey;
+      stopHoldRef.current?.();
       if (!active) return;
       // A pending reader-navigation restore (back/forward, link #fragment)
       // takes priority over the reshow/saved logic — the passive effect
@@ -378,7 +377,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
       // scroller CLAIMS the line — the scroller then owns completing the
       // landing, parse and chunk-mount included).
       const jump = useEditorViewStateStore.getState().pendingDocLineJump;
-      if (jump && jump.path === activeTab.path) {
+      if (!restoreScroll || (jump && jump.path === activeTab.path)) {
         lastShownIdRef.current = activeTab.id;
         return;
       }
@@ -390,7 +389,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
       const saved = reshow ? bodyRef.current?.scrollTop : activeTab.previewScrollTop;
       if (saved === undefined && isMount) return;
       applyScrollHold(saved ?? 0);
-    }, [activeTab.id, active, runNavRestore, applyScrollHold]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [activeTab.id, active, restoreScroll, runNavRestore, applyScrollHold]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ponytail: full-bleed is the DEFAULT (zero host padding — the preview
     // component manages its own padding). Only markdown needs the host's
@@ -438,65 +437,18 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
         data-markmap={activeTab.fileType === 'markdown' && markmapMode ? 'on' : undefined}
         aria-hidden={active ? undefined : true}
       >
-        {/* Preview-mode toggle (markmap) + outline toggle -- markdown only */}
+        {/* Preview-mode toggle (markmap) + outline toggle -- markdown only.
+            Shared with the live view's rail (markdownToolRail): same buttons,
+            same position, so the two panes can't drift apart. */}
         {activeTab.fileType === 'markdown' && (
-          <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex flex-col gap-1.5">
-            <button
-              className={previewToolClass(markmapMode)}
-              onClick={() => setMarkmapMode((v) => !v)}
-              title={markmapMode ? '正常预览' : '思维导图预览'}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
-                <circle cx="8" cy="8" r="1.8" />
-                <circle cx="2.5" cy="3" r="1.4" />
-                <circle cx="13.5" cy="3" r="1.4" />
-                <circle cx="2.5" cy="13" r="1.4" />
-                <circle cx="13.5" cy="13" r="1.4" />
-                <line x1="7" y1="7" x2="3.2" y2="3.8" />
-                <line x1="9" y1="7" x2="12.8" y2="3.8" />
-                <line x1="7" y1="9" x2="3.2" y2="12.2" />
-                <line x1="9" y1="9" x2="12.8" y2="12.2" />
-              </svg>
-            </button>
-            <button
-              className={previewToolClass(outlineVisible)}
-              onClick={toggleOutline}
-              title="大纲"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
-                <line x1="2" y1="3.5" x2="14" y2="3.5" />
-                <line x1="4" y1="6.5" x2="14" y2="6.5" />
-                <line x1="4" y1="9.5" x2="14" y2="9.5" />
-                <line x1="2" y1="12.5" x2="14" y2="12.5" />
-              </svg>
-            </button>
-            <button
-              className={previewToolClass()}
-              onClick={togglePresentationMode}
-              title={t('editor:presentation.enter')}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="1.5" y="2.5" width="13" height="9" rx="1" />
-                <line x1="5.5" y1="7" x2="6.5" y2="7" />
-                <line x1="8.5" y1="7" x2="9.5" y2="7" />
-                <line x1="11.5" y1="7" x2="12" y2="7" />
-                <path d="M 4 14 L 12 14" />
-              </svg>
-            </button>
-            {viewMode === 'split' && (
-              <button
-                className={previewToolClass(cursorSyncPreview)}
-                onClick={() => setCursorSyncPreview(!cursorSyncPreview)}
-                title={cursorSyncPreview ? t('editor:previewToolbar.cursorSyncOn') : t('editor:previewToolbar.cursorSyncOff')}
-              >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="1.5" y="1.5" width="6" height="13" rx="1" />
-                  <rect x="8.5" y="1.5" width="6" height="13" rx="1" />
-                  <line x1="4.5" y1="4.5" x2="4.5" y2="11.5" strokeDasharray="1.6 1.8" />
-                  <line x1="11.5" y1="5.5" x2="11.5" y2="10.5" strokeDasharray="1.6 1.8" />
-                </svg>
-              </button>
-            )}
+          <div className={MARKDOWN_TOOL_RAIL_CLASS}>
+            <MarkmapRailButton
+              group="prev"
+              active={markmapMode}
+              onClick={() => setMarkmapMode(!markmapMode)}
+            />
+            <OutlineRailButton group="prev" />
+            <PresentationRailButton group="prev" />
           </div>
         )}
         <div className="flex-1 flex overflow-hidden">

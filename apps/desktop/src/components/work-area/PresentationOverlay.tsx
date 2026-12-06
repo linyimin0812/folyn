@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { MarkdownPreview } from '../file-types/markdown/MarkdownPreview';
 import { extractHeadings } from '@/utils/markdownUtils';
 import { useEditorViewStateStore } from '@/store/editorViewState';
-import { isTauri } from '@/utils/platform';
+import { usePresentationPetHide } from './usePresentationPetHide';
 
 interface PresentationOverlayProps {
   content: string;
@@ -31,32 +31,9 @@ export function PresentationOverlay({ content, filePath, vaultRoot, onExit }: Pr
     return () => clearTimeout(timer);
   }, []);
 
-  // ponytail: temporarily hide the always-on-top pet OS window for the
-  // presentation; restore via the Rust `show_pet_if_hidden` command (idempotent
-  // NSPanel show) on unmount — JS hide()/show() never touch the tray or the
-  // pet-enabled preference, so the user's setting is preserved.
-  const hidPetRef = useRef(false);
-  useEffect(() => {
-    if (!isTauri()) return;
-    (async () => {
-      try {
-        const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-        const pet = await WebviewWindow.getByLabel('pet');
-        if (!pet || !(await pet.isVisible())) return;
-        await pet.hide();
-        hidPetRef.current = true;
-      } catch {
-        // non-fatal: pet window absent
-      }
-    })();
-    return () => {
-      if (!hidPetRef.current) return;
-      hidPetRef.current = false;
-      import('@tauri-apps/api/core')
-        .then(({ invoke }) => invoke('show_pet_if_hidden').catch(() => {}))
-        .catch(() => {});
-    };
-  }, []);
+  // ponytail: shared with the live fullscreen editor (PRD §13.2) — hides the
+  // pet OS window while the deck is up, restores it on unmount.
+  usePresentationPetHide();
 
   // Focus the scroll container on mount so PgUp/PgDn/Home/End (native
   // scrolling) land here — without this, keys still reach the hidden
@@ -88,7 +65,11 @@ export function PresentationOverlay({ content, filePath, vaultRoot, onExit }: Pr
   }, []);
 
   return (
-    <div className="fixed inset-0 z-[200] bg-bg presentation-mode flex flex-col">
+    // `presentation-overlay` is NOT styling: WorkArea's ⌘F gate queries
+    // this class to refuse find while the deck covers the work area (PRD
+    // §13.2 顺手修复 — the class was missing, so ⌘F opened a find bar buried
+    // under the deck). `presentation-mode` stays for existing CSS hooks.
+    <div className="fixed inset-0 z-[200] bg-bg presentation-mode presentation-overlay flex flex-col">
       <div ref={scrollRef} tabIndex={-1} className="flex-1 overflow-auto outline-none">
         {title && (
           <div className="min-h-screen flex items-center justify-center px-8">

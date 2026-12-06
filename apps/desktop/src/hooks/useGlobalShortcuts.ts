@@ -1,14 +1,14 @@
 // useGlobalShortcuts — document-level keyboard shortcuts (Cmd+S save,
-// Cmd+Shift+F search, focus mode, select-all, cursor-sync toggle, command
+// Cmd+Shift+F search, focus mode, select-all, command
 // palette). Extracted from App.tsx (split-oversized-p1-files).
 //
 // Spec: hook-guidelines.md (effect cleanup).
 
 import { useEffect } from 'react';
-import * as editorIoService from '@/services/editorIoService';import { useEditorStore } from '@/store/editorStore';
+import * as editorIoService from '@/services/editorIoService';
+import { useEditorStore } from '@/store/editorStore';
 import { useSearchStore } from '@/store/searchStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
-import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 import { usePrefsStore, type ShortcutItem } from '@/store/prefsStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useDocLinkHistory } from '@/store/docLinkHistory';
@@ -21,7 +21,8 @@ export function useGlobalShortcuts() {
   // ── Global Ctrl+S / Cmd+S and Cmd+Shift+F ──
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      const saveKey = e.key.toLowerCase() === 's' || (e.isComposing && e.key === 'Process' && e.code === 'KeyS');
+      if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && saveKey) {
         e.preventDefault();
         const activeTabId = useEditorStore.getState().activeTabId;
         if (activeTabId) {
@@ -70,8 +71,7 @@ export function useGlobalShortcuts() {
       }
       // View mode cycle — default Cmd/Ctrl+Shift+Space, rebindable via
       // Settings → Shortcuts (prefsStore `cycleViewMode` entry). Steps the
-      // active file through the modes its provider offers, in the topbar's
-      // order (edit → split → preview), wrapping at the end.
+      // active file through the modes its provider offers, in topbar order.
       const cycleViewModeShortcut = usePrefsStore
         .getState()
         .shortcuts.find((s: ShortcutItem) => s.id === 'cycleViewMode');
@@ -95,17 +95,6 @@ export function useGlobalShortcuts() {
           e.preventDefault();
           el.select();
         }
-      }
-      // Cursor sync toggle — default Cmd/Ctrl+Shift+I, rebindable via
-      // Settings → Shortcuts (prefsStore `cursorSync` entry). Toggles preview
-      // cursor-sync (scroll + highlight) in split mode. Default on.
-      const cursorSyncShortcut = usePrefsStore
-        .getState()
-        .shortcuts.find((s: ShortcutItem) => s.id === 'cursorSync');
-      if (cursorSyncShortcut && eventMatchesShortcut(e, cursorSyncShortcut.keys)) {
-        e.preventDefault();
-        const { cursorSyncPreview, setCursorSyncPreview } = useEditorPrefsStore.getState();
-        setCursorSyncPreview(!cursorSyncPreview);
       }
       // Cmd/Ctrl+P (no Shift) toggles the command palette. Shift is reserved
       // (e.g. Cmd+Shift+P / Cmd+Shift+F), so this branch only fires without it.

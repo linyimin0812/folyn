@@ -4,6 +4,8 @@ import { Topbar } from './Topbar';
 import { useNavStore } from '@/store/navStore';
 import { useTerminalStore } from '@/store/terminalStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
+import { useEditorStore } from '@/store/editorStore';
+import type { FileTab } from '@/store/editorStore';
 
 vi.mock('@/components/editor/ExportMenu', () => ({
   ExportMenu: () => null,
@@ -22,6 +24,7 @@ beforeEach(() => {
   useNavStore.setState({ currentPage: 'editor' });
   useTerminalStore.setState({ sessions: [], activeId: null });
   useEditorViewStateStore.setState({ terminalPanelVisible: false, terminalInRightDock: false });
+  useEditorStore.setState({ tabs: [], activeTabId: null, viewMode: 'split' });
 });
 
 afterEach(() => cleanup());
@@ -55,5 +58,30 @@ describe('Topbar terminal icon', () => {
     fireEvent.click(screen.getByTitle('展开终端'));
     expect(useTerminalStore.getState().sessions).toHaveLength(1);
     expect(useEditorViewStateStore.getState().terminalPanelVisible).toBe(true);
+  });
+});
+
+describe('Topbar markdown live mode', () => {
+  // PRD §12: the live-only Topbar outline button was removed — the outline
+  // toggle lives in the per-pane floating tool rail (markdownToolRail) in
+  // BOTH the reading and live views. Regression guard: no outline button in
+  // the Topbar even with a markdown tab shown in live mode.
+  it('renders no outline button in live mode (moved to the pane rail)', () => {
+    useEditorStore.setState({
+      tabs: [{
+        id: 'm1', name: 'doc.md', path: '/vault/doc.md', content: '# Doc', isDirty: false,
+        fileType: 'markdown', activity: 'files', viewMode: 'live',
+      } as FileTab[]],
+      activeTabId: 'm1',
+      viewMode: 'live',
+    });
+
+    render(<Topbar />);
+    // The button is gone entirely — not even in live mode with a markdown tab
+    // active (the exact condition the old Topbar button rendered under).
+    expect(screen.queryByTitle('大纲')).toBeNull();
+    expect(screen.queryByLabelText('大纲')).toBeNull();
+    // Sanity: the Topbar itself rendered (terminal action present).
+    expect(screen.getByTitle('打开终端')).toBeTruthy();
   });
 });

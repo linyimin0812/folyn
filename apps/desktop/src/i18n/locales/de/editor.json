@@ -1,4 +1,12 @@
 {
+  "livePreview": {
+    "editSource": "Quelltext bearbeiten",
+    "tablePreview": "Tabellenvorschau",
+    "renderError": "Die Vorschau konnte nicht gerendert werden",
+    "tableConflict": "Diese Tabelle wurde geändert. Kopiere oder verwerfe deinen Entwurf, um fortzufahren.",
+    "tableDiscard": "Zellenentwurf verwerfen",
+    "tableCell": "Zeile {{row}}, Spalte {{column}}"
+  },
   "export": {
     "title": "Exportieren",
     "source": {
@@ -291,13 +299,17 @@
       "customColor": "Benutzerdefinierte Farbe…"
     }
   },
-  "previewToolbar": {
-    "cursorSyncOn": "Cursor-Sync deaktivieren",
-    "cursorSyncOff": "Cursor-Sync aktivieren"
-  },
   "presentation": {
     "enter": "Präsentationsmodus (Strg/Cmd+Umschalt+F5)",
-    "exitHint": "Drücken Sie ESC, um den Vollbildmodus zu verlassen"
+    "exitHint": "Drücken Sie ESC, um den Vollbildmodus zu verlassen",
+    "exitHintLive": "Drücke Esc, um den Vollbild-Editor zu verlassen"
+  },
+  "markmap": {
+    "mindmap": "Mindmap-Ansicht",
+    "normal": "Normale Ansicht"
+  },
+  "outline": {
+    "toggle": "Gliederung"
   },
   "markdownPaste": {
     "convertTitle": "Markdown erkannt",

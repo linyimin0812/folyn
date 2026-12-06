@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // Mock the editor-layer dependencies the service routes through. The service
 // reads/writes editorStore via getState/setState and chains out to vaultStore,
@@ -94,6 +94,7 @@ import {
   openExternalFile,
 } from './editorIoService';
 import { flushAllAutoSaves } from '@/store/editorAutoSave';
+import { setActiveEditorHandle } from './editorHandleRegistry';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -107,6 +108,8 @@ beforeEach(() => {
   toastPushes.length = 0;
   addFileMock.mockClear();
 });
+
+afterEach(() => setActiveEditorHandle(null));
 
 describe('editorIoService — signatures exist', () => {
   it('exports the IO functions', () => {
@@ -148,6 +151,56 @@ describe('editorIoService.saveFile', () => {
   it('is a no-op when the tab is absent', async () => {
     await saveFile('missing');
     expect(setStateMock).not.toHaveBeenCalled();
+  });
+
+  it('saves the final composed text when requested during composition', async () => {
+    const { externalFileProvider } = await import('@/services/externalFileProvider');
+    const path = '/Users/x/review.md';
+    const tab = { id: `ext:${path}`, name: 'review.md', path, content: '10 秒', isDirty: true, fileType: 'markdown', activity: 'files' };
+    editorState.tabs = [tab];
+    let finish!: (committed: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => { finish = resolve; });
+    setActiveEditorHandle({ getView: () => null, getScrollDOM: () => null, replaceContent: vi.fn(), commitPendingEdit: () => pending }, tab.id);
+
+    const saved = saveFile(tab.id);
+    await Promise.resolve();
+    expect(externalFileProvider.writeFile).not.toHaveBeenCalled();
+
+    editorState.tabs = [{ ...tab, content: '三十秒' }];
+    finish(true);
+    await saved;
+    expect(vi.mocked(externalFileProvider.writeFile).mock.calls).toEqual([[path, '三十秒']]);
+  });
+
+  it('serializes overlapping saves and preserves dirty state until the current revision is written', async () => {
+    const { externalFileProvider } = await import('@/services/externalFileProvider');
+    const path = '/Users/x/review.md';
+    const tab = { id: `ext:${path}`, name: 'review.md', path, content: '10 s', isDirty: true, fileType: 'markdown', activity: 'files' };
+    editorState.tabs = [tab];
+    let finishWrite!: () => void;
+    const slowWrite = new Promise<void>((resolve) => { finishWrite = resolve; });
+    const writeFile = vi.mocked(externalFileProvider.writeFile);
+    writeFile.mockImplementationOnce(() => slowWrite).mockResolvedValueOnce(undefined);
+
+    const dirtyAfterWrite: boolean[] = [];
+    const apply = (update: (state: typeof editorState) => Pick<typeof editorState, 'tabs'>) => {
+      editorState.tabs = update(editorState).tabs;
+      dirtyAfterWrite.push(editorState.tabs[0].isDirty);
+    };
+    setStateMock.mockImplementationOnce(apply).mockImplementationOnce(apply);
+
+    const first = saveFile(tab.id);
+    await Promise.resolve();
+    editorState.tabs = [{ ...tab, content: '30 s' }];
+    const second = saveFile(tab.id);
+    await Promise.resolve();
+    expect(writeFile).toHaveBeenCalledTimes(1);
+
+    finishWrite();
+    await Promise.all([first, second]);
+    expect(writeFile.mock.calls).toEqual([[path, '10 s'], [path, '30 s']]);
+    expect(dirtyAfterWrite).toEqual([true, false]);
+    expect(editorState.tabs[0].content).toBe('30 s');
   });
 });
 
@@ -235,7 +288,7 @@ describe('editorIoService.openExternalPaths', () => {
   });
 
   // PRD 11-28-editor-empty-open-and-demo — opts.viewMode forwarding.
-  it('forwards opts.viewMode to openFile for the FILE branch (new tab opens split)', async () => {
+  it('forwards opts.viewMode to openFile for the FILE branch (new tab opens live)', async () => {
     const { externalFileProvider } = await import('@/services/externalFileProvider');
     (externalFileProvider.readFile as ReturnType<typeof vi.fn>).mockResolvedValue('# demo');
     // Earlier tests may spy this to undefined — re-stub (see comment in
@@ -245,13 +298,13 @@ describe('editorIoService.openExternalPaths', () => {
       id: 'markdown', needsFileContent: true, deserialize: (r: string) => r, serialize: (c: string) => c,
     });
 
-    const n = await openExternalPaths(['/Users/x/demo.md'], { viewMode: 'split' });
+    const n = await openExternalPaths(['/Users/x/demo.md'], { viewMode: 'live' });
 
     expect(n).toBe(1);
     expect(editorState.addTab).toHaveBeenCalledTimes(1);
     const tab = (editorState.addTab as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(tab.viewMode).toBe('split');
-    expect(setStateMock).toHaveBeenCalledWith({ viewMode: 'split' });
+    expect(tab.viewMode).toBe('live');
+    expect(setStateMock).toHaveBeenCalledWith({ viewMode: 'live' });
   });
 
   it('without opts, openFile receives no options object (legacy behavior byte-identical)', async () => {

@@ -1,12 +1,19 @@
 /**
  * View-mode icons shared by the top bar's mode segment and any other surface
- * that offers the same edit / split / preview switch. One definition, so the
+ * that offers the same view-mode switch. One definition, so the
  * glyphs never drift between the top bar and an extension-hosted file view.
  */
 
 import type { ViewMode } from 'folyn-extension-sdk';
 
 export const VIEW_MODE_ICONS: Record<ViewMode, React.ReactNode> = {
+  live: (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9.5 2.25H4A1.75 1.75 0 0 0 2.25 4v8A1.75 1.75 0 0 0 4 13.75h8A1.75 1.75 0 0 0 13.75 12v-.75" />
+      <path d="M5.1 5.9h3.2M5.1 9.5h3.2" />
+      <path d="M11 4h3M12.5 4v5M11 9h3" />
+    </svg>
+  ),
   split: (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
       <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
@@ -32,8 +39,9 @@ export const VIEW_MODE_ICONS: Record<ViewMode, React.ReactNode> = {
     </svg>
   ),
   source: (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
-      <path d="M5 3L1 8l4 5M11 3l4 5-4 5" />
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4.75 4.5 1.5 8l3.25 3.5M11.25 4.5 14.5 8l-3.25 3.5" />
+      <path d="m9.5 3.25-3 9.5" />
     </svg>
   ),
 };

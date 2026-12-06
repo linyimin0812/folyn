@@ -1,4 +1,12 @@
 {
+  "livePreview": {
+    "editSource": "ソースを編集",
+    "tablePreview": "表をプレビュー",
+    "renderError": "プレビューを表示できません",
+    "tableConflict": "表が変更されました。続行するには下書きをコピーするか破棄してください。",
+    "tableDiscard": "セルの下書きを破棄",
+    "tableCell": "{{row}} 行目、{{column}} 列目"
+  },
   "export": {
     "title": "エクスポート",
     "source": {
@@ -291,13 +299,17 @@
       "customColor": "カスタム色…"
     }
   },
-  "previewToolbar": {
-    "cursorSyncOn": "カーソル同期をオフ",
-    "cursorSyncOff": "カーソル同期をオン"
-  },
   "presentation": {
     "enter": "プレゼンテーションモード (Ctrl/Cmd+Shift+F5)",
-    "exitHint": "全画面モードを終了するには ESC を押してください"
+    "exitHint": "全画面モードを終了するには ESC を押してください",
+    "exitHintLive": "Esc キーで全画面編集を終了"
+  },
+  "markmap": {
+    "mindmap": "マインドマップ表示",
+    "normal": "通常表示"
+  },
+  "outline": {
+    "toggle": "アウトライン"
   },
   "markdownPaste": {
     "convertTitle": "Markdownが検出されました",

@@ -28,6 +28,8 @@
     "open": "打开终端"
   },
   "viewMode": {
+    "live": "实时编辑",
+    "reading": "阅读",
     "split": "分屏",
     "edit": "编辑",
     "preview": "预览",

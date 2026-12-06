@@ -6,7 +6,7 @@ import {
 } from '@/store/editorStore';
 import { useDiffReviewStore } from '@/store/diffReviewStore';
 import { useVaultStore } from '@/store/vaultStore';
-import { getHandlerById, getDefaultMode, usesShellEditor } from "@/components/file-types/registry";
+import { getHandlerById, getDefaultMode, getSupportedModes, usesShellEditor } from "@/components/file-types/registry";
 import { suppressWatcherFor } from '@/utils/fileWatcher';
 import { externalFileProvider } from '@/services/externalFileProvider';
 import { isExternalPath } from '@/utils/isExternalPath';
@@ -23,6 +23,7 @@ import {
   loadExternalOpenTabs,
 } from '@/store/editorPersistence';
 import { snapshot as snapshotVersion } from '@/services/versionHistory';
+import { commitActiveEditorEdit, runAfterActiveEditorEdit } from '@/services/editorHandleRegistry';
 import { resolveBasePath } from '@/utils/pathResolver';
 import { isTauri } from '@/utils/platform';
 
@@ -64,6 +65,22 @@ async function writeRawContent(filePath: string, content: string): Promise<void>
   await useVaultStore.getState().writeFile(filePath, content);
 }
 
+/** Normalize a persisted per-tab viewMode against the handler's current
+ *  modes. A saved mode can outlive the provider that offered it (markdown's
+ *  `split` was removed — every pre-upgrade split-mode md tab persists it);
+ *  an unsupported mode resolves to NO mode in WorkArea (blank pane), so the
+ *  restore/open paths map it to the handler's default. Undefined (legacy
+ *  sessions before per-tab modes) also lands on the default — the same
+ *  semantics openFile's existing-tab branch already used. */
+function normalizeRestoredViewMode(
+  mode: ViewMode | undefined,
+  fileType: string,
+): ViewMode | undefined {
+  const handler = getHandlerById(fileType);
+  if (mode && getSupportedModes(handler).includes(mode)) return mode;
+  return getDefaultMode(handler);
+}
+
 /** Open a file from the vault (reads content via VaultStore). */
 export async function openFile(
   filePath: string,
@@ -89,7 +106,7 @@ export async function openFile(
      *  background is false. */
     insertAfterTabId?: string;
     /** Initial view mode for a NEW tab — overrides the handler's default
-     *  (e.g. a freshly created .md opens split instead of preview). Only
+     *  (e.g. a freshly created .md opens in live mode). Only
      *  consulted when the tab is created; re-opening an existing tab always
      *  restores that tab's saved viewMode. */
     viewMode?: ViewMode;
@@ -122,6 +139,14 @@ export async function openFile(
     tabId = baseTabId;
   }
 
+  const canActivate = () => {
+    const activeTabId = get().activeTabId;
+    return options?.background === true || activeTabId === tabId || commitActiveEditorEdit(activeTabId);
+  };
+  const initialActivation = canActivate();
+  if (initialActivation !== true && !(await initialActivation)) return;
+  assertVault();
+
   const existing = get().tabs.find((t) => t.id === tabId);
   if (existing) {
     // Re-detect file type: a newly installed extension may now handle this
@@ -139,6 +164,8 @@ export async function openFile(
       try {
         const handler = getHandlerById(correctFileType);
         const raw = await (options?.readText ? options.readText() : readRawContent(filePath));
+        const activation = canActivate();
+        if (activation !== true && !(await activation)) return;
         assertVault();
         const content = handler?.deserialize ? handler.deserialize(raw) : raw;
         set((state) => ({
@@ -149,6 +176,8 @@ export async function openFile(
         }));
       } catch (err) {
         console.error('[EditorStore] Failed to reload content for existing tab:', err);
+        const activation = canActivate();
+        if (activation !== true && !(await activation)) return;
         assertVault();
         set((state) => ({
           activeTabId: existing.id,
@@ -170,10 +199,17 @@ export async function openFile(
       set({ activeTabId: existing.id });
     }
     // Auto-switch to appropriate view mode — tab's saved mode takes priority
-    const handler = getHandlerById(correctFileType);
-    const targetMode = existing.viewMode ?? getDefaultMode(handler);
+    // (normalized: a mode the handler no longer offers would render a blank
+    // pane, so a stale saved mode falls back to the handler default and the
+    // tab's field is rewritten to keep the invariant for later activations).
+    const targetMode = normalizeRestoredViewMode(existing.viewMode, correctFileType);
     if (targetMode) {
       set({ viewMode: targetMode });
+      if (existing.viewMode !== targetMode) {
+        set((state) => ({
+          tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, viewMode: targetMode } : t)),
+        }));
+      }
     }
     return;
   }
@@ -188,10 +224,12 @@ export async function openFile(
       content = handler.deserialize ? handler.deserialize(raw) : raw;
       console.log(`[EditorStore] openFile: ${filePath} type=${fileType} content=${content.length} chars`);
     }
+    const activation = canActivate();
+    if (activation !== true && !(await activation)) return;
     assertVault();
     // PRD 11-28: initial mode = caller override ?? handler default. Opening an
     // existing md file defaults to preview (handler default); a freshly
-    // created md passes `viewMode: 'split'` (SidebarActions.confirmNewItem).
+    // created md passes `viewMode: 'live'` (SidebarActions.confirmNewItem).
     const initialMode = options?.viewMode ?? getDefaultMode(handler);
     const newTab: FileTab = {
       id: tabId,
@@ -241,42 +279,58 @@ export async function openFile(
 
 /** Open a new browser tab (web tab in the files work area) and surface it. */
 export function openBrowserTab(url: string = BROWSER_HOME_URL): void {
-  useEditorStore.getState().openWebTab(url);
-  useEditorStore.setState({ activePanel: 'files' });
+  const { activeTabId } = useEditorStore.getState();
+  runAfterActiveEditorEdit(activeTabId, () => {
+    useEditorStore.getState().openWebTab(url);
+    useEditorStore.setState({ activePanel: 'files' });
+  });
 }
 
-/** Save the active tab's content to the vault. */
-export async function saveFile(tabId: string): Promise<void> {
-  const get = useEditorStore.getState;
-  const set = useEditorStore.setState;
-  const tab = get().tabs.find((t) => t.id === tabId);
+const pendingFileSaves = new Map<string, Promise<void>>();
+
+/** Save a snapshot of the tab. Writes to the same file finish in request order. */
+export async function saveFile(tabId: string, options?: { commitPendingEdit?: boolean }): Promise<void> {
+  const committed = options?.commitPendingEdit === false || commitActiveEditorEdit(tabId);
+  if (committed !== true && !(await committed)) return;
+  const tab = useEditorStore.getState().tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  const external = isExternalPath(tab.path);
+  const vaultId = useVaultStore.getState().activeVaultId;
+  const key = JSON.stringify([external ? null : vaultId, tab.path]);
+  const sameVault = () => external || useVaultStore.getState().activeVaultId === vaultId;
+
+  const save = async () => {
+    if (!sameVault()) return;
+    try {
+      suppressWatcherFor(tab.path);
+      const handler = getHandlerById(tab.fileType);
+      const output = handler?.serialize ? handler.serialize(tab.content) : tab.content;
+      await writeRawContent(tab.path, output);
+      if (!sameVault()) return;
+      useEditorStore.setState((state) => ({
+        tabs: state.tabs.map((current) => {
+          if (current.path !== tab.path || current.fileType !== tab.fileType) return current;
+          if (current.id === tabId) {
+            return current.content === tab.content ? { ...current, isDirty: false } : current;
+          }
+          // Dirty siblings keep their independent edits.
+          return current.isDirty ? current : { ...current, content: tab.content };
+        }),
+      }));
+      void maybeSnapshotVersion(tab).catch((err) => {
+        console.warn('[EditorStore] version snapshot failed:', err);
+      });
+    } catch (err) {
+      console.error('[EditorStore] saveFile failed:', err);
+    }
+  };
+
+  const pending = (pendingFileSaves.get(key) ?? Promise.resolve()).then(save);
+  pendingFileSaves.set(key, pending);
   try {
-    suppressWatcherFor(tab.path);
-    const handler = getHandlerById(tab.fileType);
-    const output = handler?.serialize ? handler.serialize(tab.content) : tab.content;
-    await writeRawContent(tab.path, output);
-    set((state) => ({
-      tabs: state.tabs.map((t) => {
-        if (t.id === tabId) return { ...t, isDirty: false };
-        // Spec 6.2 — duplicate tabs of the same document: a save from one
-        // tab lands on disk, so refresh non-dirty siblings' content from
-        // the saved buffer (dirty siblings keep the user's uncommitted
-        // edits — their save will overwrite the file, not this one).
-        if (t.path === tab.path && !t.isDirty && t.fileType === tab.fileType) {
-          return { ...t, content: tab.content };
-        }
-        return t;
-      }),
-    }));
-    // PR2: best-effort version-history snapshot. Never fails the save —
-    // version history is a secondary affordance; the user's primary intent
-    // (saving) has already succeeded at this point.
-    void maybeSnapshotVersion(tab).catch((err) => {
-      console.warn('[EditorStore] version snapshot failed:', err);
-    });
-  } catch (err) {
-    console.error('[EditorStore] saveFile failed:', err);
+    await pending;
+  } finally {
+    if (pendingFileSaves.get(key) === pending) pendingFileSaves.delete(key);
   }
 }
 
@@ -294,13 +348,15 @@ export async function saveFile(tabId: string): Promise<void> {
  * paths where a snapshot is unwanted (e.g. closing a deleted file).
  */
 export function closeTab(tabId: string): void {
-  const tab = useEditorStore.getState().tabs.find((t) => t.id === tabId);
-  if (tab) {
-    void maybeSnapshotVersion(tab).catch((err) => {
-      console.warn('[EditorStore] version snapshot on close failed:', err);
-    });
-  }
-  useEditorStore.getState().closeTab(tabId);
+  runAfterActiveEditorEdit(tabId, () => {
+    const tab = useEditorStore.getState().tabs.find((t) => t.id === tabId);
+    if (tab) {
+      void maybeSnapshotVersion(tab).catch((err) => {
+        console.warn('[EditorStore] version snapshot on close failed:', err);
+      });
+    }
+    useEditorStore.getState().closeTab(tabId);
+  });
 }
 
 /**
@@ -384,7 +440,7 @@ export async function restoreOpenTabs(): Promise<void> {
         isDirty: false,
         fileType: 'web',
         activity: restoredActivity,
-        viewMode: tabInfo.viewMode,
+        viewMode: normalizeRestoredViewMode(tabInfo.viewMode, 'web'),
       };
       set((state) => ({
         tabs: [...state.tabs, newTab],
@@ -421,7 +477,7 @@ export async function restoreOpenTabs(): Promise<void> {
           cursorCol: tabInfo.cursorCol,
           editorScrollTop: tabInfo.editorScrollTop,
           previewScrollTop: tabInfo.previewScrollTop,
-          viewMode: tabInfo.viewMode,
+          viewMode: normalizeRestoredViewMode(tabInfo.viewMode, fileType),
           readingHeading: tabInfo.readingHeading,
         };
         set((state) => ({
@@ -549,7 +605,7 @@ async function restoreExternalTabs(): Promise<void> {
         cursorCol: tabInfo.cursorCol,
         editorScrollTop: tabInfo.editorScrollTop,
         previewScrollTop: tabInfo.previewScrollTop,
-        viewMode: tabInfo.viewMode,
+        viewMode: normalizeRestoredViewMode(tabInfo.viewMode, fileType),
         readingHeading: tabInfo.readingHeading,
       };
       set((state) => ({ tabs: [...state.tabs, newTab] }));

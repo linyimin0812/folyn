@@ -28,6 +28,8 @@
     "open": "Abrir terminal"
   },
   "viewMode": {
+    "live": "Edición en directo",
+    "reading": "Lectura",
     "split": "Dividir",
     "edit": "Editar",
     "preview": "Vista previa",

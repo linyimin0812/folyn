@@ -1,4 +1,12 @@
 {
+  "livePreview": {
+    "editSource": "编辑源码",
+    "tablePreview": "预览表格",
+    "renderError": "无法渲染预览",
+    "tableConflict": "表格已更改。复制或放弃草稿后继续。",
+    "tableDiscard": "放弃单元格草稿",
+    "tableCell": "第 {{row}} 行，第 {{column}} 列"
+  },
   "export": {
     "title": "导出",
     "source": {
@@ -298,13 +306,17 @@
       "customColor": "自定义颜色…"
     }
   },
-  "previewToolbar": {
-    "cursorSyncOn": "关闭光标同步",
-    "cursorSyncOff": "开启光标同步"
-  },
   "presentation": {
     "enter": "演示模式 (Ctrl/Cmd+Shift+F5)",
-    "exitHint": "若要退出全屏模式，请按 ESC"
+    "exitHint": "若要退出全屏模式，请按 ESC",
+    "exitHintLive": "按 Esc 退出全屏编辑"
+  },
+  "markmap": {
+    "mindmap": "思维导图预览",
+    "normal": "正常预览"
+  },
+  "outline": {
+    "toggle": "大纲"
   },
   "markdownPaste": {
     "convertTitle": "检测到 Markdown",

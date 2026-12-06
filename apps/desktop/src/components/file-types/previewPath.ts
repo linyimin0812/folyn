@@ -50,10 +50,18 @@ export async function resolveAssetBase(filePath: string, vaultRoot: string): Pro
   if (isExternalPath(filePath)) {
     const abs = await resolvePreviewPath(filePath, vaultRoot);
     const idx = Math.max(abs.lastIndexOf('/'), abs.lastIndexOf('\\'));
-    return idx > 0 ? abs.substring(0, idx) : abs;
+    if (idx === 0 || (idx === 2 && /^[A-Za-z]:/.test(abs))) return abs.slice(0, idx + 1);
+    return idx > 0 ? abs.slice(0, idx) : abs;
   }
   const base = await resolveBasePath(vaultRoot);
   const { join } = await import('@tauri-apps/api/path');
   const fileDir = (filePath.includes('/') || filePath.includes('\\')) ? filePath.substring(0, Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))) : '';
   return fileDir ? join(base, fileDir) : base;
+}
+
+/** Resolve an on-disk asset reference from a document's own directory. */
+export async function resolveAssetRef(ref: string, filePath: string, vaultRoot: string): Promise<string> {
+  if (isExternalPath(ref)) return resolveAbsolutePath(ref);
+  const { join } = await import('@tauri-apps/api/path');
+  return join(await resolveAssetBase(filePath, vaultRoot), ref);
 }

@@ -149,10 +149,6 @@
       "label": "Auto save",
       "description": "Auto-save the current document every 5s"
     },
-    "cursorSyncPreview": {
-      "label": "Cursor sync preview",
-      "description": "Scroll the preview to the block matching the editor cursor in split mode"
-    },
     "linkOpenMode": {
       "label": "Link open mode",
       "description": "Default behavior when clicking a link",
@@ -176,9 +172,8 @@
       "code": "Inline code",
       "link": "Insert link",
       "togglePetPanel": "Open pet panel",
-      "cursorSync": "Cursor sync",
       "presentationMode": "Presentation mode",
-      "cycleViewMode": "Cycle view mode (edit / split / preview)",
+      "cycleViewMode": "Cycle view mode",
       "previewZoomIn": "Preview zoom in",
       "previewZoomOut": "Preview zoom out",
       "previewZoomReset": "Reset preview zoom"

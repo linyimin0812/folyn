@@ -1,4 +1,12 @@
 {
+  "livePreview": {
+    "editSource": "Editar código fuente",
+    "tablePreview": "Vista previa de la tabla",
+    "renderError": "No se pudo renderizar la vista previa",
+    "tableConflict": "Esta tabla cambió. Copia o descarta el borrador para continuar.",
+    "tableDiscard": "Descartar borrador de la celda",
+    "tableCell": "Fila {{row}}, columna {{column}}"
+  },
   "export": {
     "title": "Exportar",
     "source": {
@@ -291,13 +299,17 @@
       "customColor": "Color personalizado…"
     }
   },
-  "previewToolbar": {
-    "cursorSyncOn": "Desactivar sincronización del cursor",
-    "cursorSyncOff": "Activar sincronización del cursor"
-  },
   "presentation": {
     "enter": "Modo presentación (Ctrl/Cmd+Shift+F5)",
-    "exitHint": "Pulse ESC para salir del modo de pantalla completa"
+    "exitHint": "Pulse ESC para salir del modo de pantalla completa",
+    "exitHintLive": "Pulsa Esc para salir de la edición a pantalla completa"
+  },
+  "markmap": {
+    "mindmap": "Vista de mapa mental",
+    "normal": "Vista normal"
+  },
+  "outline": {
+    "toggle": "Esquema"
   },
   "markdownPaste": {
     "convertTitle": "Markdown detectado",

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { registerFileTypeHandler } from '@/components/file-types/registry';
 import {
   registerCommand,
   registerCommands,
@@ -25,6 +26,7 @@ const {
   exportHtmlMock,
   requestNewItemMock,
   toggleFocusModeMock,
+  modeTab,
 } = vi.hoisted(() => ({
   toggleThemeMock: vi.fn(),
   setCurrentPageMock: vi.fn(),
@@ -35,6 +37,7 @@ const {
   exportHtmlMock: vi.fn(),
   requestNewItemMock: vi.fn(),
   toggleFocusModeMock: vi.fn(),
+  modeTab: { id: 'vault:note.md', fileType: 'markdown' },
 }));
 
 vi.mock('@/store/navStore', () => ({
@@ -60,6 +63,8 @@ vi.mock('@/store/editorStore', () => ({
     getState: () => ({
       setActivePanel: setActivePanelMock,
       setViewMode: setViewModeMock,
+      activeTabId: modeTab.id,
+      tabs: [modeTab],
     }),
   },
 }));
@@ -91,6 +96,15 @@ vi.mock('./newItemBridge', () => ({
 // import it to assert the inbox command's invoke payload.
 import { invoke } from '@tauri-apps/api/core';
 const invokeMock = invoke as unknown as import('vitest').Mock;
+registerFileTypeHandler({
+  id: 'markdown',
+  extensions: ['md'],
+  modes: [
+    { id: 'preview', kind: 'component', component: () => null },
+    { id: 'live', kind: 'shell-editor' },
+    { id: 'edit', kind: 'shell-editor' },
+  ],
+});
 
 function makeCommand(id: string, run: () => void = vi.fn()): Command {
   return { id, title: id, category: 'action', run };
@@ -196,9 +210,10 @@ describe('commandRegistry — registerBuiltinCommands', () => {
       'panel.files',
       'panel.settings',
       'panel.translation',
-      'mode.split',
-      'mode.edit',
       'mode.preview',
+      'mode.live',
+      'mode.edit',
+      'mode.split',
     ]);
   });
 
@@ -228,10 +243,16 @@ describe('commandRegistry — registerBuiltinCommands', () => {
     expect(openPanelMock).toHaveBeenCalledTimes(1);
   });
 
-  it('mode.preview sets the editor view mode', async () => {
+  it('sets supported Markdown modes and rejects a split command on Markdown', async () => {
     registerBuiltinCommands();
+    expect(getCommand('mode.preview')?.title).toBe('View: Reading');
+    expect(getCommand('mode.split')?.enabled?.()).toBe(false);
+    await runCommand('mode.split');
+    expect(setViewModeMock).not.toHaveBeenCalled();
     await runCommand('mode.preview');
     expect(setViewModeMock).toHaveBeenCalledWith('preview');
+    await runCommand('mode.live');
+    expect(setViewModeMock).toHaveBeenCalledWith('live');
   });
 
   it('action.toggle-focus-mode switches to editor page and toggles focus mode', async () => {

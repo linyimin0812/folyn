@@ -1,0 +1,422 @@
+import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { useMermaidSvg } from '@folyn/container-extensions';
+import { syntaxTree } from '@codemirror/language';
+import { RangeSet, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
+import { renderMarkdownBody } from '@/components/file-types/markdown/markdownPipeline';
+import { buildPreviewComponentMap } from '@/components/file-types/markdown/previewComponentMap';
+import { readSourceWidth } from '@/components/file-types/markdown/mediaResize';
+import { resolveAssetBase, resolveAssetRef } from '@/components/file-types/previewPath';
+import i18n from '@/i18n';
+import { renderMarkdownToReact } from '@/services/markdown/renderMarkdown';
+import { useVaultStore } from '@/store/vaultStore';
+import { isInlineDiffActive } from './InlineDiffExtension';
+import { markdownFrontmatterEnd } from './MarkdownLivePreviewExtension';
+import { findMathSegmentsInWindow } from './MarkdownMathExtension';
+import { activeContainerBlocks } from './markdownLiveContainers';
+
+interface SourceRange { from: number; to: number }
+
+type BlockPreviewRange = SourceRange & {
+  block: boolean;
+} & (
+  | { kind: 'math' }
+  | { kind: 'image'; width: number | null }
+  | { kind: 'mermaid'; diagram: string; width: number | null }
+  | { kind: 'code'; language: string; lineCount: number }
+  | { kind: 'container'; base: number }
+);
+type BlockPreview = BlockPreviewRange & { source: string };
+
+function LiveDiagram({ source, width }: { source: string; width: number | null }) {
+  const { svg, error } = useMermaidSvg(source);
+  const [asset, setAsset] = useState<{ svg: string; url: string; width?: number } | null>(null);
+  useEffect(() => {
+    if (!svg) return;
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+    const intrinsicWidth = Number(root.getAttribute('viewBox')?.trim().split(/[\s,]+/)[2]);
+    setAsset({ svg, url, width: intrinsicWidth > 0 ? intrinsicWidth : undefined });
+    return () => URL.revokeObjectURL(url);
+  }, [svg]);
+  if (error) return createElement('div', { className: 'docmd-diagram-error', role: 'status' },
+    createElement('pre', { className: 'docmd-diagram-error-message cm-live-block-error' }, error),
+    createElement('pre', { className: 'docmd-diagram-source' }, createElement('code', null, source)),
+  );
+  if (!asset || asset.svg !== svg) {
+    return createElement('div', { className: 'docmd-diagram-loading', role: 'status' }, i18n.t('common:common.renderingDiagram'));
+  }
+  return createElement('div', { className: 'docmd-diagram', style: width ? { width } : undefined },
+    createElement('img', {
+      src: asset.url, alt: 'Mermaid', className: 'cm-live-diagram',
+      width: asset.width, style: width ? { width: '100%' } : undefined,
+    }),
+  );
+}
+
+function LiveImage({ filePath, src, alt, width }: { filePath: string; src?: string; alt?: string; width: number | null }) {
+  const vaultRoot = useVaultStore((state) => state.currentVault?.basePath ?? '');
+  const [resolved, setResolved] = useState<{ source: string; url: string } | null>(null);
+  const remote = src && /^(?:https?:|data:image\/)/i.test(src) ? src : undefined;
+
+  useEffect(() => {
+    if (!src || remote) return;
+    let active = true;
+    void Promise.resolve()
+      .then(() => resolveAssetRef(decodeURIComponent(src), filePath, vaultRoot))
+      .then((path) => {
+        if (active) setResolved({ source: src, url: convertFileSrc(path) });
+      })
+      .catch(() => {
+        if (active) setResolved({ source: src, url: '' });
+      });
+    return () => { active = false; };
+  }, [filePath, remote, src, vaultRoot]);
+
+  const url = remote ?? (resolved?.source === src ? resolved?.url : undefined);
+  return url ? createElement('img', { src: url, alt, loading: 'lazy', width: width ?? undefined }) : createElement('span', null, alt);
+}
+
+/** 12-05 — strip up to `base` leading spaces/tabs from every CONTENT line
+ *  of a container's source. The scanner accepts fences indented up to 3
+ *  spaces beyond the enclosing list item's content column and records that
+ *  column as the block's base; remark-directive's own window caps at 3, so
+ *  the reading view only builds the container when the fences sit near
+ *  column 0 of the rendered slice. Every non-blank line of a scanned
+ *  container range is indented at or beyond the base (the scanner ends the
+ *  range at the first non-blank, shallower line), so this removes exactly
+ *  the container's own indentation and leaves content indentation intact.
+ *  Whitespace-only lines keep their bytes: they are blank either way for
+ *  the parse, and leaving them alone makes strip∘restore the identity, so
+ *  a write-back never drifts trailing-space-only lines. */
+export function stripContainerIndent(source: string, base: number): string {
+  if (base <= 0) return source;
+  return source
+    .split('\n')
+    .map((line) => (line.trim() ? line.slice(Math.min(/^[ \t]*/.exec(line)?.[0].length ?? 0, base)) : line))
+    .join('\n');
+}
+
+/** 12-05 — the write-back inverse: re-prefix every non-blank line with the
+ *  container's base indentation so the fences stay inside the enclosing list
+ *  item (and newly inserted lines — code results, width comments — land
+ *  inside the container instead of terminating it). Blank lines stay empty:
+ *  padding them would churn unrelated doc bytes on every write-back, and a
+ *  blank line is blank either way. */
+export function restoreContainerIndent(source: string, base: number): string {
+  if (base <= 0) return source;
+  const prefix = ' '.repeat(base);
+  return source
+    .split('\n')
+    .map((line) => (line.trim() ? prefix + line : line))
+    .join('\n');
+}
+
+/** research/live-zoom-cursor-fix.md 追加六 — a container directive rendered
+ *  through the FULL reading pipeline (buildPreviewComponentMap: container
+ *  components + links + VaultImage + CodeBlockWrapper + TableFocusWrap),
+ *  pixel-identical to the reading view. Interactions that write back (image
+ *  resize, code write-back) flow through onChangeRef → the editor source.
+ *  12-05: the doc slice keeps the container's list indentation; remark only
+ *  builds containers whose fences sit near column 0 of the slice they parse,
+ *  so render (and the componentMap's contentRef, which write-backs index)
+ *  works on the stripped source and onChange restores the indentation. */
+function ContainerLivePreview({ source, base, filePath, onChange }: { source: string; base: number; filePath: string; onChange?: (next: string) => void }) {
+  const vaultRoot = useVaultStore((state) => state.currentVault?.basePath ?? '');
+  const [assetBase, setAssetBase] = useState('');
+  const stripped = base > 0 ? stripContainerIndent(source, base) : source;
+  // Same ref pattern as MarkdownPreview: content/onChange change per edit,
+  // but the componentMap must not rebuild for them — the pre/img wrappers
+  // read the live values through the refs instead of closure capture.
+  const contentRef = useRef(stripped);
+  contentRef.current = stripped;
+  const writeBack = onChange ? (next: string) => onChange(restoreContainerIndent(next, base)) : undefined;
+  const writeBackRef = useRef(writeBack);
+  writeBackRef.current = writeBack;
+
+  useEffect(() => {
+    let cancelled = false;
+    void resolveAssetBase(filePath, vaultRoot)
+      .then((base) => { if (!cancelled) setAssetBase(base.replace(/\/+$/, '')); })
+      .catch(() => { /* keep the empty base; assets resolve later */ });
+    return () => { cancelled = true; };
+  }, [filePath, vaultRoot]);
+
+  const componentMap = useMemo(() => buildPreviewComponentMap({
+    filePath, assetBase, contentRef, onChangeRef: writeBackRef, frontmatterLineCount: 0,
+  }), [filePath, assetBase, vaultRoot]);
+
+  return renderMarkdownBody(stripped, { sourceLineOffset: 0, componentMap });
+}
+
+function renderBlock(preview: BlockPreview, filePath: string, onChange?: (next: string) => void): ReactNode {
+  if (preview.kind === 'mermaid') {
+    return createElement(LiveDiagram, { source: preview.diagram, width: preview.width });
+  }
+  if (preview.kind === 'container') {
+    return createElement(ContainerLivePreview, { source: preview.source, base: preview.base, filePath, onChange });
+  }
+  if (preview.kind === 'code') {
+    return renderMarkdownBody(preview.source, {
+      sourceLineOffset: 0,
+      componentMap: {
+        pre: ({ children }: { children?: ReactNode }) => createElement('div', { className: 'code-block-wrapper' },
+          preview.language && createElement('div', { className: 'code-block-header' },
+            createElement('span', { className: 'code-block-lang' }, preview.language),
+          ),
+          createElement('div', { className: 'code-block-inner' },
+            createElement('div', { className: 'code-line-numbers', 'aria-hidden': true },
+              Array.from({ length: preview.lineCount }, (_, i) => createElement('span', { className: 'code-ln', key: i }, i + 1)),
+            ),
+            createElement('div', { className: 'code-block-scroll' }, createElement('pre', null, children)),
+          ),
+        ),
+      },
+    });
+  }
+  try {
+    return renderMarkdownToReact(preview.source, {
+      components: {
+        p: ({ children }: { children?: ReactNode }) => children,
+        img: ({ src, alt }: { src?: string; alt?: string }) => createElement(LiveImage, {
+          src, alt, filePath, width: preview.kind === 'image' ? preview.width : null,
+        }),
+      },
+    });
+  } catch (error) {
+    return createElement('span', { className: 'cm-live-block-error', role: 'status' },
+      error instanceof Error ? error.message : i18n.t('editor:livePreview.renderError'));
+  }
+}
+
+const blockMounts = new WeakMap<HTMLElement, { preview: BlockPreview; root: Root; observer?: ResizeObserver }>();
+
+class BlockPreviewWidget extends WidgetType {
+  constructor(private preview: BlockPreview, private filePath: string) { super(); }
+
+  eq(other: BlockPreviewWidget): boolean {
+    return this.preview.from === other.preview.from && this.preview.to === other.preview.to && this.sameContent(other);
+  }
+
+  private sameContent(other: BlockPreviewWidget): boolean {
+    const a = this.preview;
+    const b = other.preview;
+    // base matters for containers: a same-length renumber of the enclosing
+    // list marker (`- item` → `1. item`) keeps from/to/source identical but
+    // moves the item's content column — a stale base would strip/restore the
+    // wrong indentation.
+    const base = (p: BlockPreview) => (p.kind === 'container' ? p.base : 0);
+    return a.kind === b.kind && a.block === b.block && a.source === b.source && base(a) === base(b) && this.filePath === other.filePath;
+  }
+
+  updateDOM(dom: HTMLElement, _view: EditorView, previous: BlockPreviewWidget): boolean {
+    const mount = blockMounts.get(dom);
+    if (!mount || !this.sameContent(previous)) return false;
+    mount.preview = this.preview;
+    return true;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const doc = view.dom.ownerDocument;
+    const preview = this.preview;
+    const host = doc.createElement(preview.block ? 'div' : 'span');
+    host.className = preview.block ? 'cm-live-block cm-live-block-' + preview.kind : 'cm-live-inline-preview';
+    const display = doc.createElement(preview.block ? 'div' : 'span');
+    // 追加六：容器走完整阅读管线，display 挂 md-preview 作用域，让内部的
+    // p/ul/blockquote 等吃到阅读排版（容器扩展组件本身用内联样式，无作用域
+    // 问题；双重 zoom 由 markdown-preview.css 的 live 规则中和）。
+    display.className = 'cm-live-preview-display' + (preview.kind === 'container' ? ' md-preview' : '');
+    const button = doc.createElement('button');
+    const label = i18n.t('editor:livePreview.editSource');
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    if (preview.block) {
+      button.className = 'cm-live-block-edit';
+      button.textContent = label;
+      button.title = label;
+      host.append(display, button);
+    } else {
+      button.className = 'cm-live-inline-edit';
+      button.append(display);
+      host.append(button);
+    }
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+    button.addEventListener('click', () => {
+      const current = blockMounts.get(host)?.preview;
+      if (!current || view.state.doc.sliceString(current.from, current.to) !== current.source) return;
+      view.dispatch({ selection: { anchor: current.from }, scrollIntoView: true });
+      view.focus();
+    });
+    // 追加六：容器内交互（图片拖宽 / 代码块写回）直接改 live 源。读取挂载
+    // 点的当前范围（updateDOM 会推进 mount.preview），守卫失败则静默 no-op。
+    const onChange = preview.kind === 'container' ? (next: string) => {
+      const current = blockMounts.get(host)?.preview;
+      if (!current || view.state.readOnly || view.compositionStarted || isInlineDiffActive(view.state)) return;
+      if (view.state.doc.sliceString(current.from, current.to) !== current.source) return;
+      view.dispatch({ changes: { from: current.from, to: current.to, insert: next }, userEvent: 'input' });
+    } : undefined;
+    const root = createRoot(display);
+    root.render(renderBlock(preview, this.filePath, onChange));
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => view.requestMeasure());
+    observer?.observe(display);
+    blockMounts.set(host, { preview, root, observer });
+    return host;
+  }
+
+  destroy(dom: HTMLElement) {
+    const mount = blockMounts.get(dom);
+    blockMounts.delete(dom);
+    mount?.observer?.disconnect();
+    if (mount) queueMicrotask(() => mount.root.unmount());
+  }
+}
+
+function intersectsSelection(state: EditorState, from: number, to: number): boolean {
+  return state.selection.ranges.some((range) => range.from <= to && range.to >= from);
+}
+
+function isStandalone(state: EditorState, from: number, to: number): boolean {
+  const start = state.doc.lineAt(from);
+  const end = state.doc.lineAt(to);
+  return !state.doc.sliceString(start.from, from).trim() && !state.doc.sliceString(to, end.to).trim();
+}
+
+function collectDecorations(state: EditorState, window: SourceRange, filePath: string, headerEnd: number): DecorationSet {
+  if (isInlineDiffActive(state)) return Decoration.none;
+  const ranges: Array<Range<Decoration>> = [];
+  const tree = syntaxTree(state);
+  // 追加六：active 容器（选中态不渲染）先算，容器内外的 Image/FencedCode/
+  // math 都要避开 active 容器范围，否则 widget replace 重叠 → CM 抛错。
+  const activeContainers = activeContainerBlocks(state);
+  const inActiveContainer = (from: number, to: number) =>
+    activeContainers.some((block) => from < block.to && block.from < to);
+  const add = (preview: BlockPreviewRange) => {
+    const { from, to, block } = preview;
+    if (to <= from || from < headerEnd || to <= window.from || from >= window.to || intersectsSelection(state, from, to)) return;
+    if (!block && state.doc.lineAt(from).number !== state.doc.lineAt(to).number) return;
+    const source = state.doc.sliceString(from, to);
+    const widget = new BlockPreviewWidget({ ...preview, source }, filePath);
+    ranges.push(Decoration.replace({ widget, block }).range(from, to));
+  };
+  for (const container of activeContainers) {
+    add({ kind: 'container', from: container.from, to: container.to, block: true, base: container.base });
+  }
+
+  tree.iterate({
+    from: window.from,
+    to: window.to,
+    enter(node) {
+      if (node.name === 'Table' || node.name === 'CodeBlock') return false;
+      if (node.name === 'Image' && node.node.getChild('URL')) {
+        const line = state.doc.lineAt(node.from);
+        // Hide the image syntax plus any run of trailing width comments
+        // (fractional tolerated — a pre-fix bug wrote and accumulated them).
+        // Whitespace only joins markers INSIDE the run; the run stops at the
+        // first other character, so text after it (another image, a note)
+        // stays visible, and readSourceWidth returns the last (most recent)
+        // marker of the run as the width.
+        let commentEnd: number | null = null;
+        if (node.to <= line.to) {
+          const run = state.doc.sliceString(node.to, line.to).match(/^(?:\s*<!--\s*width=\d+(?:\.\d+)?\s*-->)+/);
+          if (run) commentEnd = node.to + run[0].length;
+        }
+        const to = commentEnd ?? node.to;
+        // 追加六：与 active 容器相交的图片交给容器渲染管线，避免重叠 replace。
+        if (inActiveContainer(node.from, to)) return false;
+        const width = commentEnd == null ? null : readSourceWidth('img', state.doc.sliceString(node.from, to), 1);
+        add({ kind: 'image', from: node.from, to, block: isStandalone(state, node.from, to), width });
+        return false;
+      }
+      if (node.name !== 'FencedCode') return;
+      // 追加六：active 容器内的围栏由容器渲染管线出静态阅读代码块。
+      if (inActiveContainer(node.from, node.to)) return false;
+      const syntax = node.node;
+      const info = syntax.getChild('CodeInfo');
+      const marks = syntax.getChildren('CodeMark');
+      if (marks.length !== 2 || !isStandalone(state, node.from, node.to)) return false;
+      const language = info ? state.doc.sliceString(info.from, info.to).trim().split(/\s+/, 1)[0] : '';
+      const firstLine = state.doc.lineAt(node.from);
+      const snippet = state.doc.sliceString(firstLine.to + 1, state.doc.lineAt(marks[1].from).from);
+      if (language.toLowerCase() === 'mermaid') {
+        const diagram = snippet.trim();
+        const width = readSourceWidth('fence', firstLine.text, 1);
+        if (diagram) add({ kind: 'mermaid', from: node.from, to: node.to, block: true, diagram, width });
+      } else if (syntax.parent?.name === 'Document') {
+        const content = snippet.replace(/\n+$/, '');
+        const lineCount = content ? content.split('\n').length : 0;
+        add({ kind: 'code', from: firstLine.from, to: node.to, block: true, language, lineCount });
+      }
+      return false;
+    },
+  });
+
+  for (const segment of findMathSegmentsInWindow(state, window.from, window.to)) {
+    if (segment.to > tree.length) continue;
+    // 追加六：active 容器内的公式由容器渲染管线渲染。
+    if (inActiveContainer(segment.from, segment.to)) continue;
+    let node = tree.resolveInner(segment.from, 1);
+    for (; node.parent; node = node.parent) {
+      if (node.name === 'Table' || node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'Image') break;
+    }
+    if (node.parent) continue;
+    add({
+      kind: 'math', from: segment.from, to: segment.to,
+      block: segment.kind === 'display' && isStandalone(state, segment.from, segment.to),
+    });
+  }
+  return RangeSet.of(ranges, true);
+}
+
+const refreshWindow = StateEffect.define<SourceRange>();
+const windowMargin = 2000;
+
+export function markdownLiveBlocksExtension(filePath: string): Extension {
+  const blocks = StateField.define<{ window: SourceRange; decorations: DecorationSet; headerEnd: number }>({
+    create(state) {
+      const window = { from: 0, to: Math.min(state.doc.length, windowMargin) };
+      const headerEnd = markdownFrontmatterEnd(state.doc);
+      return { window, decorations: collectDecorations(state, window, filePath, headerEnd), headerEnd };
+    },
+    update(value, transaction) {
+      const refresh = transaction.effects.find((effect) => effect.is(refreshWindow));
+      const diffChanged = isInlineDiffActive(transaction.state) !== isInlineDiffActive(transaction.startState);
+      if (!refresh && !diffChanged && !transaction.docChanged && !transaction.selection && syntaxTree(transaction.startState) === syntaxTree(transaction.state)) return value;
+      const window = refresh?.value ?? {
+        from: transaction.changes.mapPos(value.window.from, -1),
+        to: transaction.changes.mapPos(value.window.to, 1),
+      };
+      const headerChanged = transaction.docChanged && (value.headerEnd === 0 || transaction.changes.touchesRange(0, value.headerEnd));
+      const headerEnd = headerChanged ? markdownFrontmatterEnd(transaction.state.doc) : value.headerEnd;
+      return { window, decorations: collectDecorations(transaction.state, window, filePath, headerEnd), headerEnd };
+    },
+    provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
+  });
+
+  const followViewport = ViewPlugin.fromClass(class {
+    private queued = false;
+    private disposed = false;
+    constructor(private view: EditorView) { this.schedule(); }
+    update() { this.schedule(); }
+    destroy() { this.disposed = true; }
+
+    private schedule() {
+      const { from, to } = this.view.viewport;
+      const current = this.view.state.field(blocks).window;
+      if (this.queued || (from >= current.from && to <= current.to)) return;
+      this.queued = true;
+      queueMicrotask(() => {
+        this.queued = false;
+        if (this.disposed || this.view.compositionStarted) return;
+        const { viewport, state } = this.view;
+        this.view.dispatch({ effects: refreshWindow.of({
+          from: Math.max(0, viewport.from - windowMargin),
+          to: Math.min(state.doc.length, viewport.to + windowMargin),
+        }) });
+      });
+    }
+  });
+
+  return [blocks, followViewport];
+}

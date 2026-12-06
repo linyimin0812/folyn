@@ -117,6 +117,7 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   const toolbarState = toolbarResolver.resolve(toolbarCtx);
   const modes = (showExtensionModes ? activeModes : toolbarState.modes) as ViewMode[];
   const showViewMode = modes.length > 1;
+  const markdownModes = !showExtensionModes && activeTab?.fileType === 'markdown';
   const showTerminalAction = toolbarState.showTerminal;
 
   return (
@@ -210,14 +211,18 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
         {showViewMode && (
         <div className="view-seg flex items-center gap-px shrink-0">
           {modes.map((mode) => {
+            const displayMode = markdownModes && mode === 'edit' ? 'source' : mode;
+            const label = t(`topbar:viewMode.${markdownModes && mode === 'preview' ? 'reading' : displayMode}`);
             return (
               <button
                 key={mode}
                 className={`vseg py-[3px] px-[9px] rounded text-[length:calc(var(--ui-font-size)-3px)] cursor-pointer transition-all duration-150 font-medium ${activeMode === mode ? 'text-acc bg-accdim' : 'text-t3 hover:text-t2 hover:bg-hov'}`}
                 onClick={() => setActiveMode(mode)}
-                title={t(`topbar:viewMode.${mode}`)}
+                title={label}
+                aria-label={label}
+                aria-pressed={activeMode === mode}
               >
-                {VIEW_MODE_ICONS[mode]}
+                {VIEW_MODE_ICONS[displayMode]}
               </button>
             );
           })}

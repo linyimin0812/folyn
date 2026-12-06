@@ -27,6 +27,22 @@ export function getActiveEditorHandleFor(tabId: string): FolynEditorHandle | nul
   return activeTabId === tabId ? active : null;
 }
 
+export function commitActiveEditorEdit(tabId: string | null): boolean | Promise<boolean> {
+  const handle = tabId ? getActiveEditorHandleFor(tabId) : null;
+  const result = handle?.commitPendingEdit?.() ?? true;
+  if (typeof result === 'boolean') return result;
+  return result.then((committed) => committed && active === handle && activeTabId === tabId);
+}
+
+export function runAfterActiveEditorEdit(tabId: string | null, run: () => void): void {
+  const result = commitActiveEditorEdit(tabId);
+  if (typeof result === 'boolean') {
+    if (result) run();
+    return;
+  }
+  void result.then((committed) => { if (committed) run(); });
+}
+
 export function onActiveEditorHandleChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

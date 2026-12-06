@@ -7,6 +7,7 @@ import { useFileTypePreferenceStore } from './fileTypePreferenceStore';
 import { persistOpenTabs, flushPersistOpenTabs, flushPersistExternalOpenTabs } from './editorPersistence';
 import { scheduleAutoSave } from './editorAutoSave';
 import { saveFile as saveFileIo } from '@/services/editorIoService';
+import { runAfterActiveEditorEdit } from '@/services/editorHandleRegistry';
 import { useEditorPrefsStore } from './editorPrefsStore';
 import type { ActivityPanel } from '@/components/shell/ActivityBar';
 import type { ViewMode } from '@/components/file-types/types';
@@ -128,25 +129,33 @@ export const useEditorStore = create<EditorState>()(
       mruOrder: [],
 
       setViewMode: (mode) => {
-        const activeTabId = get().activeTabId;
-        set((state) => ({
-          viewMode: mode,
-          tabs: activeTabId
-            ? state.tabs.map((t) =>
-                t.id === activeTabId ? { ...t, viewMode: mode } : t,
-              )
-            : state.tabs,
-        }));
+        const { activeTabId, viewMode } = get();
+        runAfterActiveEditorEdit(mode !== viewMode ? activeTabId : null, () => {
+          if (get().activeTabId !== activeTabId) return;
+          set((state) => ({
+            viewMode: mode,
+            tabs: activeTabId
+              ? state.tabs.map((t) =>
+                  t.id === activeTabId ? { ...t, viewMode: mode } : t,
+                )
+              : state.tabs,
+          }));
+        });
       },
 
       setActivePanel: (panel) => {
-        set((state) => {
-          // Find the first tab belonging to the new activity panel
-          const firstTabOfPanel = state.tabs.find((t) => t.activity === panel);
-          return {
-            activePanel: panel,
-            activeTabId: firstTabOfPanel?.id ?? null,
-          };
+        const { activeTabId, activePanel, tabs } = get();
+        const firstTab = tabs.find((tab) => tab.activity === panel);
+        const changesEditor = panel !== activePanel || (firstTab?.id ?? null) !== activeTabId;
+        runAfterActiveEditorEdit(changesEditor ? activeTabId : null, () => {
+          if (get().activeTabId !== activeTabId) return;
+          set((state) => {
+            const firstTabOfPanel = state.tabs.find((t) => t.activity === panel);
+            return {
+              activePanel: panel,
+              activeTabId: firstTabOfPanel?.id ?? null,
+            };
+          });
         });
       },
 
@@ -176,7 +185,7 @@ export const useEditorStore = create<EditorState>()(
           };
         }),
 
-      closeTab: (tabId) => {
+      closeTab: (tabId) => runAfterActiveEditorEdit(tabId, () => {
         set((state) => {
           const closedTab = state.tabs.find((t) => t.id === tabId);
           const newTabs = state.tabs.filter((t) => t.id !== tabId);
@@ -216,7 +225,7 @@ export const useEditorStore = create<EditorState>()(
         const { tabs, activeTabId } = get();
         if (vaultId) flushPersistOpenTabs(vaultId, tabs, activeTabId);
         flushPersistExternalOpenTabs('ext', tabs, activeTabId);
-      },
+      }),
 
       closeOthers: (keepTabId) => {
         // Spec 6.2: 批量关闭时保护固定标签页 — pinned tabs survive close-others.
@@ -252,14 +261,19 @@ export const useEditorStore = create<EditorState>()(
         }),
 
       setActiveTab: (tabId) => {
-        const tab = get().tabs.find((t) => t.id === tabId);
-        set({
-          activeTabId: tabId,
-          mruOrder: [tabId, ...get().mruOrder.filter((id) => id !== tabId)],
-          ...(tab?.viewMode ? { viewMode: tab.viewMode } : {}),
+        const { activeTabId } = get();
+        runAfterActiveEditorEdit(tabId !== activeTabId ? activeTabId : null, () => {
+          if (get().activeTabId !== activeTabId) return;
+          const tab = get().tabs.find((t) => t.id === tabId);
+          if (!tab) return;
+          set({
+            activeTabId: tabId,
+            mruOrder: [tabId, ...get().mruOrder.filter((id) => id !== tabId)],
+            ...(tab.viewMode ? { viewMode: tab.viewMode } : {}),
+          });
+          const vaultId = useVaultStore.getState().activeVaultId;
+          if (vaultId) persistOpenTabs(vaultId, get().tabs, tabId);
         });
-        const vaultId = useVaultStore.getState().activeVaultId;
-        if (vaultId) persistOpenTabs(vaultId, get().tabs, tabId);
       },
 
       stepMru: (dir) => {
@@ -286,7 +300,7 @@ export const useEditorStore = create<EditorState>()(
         // route the debounced save through it. ESM live binding resolves
         // the editorStore↔editorIoService cycle at call time, not eval time.
         if (useEditorPrefsStore.getState().autoSave) {
-          scheduleAutoSave(tabId, (id) => saveFileIo(id));
+          scheduleAutoSave(tabId, (id) => saveFileIo(id, { commitPendingEdit: false }));
         }
       },
 
@@ -297,7 +311,7 @@ export const useEditorStore = create<EditorState>()(
           ),
         })),
 
-      openWebTab: (url, title) => {
+      openWebTab: (url, title) => runAfterActiveEditorEdit(get().activeTabId, () => {
         const tabId = `web:${url}`;
         const existing = get().tabs.find((t) => t.id === tabId);
         if (existing) {
@@ -319,7 +333,7 @@ export const useEditorStore = create<EditorState>()(
         // next launch (same path as file tabs).
         const vaultId = useVaultStore.getState().activeVaultId;
         if (vaultId) persistOpenTabs(vaultId, get().tabs, newTab.id);
-      },
+      }),
 
       rewriteTabPrefixes: (mapping) => {
         if (mapping.length === 0) return;

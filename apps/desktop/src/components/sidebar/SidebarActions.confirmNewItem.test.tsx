@@ -3,7 +3,7 @@ import { renderHook, act, cleanup } from '@testing-library/react';
 
 /**
  * PRD 11-28-md-open-preview-split-default — confirmNewItem's pass-through:
- * a freshly created .md is opened with the explicit `{ viewMode: 'split' }`
+ * a freshly created .md is opened with the explicit `{ viewMode: 'live' }`
  * override (the user is about to write), while any other created file passes
  * no override (its own handler default applies). detectFileType — not a bare
  * extension check — decides, so an Open-With preference away from the
@@ -69,12 +69,12 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-describe('confirmNewItem — created-file open mode (PRD: created md opens split)', () => {
-  it('a created .md opens via handleFileClick with the split override', async () => {
+describe('confirmNewItem — created-file open mode (created Markdown opens for live editing)', () => {
+  it('a created .md opens via handleFileClick with the live editing override', async () => {
     await createItemViaInput('file', 'note');
     // name without extension → defaults to .md, empty starter content
     expect(mocks.createFile).toHaveBeenCalledWith('note.md', '');
-    expect(handleFileClick).toHaveBeenCalledWith('note.md', 'note.md', { viewMode: 'split' });
+    expect(handleFileClick).toHaveBeenCalledWith('note.md', 'note.md', { viewMode: 'live' });
     expect(revealItem).toHaveBeenCalledWith('note.md');
   });
 

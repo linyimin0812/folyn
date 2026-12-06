@@ -35,21 +35,16 @@ export function buildDefaultShortcuts(primaryMod: '⌘' | 'Ctrl'): ShortcutItem[
     // re-registration on rebind (see SettingsPage.tsx ShortcutEditor +
     // PetApp.tsx mount effect).
     { id: 'togglePetPanel', name: '唤起桌宠面板', keys: [primaryMod, 'Shift', 'Q'] },
-    // DOCUMENT-level shortcut — handled in App.tsx's keydown listener (toggles
-    // editorPrefsStore.cursorSyncPreview). Rebindable like the rest: App.tsx
-    // reads this entry from prefsStore at match time, so re-recording here
-    // takes effect immediately without an App.tsx edit. Not OS-registered.
-    { id: 'cursorSync', name: '光标同步', keys: [primaryMod, 'Shift', 'I'] },
     // DOCUMENT-level shortcut — handled in useGlobalShortcuts' keydown listener
     // (toggles editorViewStateStore.presentationMode). Rebindable: useGlobalShortcuts
     // reads this entry from prefsStore at match time. Not OS-registered.
     { id: 'presentationMode', name: '演示模式', keys: [primaryMod, 'Shift', 'F5'] },
     // DOCUMENT-level shortcut — handled in useGlobalShortcuts' keydown listener
-    // (steps the active file through its view modes: edit → split → preview).
+    // (steps the active file through its provider's view modes).
     // Rebindable: read from prefsStore at match time. Not OS-registered.
     { id: 'cycleViewMode', name: '切换视图模式', keys: [primaryMod, 'Shift', 'Space'] },
     // DOCUMENT-level shortcuts — handled in usePreviewZoom's keydown listener
-    // (markdown preview-only mode zoom). Rebindable: usePreviewZoom reads these
+    // (markdown reading + live view zoom). Rebindable: usePreviewZoom reads these
     // from prefsStore at match time. Not OS-registered.
     { id: 'previewZoomIn', name: '预览放大', keys: [primaryMod, '='] },
     { id: 'previewZoomOut', name: '预览缩小', keys: [primaryMod, '-'] },
@@ -101,7 +96,9 @@ export function backfillDefaultShortcuts(saved: ShortcutItem[]): ShortcutItem[] 
   if (!Array.isArray(saved) || saved.length === 0) {
     return [...DEFAULT_SHORTCUTS];
   }
-  const translated = saved.map((s) => ({ ...s, keys: translateModifiers(s.keys) }));
+  const activeIds = new Set(DEFAULT_SHORTCUTS.map((shortcut) => shortcut.id));
+  const translated = saved.filter((shortcut) => activeIds.has(shortcut.id))
+    .map((shortcut) => ({ ...shortcut, keys: translateModifiers(shortcut.keys) }));
   const savedIds = new Set(translated.map((s) => s.id));
   const missing = DEFAULT_SHORTCUTS.filter((d) => !savedIds.has(d.id));
   if (missing.length === 0) return translated;

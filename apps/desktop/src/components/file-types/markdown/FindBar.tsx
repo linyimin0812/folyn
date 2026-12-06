@@ -56,6 +56,10 @@ export interface FindBarProps {
    *  findInDoc's headings/containers are always empty for code text, so the
    *  breadcrumb would misleadingly read 「文档开头」 on every row. */
   docKind?: 'markdown' | 'text';
+  /** PRD §13.2 — live fullscreen presentation: the editor pane covers the
+   *  work area at z-index 200, so the bar must float ABOVE that layer
+   *  (z-index 210) to stay reachable while ⌘F is used mid-presentation. */
+  elevated?: boolean;
 }
 
 const RESULT_RENDER_LIMIT = 200;
@@ -65,7 +69,7 @@ function contextLabel(m: DocMatch): string {
   return parts.join(' › ');
 }
 
-export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onMatchesChange, docKind = 'markdown' }: FindBarProps) {
+export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onMatchesChange, docKind = 'markdown', elevated }: FindBarProps) {
   const [query, setQuery] = useState(initialQuery ?? '');
   const [debounced, setDebounced] = useState(initialQuery ?? '');
   const [index, setIndex] = useState(0);
@@ -183,7 +187,7 @@ export function FindBar({ content, onNavigate, onClose, tabId, initialQuery, onM
   const shown = matches.slice(0, RESULT_RENDER_LIMIT);
 
   return (
-    <div className="md-find-bar" role="search">
+    <div className={`md-find-bar${elevated ? ' md-find-bar-elevated' : ''}`} role="search">
       <div className="md-find-row">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="md-find-icon">
           <circle cx="7" cy="7" r="4.5" />

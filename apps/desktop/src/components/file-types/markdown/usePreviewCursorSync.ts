@@ -260,8 +260,9 @@ export function usePreviewCursorSync({
   // follow-along scroll writes never lag a frame behind the editor.
   useLayoutEffect(() => {
     if (cursorLine == null || cursorLine <= 0) {
-      // sync disabled (cursorSyncPreview off or left split mode) → drop the
-      // highlight that the last active run stamped, so toggling off clears it.
+      // No active sync (markdown has no split surface anymore, so a hidden
+      // or inactive pane passes 0) → drop the highlight that the last active
+      // run stamped, so it never outlives the sync itself.
       if (activeBlockRef.current) {
         activeBlockRef.current.classList.remove('cursor-sync-active');
         activeBlockRef.current = null;

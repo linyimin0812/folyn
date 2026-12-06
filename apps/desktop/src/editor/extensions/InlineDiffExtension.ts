@@ -2,6 +2,7 @@ import {
   StateField,
   StateEffect,
   RangeSet,
+  type EditorState,
   type Extension,
 } from '@codemirror/state';
 import {
@@ -184,6 +185,10 @@ export const diffField = StateField.define<DiffState>({
     return value;
   },
 });
+
+export function isInlineDiffActive(state: EditorState): boolean {
+  return state.field(diffField, false)?.active === true;
+}
 
 // ── Decoration provider ──
 

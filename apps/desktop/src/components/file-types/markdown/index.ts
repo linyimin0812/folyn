@@ -10,7 +10,7 @@ const handler: FileTypeProvider = {
   defaultMode: 'preview',
   modes: [
     { id: 'edit', kind: 'shell-editor' },
-    { id: 'split', kind: 'split', split: { left: 'edit', right: 'preview' } },
+    { id: 'live', kind: 'shell-editor' },
     { id: 'preview', kind: 'component', component: MarkdownPreview },
   ],
 };

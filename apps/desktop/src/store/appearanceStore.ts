@@ -85,7 +85,7 @@ export interface AppearanceState {
   linkOpenMode: LinkOpenMode;
   vaultName: string;
   showTrayIcon: boolean;
-  /** Markdown preview visual zoom (preview-only mode). 1 = 100%. */
+  /** Markdown visual zoom — shared by the reading and live views. 1 = 100%. */
   mdPreviewZoom: number;
 
   setTheme: (theme: Theme) => void;

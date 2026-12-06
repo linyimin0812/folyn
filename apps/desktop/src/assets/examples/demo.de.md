@@ -1,7 +1,7 @@
 # Beispiel-Projektdokument · Aurora Content-Plattform
 
-> Dies ist ein Folyn-Beispieldokument: links bearbeiten, rechts die Live-Vorschau – Änderungen werden automatisch gespeichert.
-> Ändere einen Absatz oder benenne einen Knoten in einem der Diagramme um: Die Vorschau rendert sofort neu.
+> Dies ist ein Folyn-Beispieldokument. Bearbeite den formatierten Inhalt direkt. Änderungen werden automatisch gespeichert.
+> Ändere einen Absatz oder bearbeite den Quelltext eines Diagramms. Das Ergebnis wird an derselben Stelle aktualisiert.
 
 ## Projektüberblick
 

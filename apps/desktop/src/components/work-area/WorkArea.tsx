@@ -34,7 +34,8 @@ import { FileLoadingView } from './FileLoadingView';
 import { WorkAreaEmptyState } from './WorkAreaEmptyState';
 import { isFindEligible } from './findEligibility';
 import { runDocLineJumpRetry } from './docLineJump';
-import { closeTab as closeTabWithSnapshot } from '@/services/editorIoService';
+import { closeTab as closeTabWithSnapshot, saveFile } from '@/services/editorIoService';
+import { editorReadingAnchor, previewReadingAnchor, type ReadingAnchor } from './markdownViewAnchor';
 
 // ponytail: inline `kind: 'component'` editors (Excalidraw / rich-text / web)
 // currently have no per-tab abort lifecycle. A never-aborting signal keeps the
@@ -121,17 +122,15 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
     && (sessionsDetail !== null || sessionsDetailLoading);
 
   const editorRef = useRef<FolynEditorHandle>(null);
+  const getEditorView = useCallback(() => editorRef.current?.getView() ?? null, []);
+  const retainedEditorTabRef = useRef<string | null>(null);
+  const pendingModeAnchorRef = useRef<(ReadingAnchor & { tabId: string; mode: ViewMode; generation: number }) | null>(null);
+  const anchorGenerationRef = useRef(0);
+  const invalidateModeAnchor = () => { anchorGenerationRef.current++; };
   // Preview body div (forwarded ref from PreviewPane) so the outline sidebar —
   // now a split-level sibling, not inside the preview — can still scroll the
   // preview to a heading on click.
   const previewBodyRef = useRef<HTMLDivElement>(null);
-
-  // Register the active editor handle so the ExtensionApi's `editor`
-  // capability can query/replace the selection without a direct view ref.
-  useEffect(() => {
-    setActiveEditorHandle(editorRef.current, activeTab?.id ?? null);
-    return () => setActiveEditorHandle(null);
-  }, [shownTabId, activePanel, viewMode, presentationMode, versionHistoryVisible]);
 
   // Get the handler for the active tab
   const handler = activeTab ? getHandlerById(activeTab.fileType) : undefined;
@@ -301,21 +300,24 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       );
       navigateToHeadingLine(container, line);
     }
-    scrollEditorToLine(line);
+    if (!container || useEditorStore.getState().viewMode === 'split') scrollEditorToLine(line);
   }, [scrollEditorToLine]);
 
   // ── Presentation resolution ─────────────────────────────────────────────
   // Resolve the active mode (provider.modes) for the current viewMode, then
   // derive what to render. The shell owns the split layout + resizer (doc §13.3);
   // 'shell-editor' = the host's built-in CodeMirror (EditorPane).
-  const activeMode = handler ? getMode(handler, viewMode) : undefined;
+  const shownViewMode = activeTab && shownTabId !== activeTabId
+    ? activeTab.viewMode ?? getDefaultMode(handler) ?? viewMode
+    : viewMode;
+  const activeMode = handler ? getMode(handler, shownViewMode) : undefined;
   const showCodeMirror = activeMode?.kind === 'shell-editor';
   const showSplit = activeMode?.kind === 'split';
   const splitParts = showSplit && activeMode?.kind === 'split'
     ? { left: getMode(handler, activeMode.split!.left), right: getMode(handler, activeMode.split!.right) }
     : null;
   const inlineMode = componentVia(activeMode) === 'inline' && activeTab?.fileType !== 'web' ? activeMode : null;
-  const previewMode = previewModeOf(handler, viewMode);
+  const previewMode = previewModeOf(handler, shownViewMode);
   const showPreview = !!previewMode && !!previewMode?.component;
   // Most recently shown first. Hidden panes of these tabs stay mounted (up to
   // KEPT_PREVIEWS, the shown one included); closed tabs drop out.
@@ -345,6 +347,104 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   const showVersionHistoryDiff = versionHistoryVisible
     && versionHistorySelectedKey !== null
     && isVersionableTab(activeTab);
+
+  const editorVisible = showCodeMirror || showCodeMirrorInSplit;
+  const markdownLive = activeTab?.fileType === 'markdown' && shownViewMode === 'live';
+  // PRD §13.2 — presenting from live mode makes the mounted editor pane
+  // itself the fullscreen surface (editable), instead of the read-only
+  // PresentationOverlay deck. Reading-mode presentation keeps the deck.
+  const liveFullscreen = presentationMode && markdownLive;
+  // The editor stays the ACTIVE controller during a live fullscreen (find
+  // routing / docLineJump / activeEditorHandle keep working); only the
+  // read-only deck presentation deactivates it, as before.
+  const editorActive = editorVisible && shownTabId === activeTabId && !showVersionHistoryDiff && !(presentationMode && !markdownLive);
+  // Markmap is strictly a reading-view state (PRD §12): only the reading pane
+  // renders MarkmapCanvas. The live view's rail button ENTERS it (sets the
+  // flag, then switches the mode), so the flag must not linger on after the
+  // shown mode leaves `preview` — reset it there, else live mode shows a
+  // highlighted rail button for a state it cannot display. Runs when
+  // shownViewMode changes (not on every markmapMode write: the enter path
+  // sets the flag first, and the subsequent mode switch to preview must NOT
+  // clear it). File-type-agnostic on purpose — markmap only ever renders for
+  // markdown, and the check is cheap.
+  useEffect(() => {
+    if (shownViewMode !== 'preview' && useEditorViewStateStore.getState().markmapMode) {
+      useEditorViewStateStore.getState().setMarkmapMode(false);
+    }
+  }, [shownViewMode]);
+  const retainMarkdownEditor = activeTab?.fileType === 'markdown' && showPreview && retainedEditorTabRef.current === activeTab.id;
+  useLayoutEffect(() => {
+    if (!activeTab || showVersionHistoryDiff || retainedEditorTabRef.current !== shownTabId) {
+      retainedEditorTabRef.current = null;
+    }
+    if (editorActive && activeTab?.fileType === 'markdown') retainedEditorTabRef.current = activeTab.id;
+  }, [activeTab?.id, activeTab?.fileType, editorActive, showVersionHistoryDiff, shownTabId]);
+
+  // An editor parked behind Reading retains its state, but it cannot be an
+  // active controller for extension commands or document-level shortcuts.
+  useEffect(() => {
+    setActiveEditorHandle(editorActive ? editorRef.current : null, editorActive ? shownTabId : null);
+    return () => setActiveEditorHandle(null);
+  }, [editorActive, shownTabId]);
+
+  // Capture the outgoing source line at the store transition, while its
+  // surface is still visible. The destination may mount a frame later.
+  useLayoutEffect(() => {
+    if (!shownTabId || activeTab?.fileType !== 'markdown' || showVersionHistoryDiff || presentationMode) return;
+    return useEditorStore.subscribe((next, previous) => {
+      if (next.activeTabId !== shownTabId || previous.activeTabId !== shownTabId) {
+        pendingModeAnchorRef.current = null;
+        anchorGenerationRef.current++;
+        return;
+      }
+      if (next.viewMode === previous.viewMode) return;
+      const readingHandoff = pendingModeAnchorRef.current;
+      const keepReadingHandoff = readingHandoff?.mode === 'preview' && readingHandoff.generation === anchorGenerationRef.current;
+      pendingModeAnchorRef.current = null;
+      const generation = ++anchorGenerationRef.current;
+      let anchor: ReadingAnchor | undefined;
+      if (next.viewMode === 'preview' && (previous.viewMode === 'edit' || previous.viewMode === 'live')) {
+        const view = getEditorView();
+        if (view) anchor = editorReadingAnchor(view);
+      } else if (previous.viewMode === 'preview' && (next.viewMode === 'edit' || next.viewMode === 'live')) {
+        const body = previewBodyRef.current;
+        // A return without reader input keeps the editor's exact position,
+        // including when a short preview cannot scroll to that line.
+        anchor = keepReadingHandoff ? readingHandoff : body ? previewReadingAnchor(body) : undefined;
+      }
+      if (anchor) pendingModeAnchorRef.current = { ...anchor, tabId: shownTabId, mode: next.viewMode, generation };
+    });
+  }, [activeTab?.fileType, getEditorView, presentationMode, showVersionHistoryDiff, shownTabId]);
+
+  useEffect(() => {
+    const anchor = pendingModeAnchorRef.current;
+    if (!anchor || anchor.tabId !== shownTabId || anchor.mode !== shownViewMode) return;
+    const clear = () => {
+      if (anchor === pendingModeAnchorRef.current) pendingModeAnchorRef.current = null;
+    };
+    const isCurrent = () => anchor.generation === anchorGenerationRef.current && useEditorStore.getState().activeTabId === anchor.tabId;
+    return runDocLineJumpRetry({
+      tryApply: () => {
+        if (!isCurrent() || useEditorViewStateStore.getState().pendingDocLineJump?.path === activeTab?.path) return true;
+        if (anchor.mode === 'preview') return scrollPreviewToDocLine(anchor.line, { offsetY: anchor.offsetY, isCurrent });
+        const view = getEditorView();
+        if (!view || !editorActive) return false;
+        const doc = view.state.doc;
+        const line = doc.line(Math.min(anchor.line, doc.lines));
+        // Preserve an existing selection on the same source line.
+        const keepSelection = doc.lineAt(view.state.selection.main.head).number === line.number;
+        const yMargin = Math.min(anchor.offsetY, Math.max(0, view.scrollDOM.clientHeight - 1));
+        view.dispatch({
+          selection: keepSelection ? undefined : { anchor: line.from },
+          effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin }),
+        });
+        return true;
+      },
+      timeoutMs: DOC_LINE_JUMP_WAIT_MS,
+      onApplied: () => { if (anchor.mode !== 'preview') clear(); },
+      onGiveUp: clear,
+    });
+  }, [activeTab?.path, editorActive, getEditorView, shownTabId, shownViewMode]);
 
   // ── In-document find (spec 5.3), shared by editor + preview ──────────────
   // One FindBar over the whole content area — ⌘F is the ONLY entry point
@@ -448,21 +548,19 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       tryApply: () => {
         // Fresh ref reads per attempt (findBar parity: markdown + visible
         // preview + present container → the preview branch; refs may land a
-        // frame after this effect first ran — a stale route would send a
-        // split-mode jump to the editor instead of the preview).
+        // frame after this effect first ran).
         // Markmap-on hides the markdown body (the pane stays mounted and
         // still claims the bridge, so the scroller would silently scroll a
         // display:none container) — the same DOM state the ⌘F gate refuses.
         // Checked per attempt: the pane's markmap toggle doesn't re-render
-        // WorkArea, so a render-time read would go stale. Falling through to
-        // the editor branch lands the cursor beside the markmap (split),
-        // else the cap gives up — bounded, never a silent dead jump.
+        // WorkArea, so a render-time read would go stale. Use the visible
+        // editor if one exists, otherwise let the bounded retry give up.
         if (fileType === 'markdown' && showPreview && previewBodyRef.current
           && !document.querySelector('[data-markmap="on"]:not([data-preview-hidden])')) {
           return scrollPreviewToDocLine(jump.line);
         }
         const view = editorRef.current?.getView();
-        if (!view) return false;
+        if (!view || !editorVisible) return false;
         scrollEditorToLine(jump.line, { focus: true, colStart: jump.colStart, colEnd: jump.colEnd });
         return true;
       },
@@ -470,7 +568,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       onApplied: () => useEditorViewStateStore.getState().consumeDocLineJump(),
       onGiveUp: () => useEditorViewStateStore.getState().consumeDocLineJump(),
     });
-  }, [pendingDocLineJump, activeTab?.id, activeTab?.path, activeTab?.fileType, showPreview, scrollEditorToLine]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pendingDocLineJump, activeTab?.id, activeTab?.path, activeTab?.fileType, editorVisible, showPreview, scrollEditorToLine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Editor-side match highlighting (⌘F): the FindBar reports its matches +
   // current index; they flow to the CodeMirror editor as mark decorations
@@ -523,7 +621,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   }, [stepMru]);
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-bg relative">
+    <div className="flex-1 flex flex-col overflow-hidden bg-bg relative" onWheelCapture={invalidateModeAnchor} onTouchStartCapture={invalidateModeAnchor} onPointerDownCapture={invalidateModeAnchor} onKeyDownCapture={invalidateModeAnchor}>
       {/* File tabs — hidden in focus mode so only the editor/preview shows */}
       {tabs.length > 0 && !focusMode && (
         <TabBar
@@ -578,24 +676,28 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
 
       {/* The outline is the leftmost pane and shares the content row with
           the editor and preview, so its width changes resize both panes. */}
-      {showPreview && activeTab?.fileType === 'markdown' && (
+      {(showPreview || markdownLive) && activeTab?.fileType === 'markdown' && (
         <OutlineSidebar
           panelRef={outlineRef}
           content={activeTab.content}
           previewBodyRef={previewBodyRef}
-          minAreaWidth={viewMode === 'split' ? 1280 : 1040}
+          getEditorView={markdownLive ? getEditorView : undefined}
+          minAreaWidth={shownViewMode === 'split' ? 1280 : 1040}
           onHeadingClick={handleOutlineHeadingClick}
         />
       )}
 
       {/* Shell-editor (CodeMirror) pane — either the active edit/source mode,
           or the left side of a split. */}
-      {(showCodeMirror || showCodeMirrorInSplit) && (
+      {(editorVisible || retainMarkdownEditor) && (
         <EditorPane
           ref={editorRef}
           activeTab={activeTab}
           onContentChange={updateTabContent}
-          onSave={(tabId) => markTabDirty(tabId, false)}
+          onSave={saveFile}
+          active={editorVisible}
+          markdownLive={markdownLive}
+          fullscreen={liveFullscreen}
           externalContentVersion={externalContentVersion}
           showLineNumbers={showLineNumbers}
           tabSize={settingsTabSize}
@@ -675,7 +777,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           node, and moving an iframe in the DOM would reload it. */}
       {previewTabs.map((tab) => {
         const shown = tab.id === activeTab?.id && showPreview;
-        const mode = shown ? viewMode : (tab.viewMode ?? getDefaultMode(getHandlerById(tab.fileType)) ?? viewMode);
+        const mode = shown ? shownViewMode : (tab.viewMode ?? getDefaultMode(getHandlerById(tab.fileType)) ?? viewMode);
         // Narrow the loosely-typed mode component to PreviewProps (preview
         // components implement it at runtime; the SDK keeps the mode
         // component loosely-typed to avoid a React dep).
@@ -686,13 +788,14 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
             key={tab.id}
             ref={shown ? previewBodyRef : undefined}
             active={shown}
+            restoreScroll={!(shown && pendingModeAnchorRef.current?.mode === 'preview')}
             activeTab={tab}
             Preview={Comp}
             vaultRoot={vaultRoot}
             viewMode={mode}
             previewFlex={previewFlex}
             onChange={(content) => setContentExternal(tab.id, content)}
-            onHeadingClick={shown && viewMode === 'split' ? scrollEditorToLine : undefined}
+            onHeadingClick={shown && shownViewMode === 'split' ? scrollEditorToLine : undefined}
             findText={shown ? findText : null}
           />
         );
@@ -717,6 +820,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
             setFindMarks(null);
             if (!showPreview) editorRef.current?.getView()?.focus();
           }}
+          elevated={liveFullscreen}
         />
       )}
 
@@ -732,8 +836,10 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
 
       {/* Presentation mode (演示模式) — fixed fullscreen overlay above the
           whole work area. Entry: command palette / preview toolbar / rebindable
-          shortcut (default Cmd/Ctrl+Shift+F5). Esc exits. */}
-      {presentationMode && activeTab?.fileType === 'markdown' && (
+          shortcut (default Cmd/Ctrl+Shift+F5). Esc exits. Reading mode gets the
+          read-only deck; LIVE mode presents the fullscreen editor pane itself
+          (PRD §13.2) and skips this overlay entirely. */}
+      {presentationMode && activeTab?.fileType === 'markdown' && !markdownLive && (
         <PresentationOverlay
           content={activeTab.content}
           filePath={activeTab.path}

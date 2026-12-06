@@ -1,7 +1,7 @@
 # Documento de proyecto de ejemplo · Plataforma de contenidos Aurora
 
-> Este es un documento de ejemplo de Folyn: edita a la izquierda, mira la vista previa en vivo a la derecha y los cambios se guardan automáticamente.
-> Prueba a cambiar un párrafo, o renombra un nodo de uno de los diagramas: la vista previa se vuelve a renderizar al instante.
+> Este es un documento de ejemplo de Folyn. Puedes editar el contenido con formato y los cambios se guardan automáticamente.
+> Prueba a cambiar un párrafo o a editar el código de un diagrama. El resultado se actualiza en el mismo lugar.
 
 ## Resumen del proyecto
 

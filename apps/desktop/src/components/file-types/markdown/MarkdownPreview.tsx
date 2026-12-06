@@ -16,7 +16,7 @@ import { useWindowedChunks, CHUNK_ESTIMATE_LINE_HEIGHT } from './useWindowedChun
 import { navigateToDocLine } from './headingNav';
 import { usePreviewActive } from './PreviewActiveContext';
 import { applyPreviewFindMarks, clearPreviewFindMarks } from './previewFindMarks';
-import { claimDocLineScroller, releaseDocLineScroller } from './docLineNavBridge';
+import { claimDocLineScroller, releaseDocLineScroller, type DocLineScrollOptions } from './docLineNavBridge';
 import type { PreviewProps } from '../types';
 
 // ponytail: P2 — large-doc parse debounce knobs. Docs above
@@ -426,27 +426,33 @@ export function MarkdownPreview({
   // mountVersion re-triggers the walk effect so it sees the freshly
   // mounted blocks. Non-chunked docs with content already rendered walk
   // immediately.
-  const pendingFindLineRef = useRef<number | null>(null);
-  const scrollToSourceLine = useCallback((line: number) => {
+  const pendingFindLineRef = useRef<{ line: number; options?: DocLineScrollOptions } | null>(null);
+  const scrollToSourceLine = useCallback((line: number, options?: DocLineScrollOptions) => {
     const root = containerRef.current;
-    if (!root) return;
+    if (!root || options?.isCurrent?.() === false) return;
     // Parse not landed (no [data-source-line] content yet): hold the line —
     // the walk effect below re-runs when the parse commits (its parsedState
     // / mountedChunkEls deps) and completes the jump then.
     if (!root.querySelector('[data-source-line]')) {
-      pendingFindLineRef.current = line;
+      pendingFindLineRef.current = { line, options };
       return;
     }
     if (windowed.ensureChunkMountedForLine(line)) {
-      pendingFindLineRef.current = line;
+      pendingFindLineRef.current = { line, options };
       return;
     }
     // flash:false —— 查找跳转不再整块高亮，词级 <mark> 已标出命中内容。
-    navigateToDocLine(root, line, { flash: false });
+    pendingFindLineRef.current = null;
+    navigateToDocLine(root, line, { flash: false, ...options });
   }, [windowed.ensureChunkMountedForLine]);
   useLayoutEffect(() => {
-    const line = pendingFindLineRef.current;
-    if (line == null) return;
+    const pending = pendingFindLineRef.current;
+    if (!pending) return;
+    const { line, options } = pending;
+    if (options?.isCurrent?.() === false) {
+      pendingFindLineRef.current = null;
+      return;
+    }
     const root = containerRef.current;
     if (!root) return;
     // Keep holding while the parse has not rendered any content — the walk
@@ -456,12 +462,9 @@ export function MarkdownPreview({
     if (!root.querySelector('[data-source-line]')) return;
     // Rare: the commit landed without the target chunk (set got trimmed by
     // another staging pass) — re-stage instead of walking to a wrong block.
-    if (windowed.ensureChunkMountedForLine(line)) {
-      pendingFindLineRef.current = line;
-      return;
-    }
+    if (windowed.ensureChunkMountedForLine(line)) return;
     pendingFindLineRef.current = null;
-    navigateToDocLine(root, line, { flash: false });
+    navigateToDocLine(root, line, { flash: false, ...options });
   }, [windowed.mountVersion, windowed.ensureChunkMountedForLine, parsedState, mountedChunkEls]);
 
   // Claim the bridge only while THIS pane is the active preview — parked

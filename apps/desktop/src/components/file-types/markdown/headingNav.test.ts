@@ -279,6 +279,48 @@ describe('component-state snapshot / restore (Phase 4.5)', () => {
 });
 
 describe('navigateToDocLine (in-document find, Phase 5.3)', () => {
+  it('keeps a mode-switch anchor aligned as mounted chunks resize until reader input', () => {
+    let onResize = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { onResize = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    vi.useFakeTimers();
+    const scroller = document.createElement('div');
+    scroller.className = 'prev-body';
+    Object.defineProperty(scroller, 'clientHeight', { value: 400 });
+    document.body.appendChild(scroller);
+    const preview = scroller.appendChild(document.createElement('div'));
+    const heading = headingEl(preview, 42);
+    let headingTop = 200;
+    let isCurrent = true;
+    heading.getBoundingClientRect = () => new DOMRect(0, headingTop - scroller.scrollTop, 100, 20);
+
+    try {
+      navigateToDocLine(preview, 42, { flash: false, offsetY: 30, isCurrent: () => isCurrent });
+      flushRaf();
+      flushRaf();
+      expect(scroller.scrollTop).toBe(170);
+
+      headingTop = 300;
+      onResize();
+      flushRaf();
+      expect(scroller.scrollTop).toBe(270);
+
+      isCurrent = false;
+      headingTop = 400;
+      onResize();
+      flushRaf();
+      expect(scroller.scrollTop).toBe(270);
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      scroller.remove();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
   /** A paragraph stamped like preview blocks. */
   function para(parent: HTMLElement, line: number, text = ''): HTMLElement {
     const p = document.createElement('p');
