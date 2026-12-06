@@ -254,7 +254,10 @@ class BlockPreviewWidget extends WidgetType {
         // native focus and drag-selection default actions stay intact.
         display.addEventListener('mousedown', (event) => event.stopPropagation());
         display.addEventListener('keydown', (event) => {
-          if (!event.isComposing && runScopeHandlers(view, event, 'live-code-block')) event.preventDefault();
+          // Guard narrows `event: Event` (union-receiver addEventListener falls
+          // back to the non-generic overload) to KeyboardEvent for both
+          // isComposing and runScopeHandlers — runtime keydown is always one.
+          if (event instanceof KeyboardEvent && !event.isComposing && runScopeHandlers(view, event, 'live-code-block')) event.preventDefault();
         });
         const actions = doc.createElement('div');
         actions.className = 'cm-live-code-actions';
