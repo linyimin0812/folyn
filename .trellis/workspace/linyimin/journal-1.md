@@ -1553,3 +1553,40 @@ CI tsc -b 在 PetPanelApp.tsx L1019 报 TS2322:同一 searchResultsRef 服务 <P
 ### Next Steps
 
 - None - task complete
+
+
+## Session 44: Markdown live code delete: Mod-A selection fix and wrap-up
+
+**Date**: 2026-12-07
+**Task**: Markdown live code delete: Mod-A selection fix and wrap-up
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+Diagnosed the Cmd+A-in-code-block bug to a CSS selection-layer occlusion, not focus/keymaps: CodeMirror drawSelection paints at z-index -1 below in-flow line backgrounds, and the opaque fills on live code/quote source lines covered the selection (first Mod-A selected the block invisibly; the fallback select-all highlighted everything except the block). A Playwright WebKit repro with control/nofix variants falsified the earlier mousedown/focus theory first. Fixed by moving the block surfaces to line-level ::before at z-index -2 with calc() padding compensation, plus dropping the activeLine :not() exclusion that let CM's own tint re-hide the selection (trellis-check found that one empirically). Landed the task's Delete-code-block feature + Mod-a block scoping, struck ordered-list marker alignment, and the JSON split resizer a11y refactor as four commits, split by hunks where files mixed topics; pushed to origin. Spec gotcha recorded in markdown-rendering.md; root cause written to the task research note.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7486e432` | (see git log) |
+| `9918c757` | (see git log) |
+| `23257559` | (see git log) |
+| `4b7ed025` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
