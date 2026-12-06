@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 44
+- **Total Sessions**: 45
 - **Last Active**: 2026-12-07
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1592 | Active |
+| `journal-1.md` | ~1626 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 45 | 2026-12-07 | Fix CI type error in live code block keydown listener | `4eecbf78` | `master` |
 | 44 | 2026-12-07 | Markdown live code delete: Mod-A selection fix and wrap-up | `7486e432`, `9918c757`, `23257559`, `4b7ed025` | `master` |
 | 43 | 2026-12-06 | JSON 查看器:缩进竖线 + VS Code 高亮色板 | `015fe2ae`, `f6317adf`, `a8a96493`, `22ad2885` | `master` |
 | 42 | 2026-12-06 | Markdown 单栏实时编辑(live 模式)全面落地 | `e089325c`, `947cd1c6`, `d120baad` | `master` |

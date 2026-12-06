@@ -1590,3 +1590,37 @@ Diagnosed the Cmd+A-in-code-block bug to a CSS selection-layer occlusion, not fo
 ### Next Steps
 
 - None - task complete
+
+
+## Session 45: Fix CI type error in live code block keydown listener
+
+**Date**: 2026-12-07
+**Task**: Fix CI type error in live code block keydown listener
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+CI tsc -b failed on 7486e432's keydown listener: display is HTMLDivElement | HTMLSpanElement (createElement with a union tag), and a generic addEventListener on a union receiver falls back to the non-generic overload, typing event as Event - no isComposing, wrong runScopeHandlers arg. Local runs never catch this class (vitest does not type-check and whole-project tsc is deliberately not run on this machine per spec). Fixed by narrowing with event instanceof KeyboardEvent (cast-free, per type-safety.md) plus a rationale comment so the guard is not stripped as redundant later. trellis-check reproduced the two CI errors in an isolated strict-mode probe pre-fix and 0 errors post-fix, and swept the repo's other union-receiver addEventListener sites (live table 'th'|'td' specializes fine). 55/55 markdown-live tests green. Pushed 4eecbf78.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4eecbf78` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
