@@ -746,13 +746,34 @@
   font-variant-numeric: tabular-nums;
   color: color-mix(in srgb, var(--rd-acc) 60%, var(--rd-faint));
 }
+.cm-markdown-live .cm-live-list-marker-struck { color: var(--rd-faint); }
 .cm-markdown-live .cm-live-task-item:has(> .cm-live-checkbox:checked) { color: var(--rd-muted); }
 
-.cm-wrapper .cm-markdown-live .cm-content .cm-live-quote { padding-inline: 1.1em; }
-.cm-markdown-live .cm-live-quote:not(.cm-live-quote-first) { border-start-end-radius: 0; }
-.cm-markdown-live .cm-live-quote:not(.cm-live-quote-last) { border-end-end-radius: 0; }
+/* +3px per side: the ::before's border-left paints where the old line
+   border was but reserves no layout space — the padding must supply it
+   to keep the text offset identical to the pre-::before geometry. */
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-quote { padding-inline: calc(1.1em + 3px); }
+/* Quote wash on a ::before at z-index -2, same selection-visibility reason
+   as .cm-live-code-source::before — an opaque --rd-acc-soft background on
+   the line itself covers CM's selection rectangles. */
+.cm-markdown-live .cm-live-quote {
+  position: relative;
+  border-left: none;
+  background: none;
+}
+.cm-markdown-live .cm-live-quote::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: var(--rd-acc-soft);
+  border-left: 3px solid color-mix(in srgb, var(--rd-acc) 45%, var(--rd-quote));
+  border-radius: 0 6px 6px 0;
+}
+.cm-markdown-live .cm-live-quote:not(.cm-live-quote-first)::before { border-start-end-radius: 0; }
+.cm-markdown-live .cm-live-quote:not(.cm-live-quote-last)::before { border-end-end-radius: 0; }
 .cm-markdown-live .cm-live-quote-first { padding-top: .4em; }
-.cm-markdown-live .cm-live-quote-last { padding-bottom: .4em; }
+.cm-markdown-live .cm-live-quote-last { padding-block-end: .4em; }
 .cm-markdown-live .cm-live-rule { position: relative; height: 2.8em; line-height: 0; }
 .cm-markdown-live .cm-live-rule::before {
   content: '';
@@ -763,14 +784,35 @@
 
 .cm-markdown-live .cm-live-block { position: relative; display: flow-root; white-space: normal; }
 .cm-wrapper .cm-markdown-live .cm-content .cm-live-code-source {
-  background: var(--rd-fill);
-  border-inline: 1px solid var(--rd-line);
-  padding-inline: 16px;
+  position: relative;
+  /* +1px per side: the ::before border-inline replaced real line
+     borders, which reserved space the padding must now supply. */
+  padding-inline: calc(16px + 1px);
   font: .86em / 1.6 var(--font-mono);
   letter-spacing: normal;
 }
-.cm-markdown-live .cm-live-code-start { border-top: 1px solid var(--rd-line); border-radius: 8px 8px 0 0; padding-top: 12px; }
-.cm-markdown-live .cm-live-code-end { border-bottom: 1px solid var(--rd-line); border-radius: 0 0 8px 8px; padding-bottom: 12px; }
+/* CodeMirror's drawSelection renders selection rectangles in a layer at
+   z-index -1, below any in-flow line background. Painting the block surface
+   (opaque --rd-fill) directly on the line hid the selection entirely — the
+   first Mod-a inside a block selected it invisibly. The surface must be a
+   ::before at z-index -2 so the selection layer paints over it (the
+   .cm-live-rule::before above is the established precedent for line-level
+   pseudo-elements). Keep position: relative and z-index: auto on the line
+   itself — a z-indexed line would trap the ::before in its own stacking
+   context and re-hide the selection. */
+.cm-markdown-live .cm-live-code-source::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: var(--rd-fill);
+  border-inline: 1px solid var(--rd-line);
+}
+.cm-markdown-live .cm-live-code-start::before { border-top: 1px solid var(--rd-line); border-radius: 8px 8px 0 0; }
+.cm-markdown-live .cm-live-code-end::before { border-bottom: 1px solid var(--rd-line); border-radius: 0 0 8px 8px; }
+/* +1px: same compensation for the start/end ::before borders. */
+.cm-markdown-live .cm-live-code-start { padding-top: calc(12px + 1px); }
+.cm-markdown-live .cm-live-code-end { padding-bottom: calc(12px + 1px); }
 .cm-markdown-live .cm-live-block :is(.code-block-wrapper, .docmd-diagram, .docmd-diagram-error, .docmd-diagram-loading) { margin-block: 0; }
 /* 追加六 — container directives render through the full reading pipeline,
    so their inner .md-preview must not re-apply the reading zoom: the live

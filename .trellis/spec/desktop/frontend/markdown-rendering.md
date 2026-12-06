@@ -265,6 +265,42 @@ and edit views share it), and the extension file view (`fileViewCapability.tsx`
 editor wrapper + markdown `.prev-body`; non-markdown previews stay unstyled);
 `exportService.ts` `LIGHT_THEME_VARS` / `DARK_THEME_VARS` must define them too.
 
+### Live line surfaces must paint below CM's selection layer
+
+`drawSelection()` (always on) paints selection rectangles in
+`.cm-selectionLayer` at **z-index -1** inside `.cm-scroller` (`position:
+relative; z-index: 0` — the stacking context; layer order formula in
+@codemirror/view 6.41: `(above ? 150 : -1) - pos`). CSS painting order puts any
+**in-flow line `background` ABOVE that layer** — so an opaque background painted
+directly on a live-mode `.cm-line` (`.cm-live-code-source`, `.cm-live-quote`)
+fully hides the selection highlight over those lines. State is correct but
+visually broken: the first Mod-a inside a code block selected the whole block
+invisibly (only the caret visibly jumped to the block's last line), and the
+fall-through `selectAll` highlighted everything EXCEPT the block — the exact
+"Cmd+A 不能全选/选中代码块之外的内容" bug.
+
+Rules for live-mode line surfaces:
+
+- Paint the surface on the line's `::before` — `content: '';
+  `position: absolute; inset: 0; z-index: -2` — with `position: relative` and
+  **z-index auto** on the line itself. A z-indexed line would create its own
+  stacking context and trap the `::before` above the selection layer,
+  re-hiding the selection.
+- Move the line's borders onto the `::before` too (they paint with the
+  surface) and compensate the padding the old border reserved
+  (`padding-inline: calc(16px + 1px)` etc.) so text offsets stay identical.
+  `.cm-live-rule::before` is the line-level pseudo-element precedent.
+- **Any** line-level background paints above the selection layer, including
+  CodeMirror's own `.cm-activeLine` tint — keep
+  `index.css`'s `.cm-wrapper .cm-activeLine { background: transparent !important; }`
+  covering quote/code lines (an earlier `:not(.cm-live-quote,
+  .cm-live-code-source)` exclusion existed only to protect the line-level fills
+  this pattern removed; leaving it in lets the active-line tint re-hide the
+  selection on the caret's line).
+- Known ceiling: inline token/chip backgrounds (`.cm-live-code` chips, math
+  tokens) still paint above the selection layer over their small inline box.
+  Accepted — CM's drawSelection design for inline decorations.
+
 ### Preview double-click word selection
 
 `MarkdownPreview` installs `installPreviewWordSelection(root)` from
