@@ -16,7 +16,7 @@ describe('nginxConfLanguage', () => {
 
   it('matches arbitrary *.conf filenames (not just nginx.conf)', () => {
     const desc = nginxConfLanguage()!;
-    expect(LanguageDescription.matchFilename([desc], 'geekseek-app-opd-workbench.conf')).toBe(desc);
+    expect(LanguageDescription.matchFilename([desc], 'my-app-portal.conf')).toBe(desc);
     expect(LanguageDescription.matchFilename([desc], 'nginx.conf')).toBe(desc);
     expect(LanguageDescription.matchFilename([desc], 'my.cnf')).toBeNull();
     expect(LanguageDescription.matchFilename([desc], 'readme.md')).toBeNull();
@@ -29,7 +29,7 @@ describe('nginxConfLanguage', () => {
     // nginx.conf keeps resolving to the official Nginx desc (same mode).
     expect(LanguageDescription.matchFilename(list, 'nginx.conf')?.name).toBe('Nginx');
     // conf.d/xxx.conf has no filename-regex owner — falls through to ours.
-    expect(LanguageDescription.matchFilename(list, 'conf.d/geekseek-app-opd-workbench.conf')).toBe(desc);
+    expect(LanguageDescription.matchFilename(list, 'conf.d/my-app-portal.conf')).toBe(desc);
   });
 
   it('loads a LanguageSupport (the nginx legacy mode)', async () => {

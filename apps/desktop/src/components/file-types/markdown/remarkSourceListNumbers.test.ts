@@ -33,13 +33,13 @@ describe('remarkSourceListNumbers', () => {
       '',
       '1. 从大文件切换到其他文件，会很卡',
       '~~2. 实现一个工作日程安排插件~~',
-      '~~3. 实现一个**知行空间**的插件~~',
+      '~~3. 实现一个**知识库**的插件~~',
       '4. 实现一个数据库查看的插件，支持不同数据库',
     ].join('\n');
     const html = render(md);
     expect(liValues(html)).toEqual(['1', '2', '3', '4']);
     expect(html).toContain('<li value="2" data-struck-list-item=""><del>实现一个工作日程安排插件</del></li>');
-    expect(html).toContain('<li value="3" data-struck-list-item=""><del>实现一个<strong>知行空间</strong>的插件</del></li>');
+    expect(html).toContain('<li value="3" data-struck-list-item=""><del>实现一个<strong>知识库</strong>的插件</del></li>');
   });
 
   it('preserves indented continuations, inline deletion, and code fences', () => {
