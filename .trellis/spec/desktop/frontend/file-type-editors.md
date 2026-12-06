@@ -1148,3 +1148,19 @@ Reference: `extensions/rich-text/src/RichTextEditor.tsx`, `RichTextToolbar.tsx`,
 - Color/highlight/Mention/Timeline beyond Tier 1+2+3+Image+Table.
 - Per-type accept/reject diff UI for AI changes (auto-apply; users undo in-editor).
 - tiptap offline bundling (no online dependency — unlike drawio's embed CDN).
+
+## JSON Viewer (CodeMirror source + diff editors)
+
+The JSON viewer's CodeMirror instances — `Json5CodeMirror.tsx` (source tab) and `DiffPane.tsx`'s two merge editors — share editor extensions from `components/file-types/json/editor/extensions/` (`jsonIndentMarkers`, `json5Linter`, `jsonAutocomplete`, `errorInlineWidget`); a shared extension is added THERE, never re-imported from `@replit/codemirror-indentation-markers` (or any other lib) at the call site.
+
+### Themed CM colors: `var(--cm-*)` + the indent-marker cascade trap
+
+**What**: the viewer's indent guides use the shared `jsonIndentMarkers` extension, which passes `var(--cm-indent)` / `var(--cm-indent-active)` into `@replit/codemirror-indentation-markers`' `colors` option. The vars resolve against `[data-theme]` (tokens declared in `index.css` next to the `--cm-*` code-highlight tokens) — the same mechanism `folynHighlightStyle`'s `var(--cm-*)` tokens use. The library's own defaults are near-invisible on a light background (`#F0F1F2` on white), which is why the JSON viewer pins themed values instead.
+
+**Gotcha (cascade shadowing)**: the library's `indentTheme` is an `EditorView.baseTheme` — it declares `--indent-marker-bg-color` / `--indent-marker-active-bg-color` ON `.cm-editor` (via generated `&light`/`&dark` classes), and the line-level `.cm-indent-markers` gradient consumes them through `var()` inheritance. Any rule that declares the SAME custom property directly on `.cm-indent-markers` (or a descendant) beats inheritance and silently shadows the editor-level value. The shell editor's dark-mode dimming rule is exactly such a rule — it MUST stay scoped `[data-theme="dark"] .cm-wrapper .cm-indent-markers` (only the shell editor, `EditorView.tsx`, sits under `.cm-wrapper`; the JSON viewer's hosts use `json5-cm-host`). Un-scoped, it clobbers the JSON viewer's var-based markers in dark mode.
+
+**Theme resolution**: both `Json5CodeMirror` and `DiffPane` drive their theme compartments (base/dark backgrounds) from `useResolvedTheme()` (`@/hooks/useTheme`) — manual light/dark switches and system-mode OS changes both reconfigure the compartment in place. This is load-bearing: the syntax/indent CSS vars follow `[data-theme]`, so a matchMedia-only compartment desyncs on manual switches (background follows the OS while colors follow the store). `Json5CodeMirror` was migrated off matchMedia for exactly that desync; do not reintroduce one.
+
+**Tests**: theme-swap coverage drives the shared `useAppearanceStore` directly (`setState({ theme })`, bypassing the action's DOM side effects) and resets to `'light'` in `afterEach`; the observable is the `.cm-editor` class list flipping when the dark compartment activates. Config pinning (`jsonIndentMarkerColors`) is a pure unit test — no EditorView mount needed.
+
+Reference: `apps/desktop/src/components/file-types/json/editor/Json5CodeMirror.tsx`, `apps/desktop/src/components/file-types/json/components/DiffPane.tsx`, `apps/desktop/src/components/file-types/json/editor/extensions/indentMarkers.ts`, `apps/desktop/src/index.css` (`--cm-indent*` tokens; `.cm-wrapper .cm-indent-markers` dark override), `apps/desktop/src/hooks/useTheme.ts`, `apps/desktop/src/editor/highlightStyle.ts` (the `var(--cm-*)` precedent).
