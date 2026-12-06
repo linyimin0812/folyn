@@ -1,0 +1,8 @@
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"Desktop frontend architecture, module conventions, and relevant spec index"}
+{"file":".trellis/spec/desktop/frontend/file-type-editors.md","reason":"Provider modes, open-time defaults, shared find routing, and existing source table behavior"}
+{"file":".trellis/spec/desktop/frontend/markdown-rendering.md","reason":"Reuse the rendering pipeline and its source-position, export, and windowing contracts"}
+{"file":".trellis/spec/desktop/frontend/state-management.md","reason":"Keep editor-session state local and preserve the existing tab, save, and persistence boundaries"}
+{"file":".trellis/spec/desktop/frontend/i18n-guidelines.md","reason":"Use the existing namespaces and locales for mode and edit labels"}
+{"file":".trellis/spec/desktop/frontend/quality-guidelines.md","reason":"Apply frontend integration, error handling, and renderer safety patterns"}
+{"file":".trellis/tasks/12-05-markdown-live-editing/research/implementation-plan.md","reason":"Verified entry points, installed CodeMirror constraints, live-mode handoff, and phased acceptance"}
+{"file": ".trellis/tasks/12-05-markdown-live-editing/research/live-zoom-cursor-fix.md", "reason": "Zoom posAtCoords root cause, tolaria precedent, and the adaptation contract for the live zoom coords fix"}

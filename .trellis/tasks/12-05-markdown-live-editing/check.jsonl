@@ -1,0 +1,7 @@
+{"file":".trellis/spec/desktop/frontend/index.md","reason":"Desktop frontend verification context"}
+{"file":".trellis/spec/desktop/frontend/quality-guidelines.md","reason":"Check the frontend quality and error-handling requirements"}
+{"file":".trellis/spec/desktop/frontend/file-type-editors.md","reason":"Verify supported mode entry points, source table behavior, and shared routing"}
+{"file":".trellis/spec/desktop/frontend/markdown-rendering.md","reason":"Verify reading fidelity, source anchors, export, and long-document behavior"}
+{"file":".trellis/spec/desktop/frontend/i18n-guidelines.md","reason":"Check mode labels and locale coverage"}
+{"file":".trellis/tasks/12-05-markdown-live-editing/research/implementation-plan.md","reason":"Trace acceptance checks to the existing regression suites and manual WebView scenarios"}
+{"file": ".trellis/tasks/12-05-markdown-live-editing/research/live-zoom-cursor-fix.md", "reason": "Verify the zoom coords fix follows the researched contract (caretRangeFromPoint first, divide-by-zoom fallback, destroy restores prototype)"}
