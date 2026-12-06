@@ -67,6 +67,8 @@ aside button[data-tip]::after { bottom: auto; top: 100%; margin-bottom: 0; margi
   --cm-string: #a11; --cm-regexp: #e40; --cm-var-def: #00f; --cm-var-local: #30a;
   --cm-type: #085; --cm-class: #167; --cm-var-special: #256; --cm-prop: #00c;
   --cm-comment: #940; --cm-invalid: #f00;
+  /* CodeMirror indent-guide lines (indentation-markers extension) */
+  --cm-indent: #c8d0e8; --cm-indent-active: #a9b6dc;
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -88,6 +90,8 @@ aside button[data-tip]::after { bottom: auto; top: 100%; margin-bottom: 0; margi
   --cm-string: #6a8759; --cm-regexp: #e40; --cm-var-def: #ffc66d; --cm-var-local: #9876aa;
   --cm-type: #ffc66d; --cm-class: #e8bf6a; --cm-var-special: #9876aa; --cm-prop: #9876aa;
   --cm-comment: #a9b7c6; --cm-invalid: #f06a6a;
+  /* CodeMirror indent-guide lines (indentation-markers extension) */
+  --cm-indent: #333e63; --cm-indent-active: #4d5c94;
 }
 
 /* ── Base ── */
@@ -258,7 +262,12 @@ html.is-resizing::after { content: ''; position: fixed; inset: 0; z-index: 99999
    dark parity with the preview's <mark> tint (markdown-preview.css .md-preview mark). */
 .cm-wrapper .cm-findMatch { background: color-mix(in srgb, var(--acc) 22%, transparent); }
 .cm-wrapper .cm-findMatch-current { background: color-mix(in srgb, var(--acc) 40%, transparent); outline: 1px solid color-mix(in srgb, var(--acc) 60%, transparent); }
-[data-theme="dark"] .cm-indent-markers { --indent-marker-bg-color: #1c2136; --indent-marker-active-bg-color: #252d4a; }
+/* Dark-mode dimming of the shell editor's indent markers (library defaults
+   too bright there). Scoped to .cm-wrapper — a line-level custom property
+   here would shadow the JSON viewer's var(--cm-indent) markers, which the
+   indentation-markers baseTheme sets on .cm-editor and resolves via
+   [data-theme]. */
+[data-theme="dark"] .cm-wrapper .cm-indent-markers { --indent-marker-bg-color: #1c2136; --indent-marker-active-bg-color: #252d4a; }
 .cm-wrapper .cm-cursor { border-left-color: var(--acc); }
 .cm-wrapper .cm-foldGutter { width: 12px; }
 .cm-wrapper .cm-foldGutter .cm-gutterElement { padding: 0 !important; }

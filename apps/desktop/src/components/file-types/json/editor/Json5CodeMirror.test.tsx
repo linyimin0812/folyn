@@ -16,10 +16,16 @@ import {
   cleanup,
   act,
 } from '@testing-library/react';
+import { useAppearanceStore } from '@/store/appearanceStore';
 import { Json5CodeMirror } from './Json5CodeMirror';
 
 describe('Json5CodeMirror', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    // Theme-swap test mutates the shared store — reset so later tests in
+    // this file (and any store-dependent ordering) see the default light.
+    useAppearanceStore.setState({ theme: 'light' });
+  });
 
   it('mounts a CodeMirror editor', async () => {
     let host: HTMLDivElement | null = null;
@@ -75,5 +81,27 @@ describe('Json5CodeMirror', () => {
     // The linter still runs (no gutter marker, but inline diagnostics
     // are computed). The editor must not crash on bad input.
     expect(container!.querySelector('.cm-editor')).toBeTruthy();
+  });
+
+  it('reconfigures the theme compartment when the app theme changes', async () => {
+    useAppearanceStore.setState({ theme: 'light' });
+    let container: HTMLElement | null = null;
+    await act(async () => {
+      const r = render(
+        <Json5CodeMirror value='{"a":1}' onChange={() => {}} />,
+      );
+      container = r.container;
+    });
+    const editor = container!.querySelector('.cm-editor') as HTMLElement;
+    expect(editor).toBeTruthy();
+    // CodeMirror puts a generated light/dark theme-ID class on .cm-editor
+    // (EditorView.themeClasses) — it flips when the dark compartment
+    // activates, so the class list is the observable for the swap.
+    const classesBefore = editor.className;
+    await act(async () => {
+      // Direct setState: bypasses the store action's DOM side effects.
+      useAppearanceStore.setState({ theme: 'dark' });
+    });
+    expect(editor.className).not.toBe(classesBefore);
   });
 });

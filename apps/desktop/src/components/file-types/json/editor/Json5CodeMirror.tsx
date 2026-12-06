@@ -18,10 +18,14 @@
  * External `value` changes (e.g. file switch) re-dispatch the doc into
  * the existing view (no remount) unless `key` changes (handled by parent).
  *
- * Theme: follows the system via the `dark` class on the editor's wrapper
- * div. The CM theme reconfigures on `prefers-color-scheme` change.
+ * Theme: the CM theme compartment follows the app's resolved theme
+ * (useResolvedTheme — manual light/dark switches and, in system mode, OS
+ * preference changes) and reconfigures in place on change. Syntax and
+ * indent-marker colors follow [data-theme] CSS vars, so they track the
+ * same source.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useResolvedTheme } from '@/hooks/useTheme';
 import { EditorState, Compartment } from '@codemirror/state';
 import {
   EditorView,
@@ -53,18 +57,51 @@ import {
 } from '@codemirror/autocomplete';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { lintKeymap, linter } from '@codemirror/lint';
-import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { EditorSearchBar } from '@/components/editor/EditorSearchBar';
 import { useSearchPanelState, buildSearchExtensions } from '@/components/editor/searchPanelState';
 import { json5LintSource } from './extensions/json5Linter';
 import { jsonAutocomplete } from './extensions/jsonAutocomplete';
 import { errorInlineWidgetExtension } from './extensions/errorInlineWidget';
+import { jsonIndentMarkers } from './extensions/indentMarkers';
 
 export interface Json5CodeMirrorProps {
   value: string;
   onChange: (v: string) => void;
   onSave?: () => void;
 }
+
+// Module scope so both the mount effect and the resolved-theme effect can
+// reconfigure the theme compartment with the same extension instances
+// (same pattern as DiffPane's lightTheme/darkTheme).
+const baseTheme = EditorView.theme({
+  '&': {
+    fontSize: '13px',
+    height: '100%',
+    backgroundColor: 'var(--panel, #fff)',
+    color: 'var(--t1, #111)',
+  },
+  '.cm-scroller': {
+    fontFamily:
+      'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
+  },
+  '.cm-activeLine': { backgroundColor: 'transparent' },
+  '.cm-foldPlaceholder': { color: 'var(--t3, #999)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-lint-marker-error': { color: '#ef4444' },
+  '.json-err-line': {
+    backgroundColor: 'rgba(254, 226, 226, 0.5)',
+  },
+});
+
+const darkTheme = EditorView.theme(
+  {
+    '&': { backgroundColor: '#1a1a1a', color: '#ddd' },
+    '.json-err-line': {
+      backgroundColor: 'rgba(127, 29, 29, 0.3)',
+    },
+  },
+  { dark: true },
+);
 
 export function Json5CodeMirror({
   value,
@@ -77,6 +114,9 @@ export function Json5CodeMirror({
   const sp = useSearchPanelState();
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  const themeCompartmentRef = useRef(new Compartment());
+  const resolvedTheme = useResolvedTheme();
+  const isDark = resolvedTheme === 'dark';
 
   // Keep latest callbacks without re-creating the editor.
   useEffect(() => {
@@ -86,46 +126,13 @@ export function Json5CodeMirror({
     onSaveRef.current = onSave;
   }, [onSave]);
 
-  // Mount-once: build the editor + extensions.
+  // Mount-once: build the editor + extensions. `isDark` is the first
+  // render's resolved theme (captured by this closure); later changes go
+  // through the resolved-theme effect below.
   useEffect(() => {
     if (!hostRef.current) return;
-    const themeCompartment = new Compartment();
+    const themeCompartment = themeCompartmentRef.current;
     const langCompartment = new Compartment();
-
-    const isDark =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches;
-
-    const baseTheme = EditorView.theme({
-      '&': {
-        fontSize: '13px',
-        height: '100%',
-        backgroundColor: 'var(--panel, #fff)',
-        color: 'var(--t1, #111)',
-      },
-      '.cm-scroller': {
-        fontFamily:
-          'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
-      },
-      '.cm-activeLine': { backgroundColor: 'transparent' },
-      '.cm-foldPlaceholder': { color: 'var(--t3, #999)' },
-      '&.cm-focused': { outline: 'none' },
-      '.cm-lint-marker-error': { color: '#ef4444' },
-      '.json-err-line': {
-        backgroundColor: 'rgba(254, 226, 226, 0.5)',
-      },
-    });
-
-    const darkTheme = EditorView.theme(
-      {
-        '&': { backgroundColor: '#1a1a1a', color: '#ddd' },
-        '.json-err-line': {
-          backgroundColor: 'rgba(127, 29, 29, 0.3)',
-        },
-      },
-      { dark: true },
-    );
 
     const updateListener = EditorView.updateListener.of((update) => {
       if (update.docChanged || update.selectionSet) {
@@ -164,7 +171,7 @@ export function Json5CodeMirror({
         crosshairCursor(),
         highlightActiveLine(),
         highlightSelectionMatches(),
-        indentationMarkers(),
+        jsonIndentMarkers,
         ...buildSearchExtensions(sp.toggleRef, sp.toggleReplaceRef),
         keymap.of([
           ...closeBracketsKeymap,
@@ -191,30 +198,26 @@ export function Json5CodeMirror({
     viewRef.current = view;
     setView(view);
 
-    // Reconfigure theme on system theme change.
-    let mq: MediaQueryList | null = null;
-    const handleThemeChange = () => {
-      const dark =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-color-scheme: dark)').matches;
-      view.dispatch({
-        effects: themeCompartment.reconfigure(dark ? darkTheme : baseTheme),
-      });
-    };
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-      mq = window.matchMedia('(prefers-color-scheme: dark)');
-      mq.addEventListener('change', handleThemeChange);
-    }
-
     return () => {
-      if (mq) mq.removeEventListener('change', handleThemeChange);
       view.destroy();
       viewRef.current = null;
       setView(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Reconfigure the theme compartment when the resolved app theme changes
+  // (manual light/dark switch, or OS preference change while in system
+  // mode — useResolvedTheme covers both).
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: themeCompartmentRef.current.reconfigure(
+        isDark ? darkTheme : baseTheme,
+      ),
+    });
+  }, [isDark]);
 
   // External value sync: when parent's `value` differs from the editor's
   // current doc, dispatch a replace. Skipped on user edits (the editor's

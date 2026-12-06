@@ -48,12 +48,12 @@ import {
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { lintKeymap, linter } from '@codemirror/lint';
-import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { MergeView } from '@codemirror/merge';
-import { useAppearanceStore } from '@/store/appearanceStore';
+import { useResolvedTheme } from '@/hooks/useTheme';
 import { folynHighlighting } from '@/editor/highlightStyle';
 import { json5LintSource } from '../editor/extensions/json5Linter';
 import { errorInlineWidgetExtension } from '../editor/extensions/errorInlineWidget';
+import { jsonIndentMarkers } from '../editor/extensions/indentMarkers';
 
 export interface DiffPaneProps {
   left: unknown;
@@ -108,7 +108,7 @@ function buildEditorExtensions(
     crosshairCursor(),
     highlightActiveLine(),
     highlightSelectionMatches(),
-    indentationMarkers(),
+    jsonIndentMarkers,
     keymap.of([
       ...closeBracketsKeymap,
       ...defaultKeymap,
@@ -131,13 +131,11 @@ function buildEditorExtensions(
 }
 
 export function DiffPane({ left }: DiffPaneProps) {
-  const theme = useAppearanceStore((s) => s.theme);
-  // ponytail: only 2 callers of resolved-diff-theme, inline for now.
-  // Extract useResolvedDiffTheme() when a 3rd surfaces.
-  const resolvedTheme = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
-  const isDark = resolvedTheme === 'dark';
+  // Same resolved-theme source as Json5CodeMirror's theme compartment
+  // (useResolvedTheme: reactive in system mode — OS preference changes
+  // re-render). Must match the markers' [data-theme] CSS-var source or the
+  // background facet and the (live) indent-marker colors drift apart.
+  const isDark = useResolvedTheme() === 'dark';
 
   const [leftText, setLeftText] = useState(() => JSON.stringify(left, null, 2));
   const [rightText, setRightText] = useState('');
