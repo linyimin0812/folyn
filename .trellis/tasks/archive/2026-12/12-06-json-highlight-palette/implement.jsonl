@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "JSON viewer CM conventions: themed var(--cm-*) mechanism, shared-extension rule, indent-marker cascade trap"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Frontend quality rules + the vitest-green != build-green type-import gotcha"}
