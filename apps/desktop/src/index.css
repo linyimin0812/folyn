@@ -62,11 +62,12 @@ aside button[data-tip]::after { bottom: auto; top: 100%; margin-bottom: 0; margi
   --ic-pdf: #d93030;
   /* Reading surface: every shell CodeMirror editor + the markdown preview */
   --doc-bg: #ffffff; --doc-fill: #f6f7f9; --doc-line: #ebedf0;
-  /* CodeMirror token colors — light values match defaultHighlightStyle */
-  --cm-meta: #404740; --cm-keyword: #708; --cm-atom: #219; --cm-number: #164;
-  --cm-string: #a11; --cm-regexp: #e40; --cm-var-def: #00f; --cm-var-local: #30a;
-  --cm-type: #085; --cm-class: #167; --cm-var-special: #256; --cm-prop: #00c;
-  --cm-comment: #940; --cm-invalid: #f00;
+  /* CodeMirror token colors — light values match VS Code Light+
+     (--cm-punct is a custom soft foreground; VS Code leaves punctuation at fg) */
+  --cm-meta: #795e26; --cm-keyword: #0000ff; --cm-atom: #0000ff; --cm-number: #098658;
+  --cm-string: #a31515; --cm-regexp: #811f3f; --cm-var-def: #001080; --cm-var-local: #001080;
+  --cm-type: #267f99; --cm-class: #267f99; --cm-var-special: #0070c1; --cm-prop: #0451a5;
+  --cm-comment: #008000; --cm-invalid: #e51400; --cm-punct: #707070;
   /* CodeMirror indent-guide lines (indentation-markers extension) */
   --cm-indent: #c8d0e8; --cm-indent-active: #a9b6dc;
 }
@@ -85,11 +86,12 @@ aside button[data-tip]::after { bottom: auto; top: 100%; margin-bottom: 0; margi
   --ic-pdf: #f87171;
   /* Reading surface: every shell CodeMirror editor + the markdown preview */
   --doc-bg: #16171b; --doc-fill: #1e1f24; --doc-line: #2a2c33;
-  /* CodeMirror token colors — dark values matched to .hljs dark palette */
-  --cm-meta: #bbb529; --cm-keyword: #cc7832; --cm-atom: #6897bb; --cm-number: #6897bb;
-  --cm-string: #6a8759; --cm-regexp: #e40; --cm-var-def: #ffc66d; --cm-var-local: #9876aa;
-  --cm-type: #ffc66d; --cm-class: #e8bf6a; --cm-var-special: #9876aa; --cm-prop: #9876aa;
-  --cm-comment: #a9b7c6; --cm-invalid: #f06a6a;
+  /* CodeMirror token colors — dark values match VS Code Dark+
+     (--cm-punct is a custom soft foreground; VS Code leaves punctuation at fg) */
+  --cm-meta: #d7ba7d; --cm-keyword: #569cd6; --cm-atom: #569cd6; --cm-number: #b5cea8;
+  --cm-string: #ce9178; --cm-regexp: #d16969; --cm-var-def: #4fc1ff; --cm-var-local: #9cdcfe;
+  --cm-type: #4ec9b0; --cm-class: #4ec9b0; --cm-var-special: #569cd6; --cm-prop: #9cdcfe;
+  --cm-comment: #6a9955; --cm-invalid: #f14c4c; --cm-punct: #8c8c8c;
   /* CodeMirror indent-guide lines (indentation-markers extension) */
   --cm-indent: #333e63; --cm-indent-active: #4d5c94;
 }

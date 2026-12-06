@@ -27,6 +27,12 @@ export const folynHighlightStyle = HighlightStyle.define([
   { tag: [t.special(t.variableName), t.macroName], color: 'var(--cm-var-special)' },
   { tag: t.definition(t.propertyName), color: 'var(--cm-prop)' },
   { tag: t.comment, color: 'var(--cm-comment)' },
+  // Soft foreground for structural punctuation ({ } [ ] , :), covering the
+  // brace/squareBracket/paren/separator/angleBracket child tags. Markdown
+  // syntax markers are processingInstruction tags (matched via their meta
+  // parent by the --cm-meta entry above), not punctuation, so this entry
+  // leaves them unchanged; operators stay foreground like VS Code.
+  { tag: t.punctuation, color: 'var(--cm-punct)' },
   { tag: t.invalid, color: 'var(--cm-invalid)' },
 ]);
 
