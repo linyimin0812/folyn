@@ -136,6 +136,53 @@ describe('JsonFileViewerPreview — PR3', () => {
     });
   });
 
+  it('keeps the split within its bounds and resizes with the arrow keys', async () => {
+    await act(async () => {
+      render(<JsonFileViewerPreview content='{"a":1}' filePath='/v/data.json' />);
+    });
+    const separator = screen.getByRole('separator', { name: '调整 JSON 分屏宽度' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('50');
+
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('55');
+    fireEvent.keyDown(separator, { key: 'End' });
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('80');
+    fireEvent.keyDown(separator, { key: 'Home' });
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('20');
+  });
+
+  it('resizes the split while the separator is dragging a captured pointer', async () => {
+    await act(async () => {
+      render(<JsonFileViewerPreview content='{"a":1}' filePath='/v/data.json' />);
+    });
+    const separator = screen.getByRole('separator', { name: '调整 JSON 分屏宽度' });
+    const split = separator.parentElement;
+    if (!split) throw new Error('Split container not rendered');
+    vi.spyOn(split, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0, 1000, 400));
+    let capturedPointer: number | undefined;
+    Object.assign(separator, {
+      setPointerCapture: (id: number) => { capturedPointer = id; },
+      hasPointerCapture: (id: number) => capturedPointer === id,
+    });
+    const pointer = (type: 'pointerdown' | 'pointermove', clientX: number, buttons = 1) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, buttons });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      fireEvent(separator, event);
+    };
+
+    pointer('pointermove', 700);
+    expect(separator.getAttribute('aria-valuenow')).toBe('50');
+    pointer('pointerdown', 600);
+    pointer('pointermove', 700);
+    expect(separator.getAttribute('aria-valuenow')).toBe('60');
+    pointer('pointermove', 1400);
+    expect(separator.getAttribute('aria-valuenow')).toBe('80');
+    pointer('pointermove', 600, 0);
+    expect(separator.getAttribute('aria-valuenow')).toBe('80');
+  });
+
   it('enables Query / Convert / Diff tabs (PR4-6 wired)', async () => {
     let view: ReturnType<typeof render>;
     await act(async () => {

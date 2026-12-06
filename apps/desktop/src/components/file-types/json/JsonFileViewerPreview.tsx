@@ -44,6 +44,13 @@ import { Json5CodeMirror } from './editor/Json5CodeMirror';
 const PARSE_DEBOUNCE_MS = 300;
 const TOAST_DURATION_MS = 1500;
 const QUERY_DEBOUNCE_MS = 200;
+const MIN_EDITOR_PERCENT = 20;
+const MAX_EDITOR_PERCENT = 80;
+const SPLIT_KEY_STEP = 5;
+
+function clampEditorPercent(percent: number): number {
+  return Math.max(MIN_EDITOR_PERCENT, Math.min(MAX_EDITOR_PERCENT, percent));
+}
 
 export function JsonFileViewerPreview({ content, filePath, onChange }: PreviewProps) {
   const [inputContent, setInputContent] = useState(content ?? '');
@@ -65,10 +72,7 @@ export function JsonFileViewerPreview({ content, filePath, onChange }: PreviewPr
   const [queryLoading, setQueryLoading] = useState(false);
   const queryAbortRef = useRef<AbortController | null>(null);
 
-  // Split-pane drag-to-resize state (mirrors WorkArea.tsx pattern).
-  const [editorFlex, setEditorFlex] = useState(1);
-  const [treeFlex, setTreeFlex] = useState(1);
-  const splitDragging = useRef(false);
+  const [editorPercent, setEditorPercent] = useState(50);
   const splitContainerRef = useRef<HTMLDivElement>(null);
 
   const toastTimer = useRef<number | null>(null);
@@ -139,33 +143,6 @@ export function JsonFileViewerPreview({ content, filePath, onChange }: PreviewPr
       if (queryAbortRef.current) {
         queryAbortRef.current.abort();
       }
-    };
-  }, []);
-
-  // Split-pane drag handlers — registered on document so dragging continues
-  // even when the cursor leaves the resizer div.
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!splitDragging.current || !splitContainerRef.current) return;
-      const rect = splitContainerRef.current.getBoundingClientRect();
-      if (rect.width === 0) return;
-      const ratio = (e.clientX - rect.left) / rect.width;
-      const clamped = Math.max(0.2, Math.min(0.8, ratio));
-      setEditorFlex(clamped);
-      setTreeFlex(1 - clamped);
-    };
-    const handleMouseUp = () => {
-      if (splitDragging.current) {
-        splitDragging.current = false;
-        document.body.style.cursor = '';
-        document.documentElement.classList.remove('is-resizing');
-      }
-    };
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
     };
   }, []);
 
@@ -290,7 +267,7 @@ export function JsonFileViewerPreview({ content, filePath, onChange }: PreviewPr
         ) : (
           <>
         {/* Left: CodeMirror JSON5 editor (PR7). */}
-        <div className="flex min-h-0 flex-col" style={{ flex: editorFlex }}>
+        <div className="flex min-h-0 min-w-0 flex-col" style={{ flex: editorPercent }}>
           <div className="flex h-[28px] shrink-0 items-center justify-end gap-1.5 border-b border-brd bg-surf px-2 text-[11px] text-t3">
             <button
               type="button"
@@ -309,18 +286,40 @@ export function JsonFileViewerPreview({ content, filePath, onChange }: PreviewPr
           />
         </div>
 
-        {/* Draggable vertical divider (mirrors WorkArea.tsx resizer). */}
         <div
-          className="w-[2px] shrink-0 cursor-col-resize bg-brd transition-[background] duration-[140ms] hover:bg-acc hover:opacity-30"
-          onMouseDown={() => {
-            splitDragging.current = true;
-            document.body.style.cursor = 'col-resize';
-            document.documentElement.classList.add('is-resizing');
+          role="separator"
+          aria-label="调整 JSON 分屏宽度"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_EDITOR_PERCENT}
+          aria-valuemax={MAX_EDITOR_PERCENT}
+          aria-valuenow={Math.round(editorPercent)}
+          tabIndex={0}
+          className="w-1.5 shrink-0 touch-none cursor-col-resize border-x-2 border-transparent bg-brd bg-clip-content hover:bg-acc focus-visible:bg-acc"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.currentTarget.focus({ preventScroll: true });
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (event.buttons === 0 || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            const rect = splitContainerRef.current?.getBoundingClientRect();
+            if (rect?.width) setEditorPercent(clampEditorPercent((event.clientX - rect.left) / rect.width * 100));
+          }}
+          onKeyDown={(event) => {
+            const { key } = event;
+            if (key === 'Home') setEditorPercent(MIN_EDITOR_PERCENT);
+            else if (key === 'End') setEditorPercent(MAX_EDITOR_PERCENT);
+            else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+              const step = key === 'ArrowLeft' ? -SPLIT_KEY_STEP : SPLIT_KEY_STEP;
+              setEditorPercent((percent) => clampEditorPercent(percent + step));
+            } else return;
+            event.preventDefault();
           }}
         />
 
         {/* Right: tab-dependent content. */}
-        <div className="flex min-h-0 flex-col" style={{ flex: treeFlex }}>
+        <div className="flex min-h-0 min-w-0 flex-col" style={{ flex: 100 - editorPercent }}>
           {activeTab === 'input' ? (
             <>
               <div className="flex h-[28px] shrink-0 items-center gap-2 border-b border-brd bg-surf px-2">
