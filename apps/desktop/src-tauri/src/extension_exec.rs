@@ -12,6 +12,7 @@
 //! nothing to kill.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
@@ -175,6 +176,47 @@ fn kill_exec(caller: &str, exec_id: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// A GUI app inherits launchd's minimal PATH (`/usr/bin:/bin:/usr/sbin:/sbin`),
+/// which lacks Homebrew, nvm and other tool directories. Extensions declare
+/// programs by bare name and the allowlist is exact-match, so a tool only
+/// exists for them through PATH. Ask the user's login shell once for the PATH
+/// they see in a terminal, and start children with it.
+fn login_path() -> Option<&'static OsString> {
+    static CACHE: OnceLock<Option<OsString>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            #[cfg(unix)]
+            {
+                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+                let output = Command::new(&shell)
+                    .args(["-lic", "env"])
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .output()
+                    .ok()?;
+                // `env` is a program every shell exposes, so this also works
+                // where `$PATH` is a list (fish). Login and interactive rc
+                // files may print over the value; take the last PATH= line.
+                let text = String::from_utf8_lossy(&output.stdout);
+                let value = text
+                    .lines()
+                    .rev()
+                    .map(str::trim)
+                    .find_map(|line| line.strip_prefix("PATH="))?;
+                if value.contains('/') {
+                    Some(OsString::from(value))
+                } else {
+                    None
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                None
+            }
+        })
+        .as_ref()
+}
+
 fn run(
     program: &str,
     args: &[String],
@@ -184,6 +226,9 @@ fn run(
 ) -> Result<ExecOutput, AppError> {
     let mut command = Command::new(program);
     command.args(args);
+    if let Some(path) = login_path() {
+        command.env("PATH", path);
+    }
     if let Some(dir) = cwd {
         command.current_dir(dir);
     }
