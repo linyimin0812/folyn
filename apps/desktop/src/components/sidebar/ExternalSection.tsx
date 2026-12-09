@@ -42,6 +42,7 @@ import { X, SquareArrowOutUpRight, Info } from 'lucide-react';
 import { ChevronRight } from 'lucide-react';
 import type { VaultEntry } from '@folyn/vault-provider';
 import { useExternalFolderStore } from '@/store/externalFolderStore';
+import { isUnderFolder } from '@/utils/isUnderFolder';
 import { ItemInfoDialog, type ItemInfoDialogTarget } from './ItemInfoDialog';
 import { useExternalFileStore } from '@/store/externalFileStore';
 import { useImportFlowStore } from '@/store/importFlowStore';
@@ -71,17 +72,6 @@ export interface ExternalSectionProps {
   /** Mouse-drag source for import-to-vault: FilesPanel's useDragDrop
    *  `handleExternalMouseDown`, wired on every draggable item row. */
   onExternalDragStart?: (e: React.MouseEvent, path: string) => void;
-}
-
-/** True when `p` is `folderPath` itself or nested under it. Separator-
- *  agnostic — a Windows-typed file path must still match a `/`-separated
- *  folder root and vice versa. */
-function isUnderFolder(p: string, folderPath: string): boolean {
-  return (
-    p === folderPath ||
-    p.startsWith(folderPath + '/') ||
-    p.startsWith(folderPath + '\\')
-  );
 }
 
 export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): React.JSX.Element | null {

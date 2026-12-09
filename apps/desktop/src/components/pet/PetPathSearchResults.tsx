@@ -227,8 +227,10 @@ export const PetPathSearchResults = forwardRef<
  *  router — same channel PetPanelSearchResults uses for vault files, with an
  *  `external-path` target so the main window routes through
  *  `openExternalPaths` (folders register in the Files panel, files open as
- *  external tabs) instead of the vault-relative `openFile`. */
-async function emitNavigateExternalPath(absPath: string): Promise<void> {
+ *  external tabs) instead of the vault-relative `openFile`. Exported for
+ *  PetPanelSearchResults — its 「外部文件」 group re-fires the exact same
+ *  open path as the path-mode results (PRD 12-09-pet-search-external-files). */
+export async function emitNavigateExternalPath(absPath: string): Promise<void> {
   if (!isTauri()) return;
   try {
     const { emit } = await import('@tauri-apps/api/event');

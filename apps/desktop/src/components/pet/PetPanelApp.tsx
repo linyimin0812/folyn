@@ -25,6 +25,9 @@ import {
 import { usePathQuery } from '@/hooks/usePathQuery';
 import { useVaultStore } from '@/store/vaultStore';
 import { useAiConfigStore } from '@/store/aiConfigStore';
+import { useExternalFolderStore } from '@/store/externalFolderStore';
+import { useExternalFileStore } from '@/store/externalFileStore';
+import type { ExternalFilesSnapshot } from '@/store/externalFilesBroadcast';
 import { startPetChatMirror } from '@/store/petChatSessions';
 import { useModelRegistryStore } from '@/store/modelRegistryStore';
 import { useDisableAutoCapitalize } from '@/hooks/useDisableAutoCapitalize';
@@ -670,6 +673,48 @@ export function PetPanelApp() {
         await emit('pet://file-tree-request', {});
       } catch (err) {
         console.warn('[pet-panel] file-tree-updated listener failed:', err);
+      }
+    })();
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  // ── External folders + MRU external files mirror from main window ──
+  // The panel search's 「外部文件」 group (PRD 12-09-pet-search-external-files)
+  // searches the Files panel's External section: pinned folder trees + MRU
+  // external files. Those stores' `init()` reads `~/.folyn/storage/` and
+  // builds trees via readDir — the main window owns that lifecycle (and its
+  // registration points live in editorIoService, also main-window-only). So
+  // this realm's store instances are write-only-via-mirror: the main window
+  // broadcasts `pet://external-files-updated` (startExternalFilesBroadcast,
+  // MainWindowChrome) and we `setState` into OUR instances — never calling
+  // their init()/persist actions here (they would fight the main window's
+  // persisted list). Mirrors the `pet://file-tree-updated` listener above.
+  //
+  // Request-response: the main window's initial emit fires at startup,
+  // BEFORE this panel's listener registers — emit
+  // `pet://external-files-request` after registering and the main window
+  // re-emits the current snapshot.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const { listen, emit } = await import('@tauri-apps/api/event');
+        unlisten = await listen<ExternalFilesSnapshot>(
+          'pet://external-files-updated',
+          (event) => {
+            const payload = event.payload;
+            if (!payload) return;
+            useExternalFolderStore.setState({ folders: payload.folders });
+            useExternalFileStore.setState({ files: payload.files });
+          },
+        );
+        // Request the current snapshot (the initial emit was missed).
+        await emit('pet://external-files-request', {});
+      } catch (err) {
+        console.warn('[pet-panel] external-files-updated listener failed:', err);
       }
     })();
     return () => {

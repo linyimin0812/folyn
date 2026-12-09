@@ -17,6 +17,7 @@ import { useOpenExternalFiles } from '@/hooks/useOpenExternalFiles';
 import { useExtensionHostSync } from '@/hooks/useExtensionHostSync';
 import { startFileTreeBroadcast } from '@/store/vaultStore';
 import { startProvidersBroadcast } from '@/store/aiConfigStore';
+import { startExternalFilesBroadcast } from '@/store/externalFilesBroadcast';
 import { startPetChatSessionsHost } from '@/store/petChatSessions';
 import { settingsLoadDone } from '@/store/settingsPersistence';
 import { isMainWindow } from '@/services/windowSessionService';
@@ -39,12 +40,17 @@ export function MainWindowChrome() {
     let stop: (() => void) | undefined;
     let stopProviders: (() => void) | undefined;
     let stopPetChat: (() => void) | undefined;
+    let stopExternalFiles: (() => void) | undefined;
     settingsLoadDone.then(() => {
       stop = startFileTreeBroadcast();
       stopProviders = startProvidersBroadcast();
       stopPetChat = startPetChatSessionsHost();
+      // External folders + MRU external files for the pet-panel search's
+      // 「外部文件」 group (PRD 12-09-pet-search-external-files) — same
+      // broadcast+request mirror pattern as the file tree above.
+      stopExternalFiles = startExternalFilesBroadcast();
     });
-    return () => { stop?.(); stopProviders?.(); stopPetChat?.(); };
+    return () => { stop?.(); stopProviders?.(); stopPetChat?.(); stopExternalFiles?.(); };
   }, []);
 
   return null;

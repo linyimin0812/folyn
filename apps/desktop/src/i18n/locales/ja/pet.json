@@ -45,6 +45,7 @@
     "recents": "最近使用したファイル形式",
     "recentsChip": "{{name}} を再び開く",
     "files": "ファイル",
+    "externalFiles": "外部ファイル",
     "commands": "コマンド",
     "extensions": "拡張機能",
     "noResults": "一致する結果はありません",

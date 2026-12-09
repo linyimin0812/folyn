@@ -45,6 +45,7 @@
     "recents": "Tipos de archivo usados recientemente",
     "recentsChip": "Reabrir {{name}}",
     "files": "Archivos",
+    "externalFiles": "Archivos externos",
     "commands": "Comandos",
     "extensions": "Extensions",
     "noResults": "Sin resultados coincidentes",

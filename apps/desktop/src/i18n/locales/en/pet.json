@@ -45,6 +45,7 @@
     "recents": "Recently used file types",
     "recentsChip": "Reopen {{name}}",
     "files": "Files",
+    "externalFiles": "External Files",
     "commands": "Commands",
     "extensions": "Extensions",
     "noResults": "No matching results",

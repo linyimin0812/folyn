@@ -45,6 +45,7 @@
     "recents": "最近使用的文件类型",
     "recentsChip": "重新打开 {{name}}",
     "files": "文件",
+    "externalFiles": "外部文件",
     "commands": "命令",
     "extensions": "扩展",
     "noResults": "无匹配结果",

@@ -38,6 +38,9 @@ import { useExtensionStore } from '@/store/extensionStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useVaultStore } from '@/store/vaultStore';
 import { usePetStore } from '@/store/petStore';
+import { useExternalFolderStore } from '@/store/externalFolderStore';
+import { useExternalFileStore } from '@/store/externalFileStore';
+import { startExternalFilesBroadcast } from '@/store/externalFilesBroadcast';
 
 // Resolve the aliased core/event mocks AFTER `vi.mock('@tauri-apps/api/window')`
 // is hoisted — importing these statically before the hoisted window mock was
@@ -47,6 +50,7 @@ import { usePetStore } from '@/store/petStore';
 // discipline and resolve both lazily in `beforeAll`.
 let invokeMock!: import('vitest').Mock;
 let emitMock!: import('vitest').Mock;
+let listenMock!: import('vitest').Mock;
 let eventInternals!: { getListeners(c: string): unknown; emitTo(c: string, p?: unknown): void };
 
 beforeAll(async () => {
@@ -55,6 +59,7 @@ beforeAll(async () => {
   const eventApi = await import('@tauri-apps/api/event');
   eventInternals = eventApi.__internals;
   emitMock = eventApi.emit as unknown as import('vitest').Mock;
+  listenMock = eventApi.listen as unknown as import('vitest').Mock;
 });
 
 beforeEach(() => {
@@ -907,5 +912,291 @@ describe('search `/` extension browse mode', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '翻译/' } });
     expect(container.querySelectorAll('.pet-panel-search-item')).toHaveLength(0);
     expect(container.querySelector('.pet-panel-search-empty')).toBeTruthy();
+  });
+});
+
+// ── External files search group (PRD 12-09-pet-search-external-files) ──
+// The panel search's「外部文件」 group lists pinned external-folder trees +
+// MRU external files (deduped — MRU rows under a pinned folder are filtered
+// because the folder tree already reaches them). The state arrives via the
+// `pet://external-files-updated` mirror (main-window
+// startExternalFilesBroadcast pushes it; the panel requests the snapshot it
+// missed at mount via `pet://external-files-request`). Picking a row reuses
+// the typed-path open funnel: `pet://bubble-action` with an external-path
+// target → main-window openExternalPaths (registers MRU + opens the `ext:`
+// tab + focuses main).
+// The mirror listener is driven by hand-invoking the registered handler
+// with a synthetic `{ payload }` event (the event mock's `emitTo` passes the
+// payload unwrapped — same discipline as PetBubbleApp.test.tsx).
+describe('external files search group', () => {
+  const prevTree = useVaultStore.getState().fileTree;
+  const prevFolders = useExternalFolderStore.getState().folders;
+  const prevFiles = useExternalFileStore.getState().files;
+
+  /** The mock event passed to the mirror listener's handler. */
+  type ExternalFilesEvent = { payload: { folders: unknown[]; files: unknown[] } };
+
+  /** Resolve the panel's `pet://external-files-updated` handler (registered
+   *  on mount) and feed it a snapshot as the main window would. */
+  async function pushExternalSnapshot(folders: unknown[], files: unknown[]) {
+    await waitFor(() =>
+      expect(eventInternals.getListeners('pet://external-files-updated')).toBeDefined(),
+    );
+    const call = listenMock.mock.calls.find(
+      (c: unknown[]) => c[0] === 'pet://external-files-updated',
+    );
+    const handler = call![1] as (e: ExternalFilesEvent) => void;
+    await act(async () => {
+      handler({ payload: { folders, files } });
+    });
+  }
+
+  const folder = (path: string, children: unknown[]) => ({
+    path,
+    name: path.split('/').pop()!,
+    tree: children,
+  });
+  const file = (path: string) => ({
+    path,
+    name: path.split('/').pop()!,
+    type: 'file' as const,
+  });
+  const mru = (path: string) => ({ path, name: path.split('/').pop()! });
+
+  afterEach(() => {
+    useVaultStore.setState({ fileTree: prevTree });
+    useExternalFolderStore.setState({ folders: prevFolders });
+    useExternalFileStore.setState({ files: prevFiles });
+  });
+
+  it('requests the snapshot after registering its mirror listener (mount-after-initial-emit)', async () => {
+    render(<PetPanelApp />);
+    await waitFor(() =>
+      expect(eventInternals.getListeners('pet://external-files-updated')).toBeDefined(),
+    );
+    // The main window's initial emit fires before the panel mounts, so the
+    // panel re-requests the current snapshot on mount.
+    await waitFor(() =>
+      expect(emitMock).toHaveBeenCalledWith('pet://external-files-request', {}),
+    );
+  });
+
+  it('mirrors the snapshot into the panel realm stores and searches it', async () => {
+    const { container } = render(<PetPanelApp />);
+    await pushExternalSnapshot(
+      [folder('/mock/ext/notes', [file('/mock/ext/notes/report.txt')])],
+      [mru('/mock/ext/standalone.txt')],
+    );
+    // The mirror setState'd into this realm's store instances.
+    expect(useExternalFolderStore.getState().folders).toHaveLength(1);
+    expect(useExternalFileStore.getState().files).toHaveLength(1);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'report' } });
+    // Group label + row (FileIcon + name + absolute-path sub).
+    expect(container.textContent).toContain('外部文件');
+    const items = container.querySelectorAll('.pet-panel-search-item');
+    expect(items).toHaveLength(1);
+    expect(items[0].textContent).toContain('report.txt');
+    expect(items[0].textContent).toContain('/mock/ext/notes/report.txt');
+    expect(items[0].querySelector('img')).toBeTruthy();
+    // Only the external group renders (empty vault tree → no vault Files
+    // group, no matching commands/extensions).
+    const groups = Array.from(container.querySelectorAll('.pet-panel-search-group'));
+    expect(groups).toHaveLength(1);
+    expect(groups[0].textContent).toContain('外部文件');
+  });
+
+  it('searches MRU external files not covered by a folder', async () => {
+    const { container } = render(<PetPanelApp />);
+    await pushExternalSnapshot([], [mru('/mock/ext/standalone.txt')]);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'standalone' } });
+    const items = container.querySelectorAll('.pet-panel-search-item');
+    expect(items).toHaveLength(1);
+    expect(items[0].textContent).toContain('/mock/ext/standalone.txt');
+  });
+
+  it('MRU rows under a pinned folder do not duplicate (folder tree hit wins)', async () => {
+    const { container } = render(<PetPanelApp />);
+    // MRU contains report.txt (also inside the folder tree) + standalone.txt.
+    await pushExternalSnapshot(
+      [folder('/mock/ext/notes', [file('/mock/ext/notes/report.txt')])],
+      [mru('/mock/ext/notes/report.txt'), mru('/mock/ext/standalone.txt')],
+    );
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'report' } });
+    // Exactly ONE report.txt row — the folder-tree hit; the covered MRU
+    // entry is filtered out (same rule as the Files panel's External block).
+    const items = Array.from(container.querySelectorAll('.pet-panel-search-item'));
+    expect(items.filter((el) => el.textContent!.includes('report.txt'))).toHaveLength(1);
+  });
+
+  it('picking a hit emits the same external-path bubble-action as the typed-path mode', async () => {
+    const { container } = render(<PetPanelApp />);
+    await pushExternalSnapshot(
+      [folder('/mock/ext/notes', [file('/mock/ext/notes/report.txt')])],
+      [],
+    );
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'report' } });
+    await fireEvent.click(container.querySelectorAll('.pet-panel-search-item')[0]);
+    await waitFor(() =>
+      expect(emitMock).toHaveBeenCalledWith('pet://bubble-action', {
+        type: 'navigate',
+        target: { kind: 'external-path', id: '/mock/ext/notes/report.txt' },
+        source: 'pet-panel-search',
+      }),
+    );
+    // onDone hides the panel after the pick.
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide'));
+  });
+
+  it('no external state → no external group (graceful empty)', async () => {
+    const { container } = render(<PetPanelApp />);
+    await pushExternalSnapshot([], []);
+    useVaultStore.setState({
+      fileTree: [{ path: 'readme.md', name: 'readme.md', type: 'file' }],
+    });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'readme' } });
+    // Vault Files group renders; the「外部文件」 group does not.
+    expect(container.textContent).toContain('readme.md');
+    const groups = Array.from(container.querySelectorAll('.pet-panel-search-group'));
+    expect(groups.some((g) => g.textContent!.includes('外部文件'))).toBe(false);
+  });
+
+  it('keyboard nav walks the external group with 1:1 data-search-index', async () => {
+    // One vault hit + one external hit → the external row is LAST in the
+    // flattened order (extensions → commands → files → external files) and
+    // its index equals the number of preceding rows.
+    useVaultStore.setState({
+      fileTree: [{ path: 'notes/data.csv', name: 'data.csv', type: 'file' }],
+    });
+    const { container } = render(<PetPanelApp />);
+    await pushExternalSnapshot(
+      [folder('/mock/ext', [file('/mock/ext/data.txt')])],
+      [],
+    );
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'data' } });
+    const items = Array.from(container.querySelectorAll('.pet-panel-search-item'));
+    expect(items.length).toBeGreaterThanOrEqual(2);
+    // Indices are unique and sequential 0..n-1 across ALL rows.
+    const indices = items.map((el) => el.getAttribute('data-search-index'));
+    expect(indices).toEqual(items.map((_, i) => String(i)));
+    // The external row (absolute path sub) is the last one.
+    const externalRow = items[items.length - 1];
+    expect(externalRow.textContent).toContain('/mock/ext/data.txt');
+    // Vault rows first, external row after.
+    expect(items.findIndex((el) => el.textContent!.includes('/mock/ext/'))).toBe(items.length - 1);
+
+    // Walk the highlight down to the external row, then Enter opens it.
+    const input = screen.getByRole('textbox');
+    for (let i = 0; i < items.length - 1; i++) {
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+    }
+    expect(externalRow.classList.contains('is-active')).toBe(true);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() =>
+      expect(emitMock).toHaveBeenCalledWith('pet://bubble-action', {
+        type: 'navigate',
+        target: { kind: 'external-path', id: '/mock/ext/data.txt' },
+        source: 'pet-panel-search',
+      }),
+    );
+  });
+});
+
+// ── External files broadcast (main-window side, PRD 12-09) ──
+// startExternalFilesBroadcast pushes the external state to secondary
+// windows: initial snapshot on start, debounced pushes on store changes,
+// re-emit on `pet://external-files-request`, and a stop fn that tears
+// everything down.
+describe('external files broadcast', () => {
+  const prevFolders = useExternalFolderStore.getState().folders;
+  const prevFiles = useExternalFileStore.getState().files;
+
+  afterEach(() => {
+    useExternalFolderStore.setState({ folders: prevFolders });
+    useExternalFileStore.setState({ files: prevFiles });
+  });
+
+  it('pushes the initial snapshot and answers re-emit requests', async () => {
+    useExternalFolderStore.setState({ folders: [] });
+    useExternalFileStore.setState({ files: [] });
+    const stop = startExternalFilesBroadcast();
+    try {
+      await waitFor(() =>
+        expect(emitMock).toHaveBeenCalledWith('pet://external-files-updated', {
+          folders: [],
+          files: [],
+        }),
+      );
+      // The request listener registers asynchronously (dynamic import) —
+      // wait for it before grabbing the handler.
+      await waitFor(() =>
+        expect(
+          listenMock.mock.calls.some((c: unknown[]) => c[0] === 'pet://external-files-request'),
+        ).toBe(true),
+      );
+      // A secondary window's snapshot request re-emits the current state.
+      const reqCall = listenMock.mock.calls.find(
+        (c: unknown[]) => c[0] === 'pet://external-files-request',
+      );
+      const reqHandler = reqCall![1] as () => void;
+      emitMock.mockClear();
+      reqHandler();
+      await waitFor(() =>
+        expect(emitMock).toHaveBeenCalledWith('pet://external-files-updated', {
+          folders: [],
+          files: [],
+        }),
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  it('pushes store changes (debounced) and stops cleanly', async () => {
+    useExternalFolderStore.setState({ folders: [] });
+    useExternalFileStore.setState({ files: [] });
+    const stop = startExternalFilesBroadcast();
+    try {
+      await waitFor(() =>
+        expect(emitMock).toHaveBeenCalledWith('pet://external-files-updated', {
+          folders: [],
+          files: [],
+        }),
+      );
+      // The request listener registers asynchronously — wait for it so the
+      // teardown assertion below is meaningful.
+      await waitFor(() =>
+        expect(eventInternals.getListeners('pet://external-files-request')).toBeDefined(),
+      );
+      // A store change re-emits after the ~300ms debounce.
+      useExternalFileStore.setState({
+        files: [{ path: '/mock/debounced.txt', name: 'debounced.txt' }],
+      });
+      await waitFor(
+        () =>
+          expect(emitMock).toHaveBeenCalledWith('pet://external-files-updated', {
+            folders: [],
+            files: [{ path: '/mock/debounced.txt', name: 'debounced.txt' }],
+          }),
+        { timeout: 1500 },
+      );
+    } finally {
+      stop();
+    }
+    // Teardown: the request listener is unlistened (the mock leaves an
+    // empty set, not an undefined map entry).
+    const reqListeners = eventInternals.getListeners('pet://external-files-request') as
+      | ReadonlySet<unknown>
+      | undefined;
+    expect(reqListeners === undefined || reqListeners.size === 0).toBe(true);
+    // A store change after stop does NOT emit (the 300ms debounce window
+    // passes with the broadcast stopped).
+    emitMock.mockClear();
+    useExternalFileStore.setState({
+      files: [{ path: '/mock/after-stop.txt', name: 'after-stop.txt' }],
+    });
+    await new Promise((r) => setTimeout(r, 450));
+    expect(
+      emitMock.mock.calls.some(([channel]) => channel === 'pet://external-files-updated'),
+    ).toBe(false);
   });
 });

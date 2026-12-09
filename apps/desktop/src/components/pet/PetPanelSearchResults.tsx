@@ -1,11 +1,18 @@
 // Pet-panel unified search results — the panel search box (above the tabs)
-// searches three sources: vault files, registered commands, and extensions
-// (on-disk third-party + built-in panels like translation/wiki).
+// searches four sources: vault files, registered commands, extensions
+// (on-disk third-party + built-in panels like translation/wiki), and
+// external files (pinned external-folder trees + MRU external files — PRD
+// 12-09-pet-search-external-files; rendered after the vault Files group,
+// mirroring the Files panel's vault-then-external layout).
 // Rendered in the panel body while the query is non-empty.
 //
 // Cross-window routing (the panel is a separate JS realm):
 //  - File → `pet://bubble-action { type:'navigate', target:{ kind:'file' } }`
 //    (the main window's existing jump router opens it — same as PetInbox).
+//  - External file → `pet://bubble-action { target:{ kind:'external-path' } }`
+//    (emitNavigateExternalPath from PetPathSearchResults — the main window
+//    routes it through openExternalPaths, the same funnel as the typed-path
+//    path mode: registers MRU, opens the external `ext:` tab, focuses main).
 //  - Command → `pet://menu-action { action:'run-command', commandId }` — the
 //    main window's routePetMenuAction runs it via the command registry.
 //  - Extension (third-party) → `pet://menu-action { action:'open-extension-tool',
@@ -30,6 +37,9 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Terminal } from 'lucide-react';
 import { useVaultStore } from '@/store/vaultStore';
+import { useExternalFolderStore } from '@/store/externalFolderStore';
+import { useExternalFileStore } from '@/store/externalFileStore';
+import { isUnderFolder } from '@/utils/isUnderFolder';
 import { getCommands } from '@/services/commandRegistry';
 import { useExtensionStore, type ExtensionRow } from '@/store/extensionStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
@@ -37,6 +47,7 @@ import { ExtensionIcon } from '@/components/settings/ExtensionsSettings';
 import { FileIcon } from '@/components/icons/FileIcon';
 import { isTauri } from '@/utils/platform';
 import { flattenFileTree } from '@/utils/treeUtils';
+import { emitNavigateExternalPath } from './PetPathSearchResults';
 
 /** Max results per group — bounds DOM size for large vaults. */
 const MAX_PER_GROUP = 20;
@@ -67,11 +78,12 @@ export interface PetPanelSearchResultsHandle {
   completeSelection?(): void;
 }
 
-/** One flattened search hit, in render order (extensions → commands → files).
- *  index maps 1:1 onto the DOM buttons (`data-search-index`), so
- *  ArrowUp/ArrowDown/Enter can drive the UI. */
+/** One flattened search hit, in render order (extensions → commands → files
+ *  → external files). index maps 1:1 onto the DOM buttons
+ *  (`data-search-index`), so ArrowUp/ArrowDown/Enter can drive the UI. */
 type SearchItem =
   | { kind: 'file'; path: string }
+  | { kind: 'external-file'; path: string }
   | { kind: 'command'; commandId: string }
   | { kind: 'extension'; extensionId: string; builtin: boolean }
   | { kind: 'builtin-translation'; mode: 'main' | 'popup' };
@@ -91,6 +103,12 @@ export const PetPanelSearchResults = forwardRef<
 >(function PetPanelSearchResults({ query, onDone }, ref) {
   const { t } = useTranslation();
   const fileTree = useVaultStore((s) => s.fileTree);
+  // External sources (PRD 12-09-pet-search-external-files): the pinned
+  // external folders' trees + the MRU external files — both mirrored from
+  // the main window via `pet://external-files-updated` (PetPanelApp's mirror
+  // effect `setState`s into this realm's store instances).
+  const externalFolders = useExternalFolderStore((s) => s.folders);
+  const externalFiles = useExternalFileStore((s) => s.files);
   // ponytail: read extension rows from the store (includes built-in panels
   // like translation/wiki/analyze) instead of invoking
   // `list_extensions` directly — that command returns only on-disk third-party
@@ -116,6 +134,28 @@ export const PetPanelSearchResults = forwardRef<
   // unsupported/text views). Mirrors the all-files flatten the AiPanel's
   // @-mention uses.
   const files = useMemo(() => flattenFileTree(fileTree), [fileTree]);
+  // External candidates: every pinned folder's tree flattened (files only;
+  // folders stay browsable in the Files panel, not searchable here) + MRU
+  // files NOT covered by a registered folder (same dedupe rule as
+  // ExternalSection's rendering — the folder tree already reaches those
+  // rows, so listing them again would duplicate hits). Memoized on the
+  // folders reference: flattening a deep tree on every keystroke would be
+  // wasted work for a list that only changes on folder add/remove/refresh.
+  const externalCandidates = useMemo(() => {
+    const treeFiles = externalFolders.flatMap((fo) => flattenFileTree(fo.tree));
+    const mru = externalFiles.filter(
+      (f) => !externalFolders.some((fo) => isUnderFolder(f.path, fo.path)),
+    );
+    // Dedupe by path: overlapping pinned folders (/a and /a/sub both
+    // registered — addFolder only rejects exact-path duplicates) would
+    // otherwise list the same file twice (duplicate React keys + rows).
+    const seen = new Set<string>();
+    return [...treeFiles, ...mru].filter((f) => {
+      if (seen.has(f.path)) return false;
+      seen.add(f.path);
+      return true;
+    });
+  }, [externalFolders, externalFiles]);
   // Registered commands (static registry is available in this realm too).
   const commands = useMemo(
     () => getCommands().filter((c) => !c.enabled || c.enabled()),
@@ -159,6 +199,13 @@ export const PetPanelSearchResults = forwardRef<
   const extQ = isExtMode ? q.slice(1).trim() : q;
   const fileHits = q
     ? files
+        .filter((f) => matches(q, f.name, f.path))
+        .slice(0, MAX_PER_GROUP)
+    : [];
+  // External files match the same way as vault files — case-insensitive
+  // substring over name + absolute path, capped at MAX_PER_GROUP.
+  const externalFileHits = q
+    ? externalCandidates
         .filter((f) => matches(q, f.name, f.path))
         .slice(0, MAX_PER_GROUP)
     : [];
@@ -234,11 +281,12 @@ export const PetPanelSearchResults = forwardRef<
           ]
         : [{ kind: 'extension', row }],
   );
-  const total = fileHits.length + commandHits.length + extensionVisualRows.length;
+  const total =
+    fileHits.length + commandHits.length + extensionVisualRows.length + externalFileHits.length;
 
-  // Flattened hit list in render order (extensions → commands → files):
-  // index maps 1:1 onto the DOM buttons (`data-search-index`), so
-  // ArrowUp/ArrowDown/Enter can drive the UI.
+  // Flattened hit list in render order (extensions → commands → files →
+  // external files): index maps 1:1 onto the DOM buttons (`data-search-index`),
+  // so ArrowUp/ArrowDown/Enter can drive the UI.
   const items = useMemo<SearchItem[]>(
     () => [
       ...extensionVisualRows.map((vr): SearchItem => {
@@ -256,8 +304,9 @@ export const PetPanelSearchResults = forwardRef<
       }),
       ...commandHits.map((c): SearchItem => ({ kind: 'command', commandId: c.id })),
       ...fileHits.map((f): SearchItem => ({ kind: 'file', path: f.path })),
+      ...externalFileHits.map((f): SearchItem => ({ kind: 'external-file', path: f.path })),
     ],
-    [fileHits, commandHits, extensionVisualRows],
+    [fileHits, commandHits, extensionVisualRows, externalFileHits],
   );
 
   // A new query starts with the first result highlighted.
@@ -283,6 +332,12 @@ export const PetPanelSearchResults = forwardRef<
     async (item: SearchItem) => {
       if (item.kind === 'file') {
         await emitNavigateFile(item.path);
+      } else if (item.kind === 'external-file') {
+        // Same funnel as the typed-path path mode: the main window's
+        // routePetBubbleAction 'external-path' case funnels it through
+        // openExternalPaths (registers MRU + opens the external `ext:` tab
+        // + focuses main).
+        await emitNavigateExternalPath(item.path);
       } else if (item.kind === 'command') {
         await emitRunCommand(item.commandId);
         // The inbox command opens the extension-tool popup, which floats
@@ -471,6 +526,37 @@ export const PetPanelSearchResults = forwardRef<
               role="option"
               aria-selected={index === activeIndex}
               onClick={() => activateItem({ kind: 'file', path: f.path })}
+            >
+              <FileIcon filename={f.name} />
+              <span className="pet-panel-search-item-text">
+                <span className="pet-panel-search-item-title">{f.name}</span>
+                <span className="pet-panel-search-item-sub">{f.path}</span>
+              </span>
+            </button>
+            );
+          })}
+        </section>
+      )}
+      {/* External files — AFTER the vault Files group, mirroring the Files
+          panel's vault-then-external layout. Sources: pinned folder trees +
+          MRU (already deduped in externalCandidates). Sub = absolute path. */}
+      {externalFileHits.length > 0 && (
+        <section className="pet-panel-search-group">
+          <div className="pet-panel-search-group-label">
+            {t('pet:search.externalFiles')}
+          </div>
+          {externalFileHits.map((f, i) => {
+            const index =
+              extensionVisualRows.length + commandHits.length + fileHits.length + i;
+            return (
+            <button
+              key={f.path}
+              type="button"
+              data-search-index={index}
+              className={`pet-panel-search-item is-with-icon${index === activeIndex ? ' is-active' : ''}`}
+              role="option"
+              aria-selected={index === activeIndex}
+              onClick={() => activateItem({ kind: 'external-file', path: f.path })}
             >
               <FileIcon filename={f.name} />
               <span className="pet-panel-search-item-text">

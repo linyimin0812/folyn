@@ -45,6 +45,7 @@
     "recents": "Zuletzt verwendete Dateitypen",
     "recentsChip": "{{name}} erneut öffnen",
     "files": "Dateien",
+    "externalFiles": "Externe Dateien",
     "commands": "Befehle",
     "extensions": "Extensions",
     "noResults": "Keine passenden Ergebnisse",
