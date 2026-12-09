@@ -710,6 +710,34 @@ area rect and the scale factor.
 - **Event channel**: reuses the existing `pet://menu-action` channel (same as the native right-
   click menu). The launcher buttons `emit` `{ action: PetMenuAction }`; the main window's existing
   `App.tsx` listener dispatches + `focusMain()`. No new event channel needed.
+- **State mirror channels (broadcast + request-response)**: the panel is a separate JS realm
+  with its own store instances, so any main-window-owned state the panel must SEE crosses via
+  a Tauri event pair: `pet://<thing>-updated` (push, debounced ~300ms) +
+  `pet://<thing>-request` (the panel's mount effect emits it AFTER registering its
+  listener — the main window's initial push fired before the panel mounted, so the
+  request-response snapshot covers the mount-after-push gap; the broadcast's listener
+  re-emits the current state). Two shapes: store-owned state uses a
+  `start<Thing>Broadcast()` module started from `MainWindowChrome.tsx` once
+  `settingsLoadDone` resolves — established instances: `pet://file-tree-updated` (vault
+  tree, `startFileTreeBroadcast` in vaultStore.ts), `pet://providers-updated`
+  (`startProvidersBroadcast` in aiConfigStore.ts), and — PRD 12-09-pet-search-external-files
+  — `pet://external-files-updated` (`startExternalFilesBroadcast` in
+  store/externalFilesBroadcast.ts; payload `{ folders: ExternalFolder[]; files:
+  ExternalFile[] }` — pinned external-folder trees + MRU external files) feeding the panel
+  search's「外部文件」 group (rendered after the vault Files group). The settings blob
+  (`pet://settings-updated` / `pet://settings-request`) is the OTHER shape — a
+  persist-layer broadcast (`settingsPersistence.ts` emits it on every debounced persist,
+  whichever realm persisted, plus the main window's startup `loadSettings`), with the
+  request answered in `usePetHostBridge` via `collectPersistedBlob()` — NOT a
+  MainWindowChrome-started broadcast. Rules (both shapes): the MAIN window owns the
+  authoritative stores and their init()/persist lifecycle — the panel's instances are
+  write-only-via-mirror (`setState` from the listener; NEVER call their `init()` there —
+  it would re-read `~/.folyn/storage/` and fight the main window's persisted list).
+  Opening a mirrored item still routes cross-window (`emitNavigateExternalPath` →
+  `pet://bubble-action` with an `external-path` target → main-window `openExternalPaths`),
+  never via in-realm fs. The MRU-under-folder dedupe rule (folder tree hit wins) lives in
+  the shared `utils/isUnderFolder.ts` (extracted from ExternalSection.tsx) so the Files
+  panel and the pet search always agree on which rows exist.
 - **`PetMenuAction` extension**: the union was extended from 4 (native menu) to 9 (4 native +
   5 launcher-only: `daily-note`, `global-search`, `clip-from-url`, `command-palette`,
   `toggle-theme`). The Rust `pet_ctx_menu_action` mapping recognizes all 9 strings so the
@@ -777,6 +805,7 @@ area rect and the scale factor.
 | chat: stream stdin / kill process | shell `stdinWrite` / `kill` | `shell:allow-stdin-write` + `shell:allow-kill` on `pet-panel` | stream hangs / stop button no-ops |
 | chat: read/write the neutral `workingDir` under appData | `@tauri-apps/plugin-fs` | `fs:allow-mkdir` + `fs:allow-exists` + `fs:allow-read-file` + `fs:allow-read-text-file` + `fs:allow-write-file` + `fs:allow-write-text-file` + `fs:create-app-specific-dirs` on `pet-panel` (the former `fs:scope-appdata-recursive` was subsumed by the unrestricted `fs:scope "**"` below; the chat itself still only touches appData) | adapter `start()` fails to create/use the workingDir |
 | search path mode: `stat` / `readDir` TYPED absolute paths in-realm (PRD 11-28-open-external-path) | `@tauri-apps/plugin-fs` | `fs:allow-stat` + `fs:allow-read-dir` + `fs:scope "**"` on `pet-panel` (the open itself routes cross-window via `pet://bubble-action`-style `emit` → main window `openExternalPaths`) | status row always shows ✗ missing; completions list stays empty |
+| search external-files group: mirror push (`pet://external-files-updated`) + request-response (`pet://external-files-request`) (PRD 12-09-pet-search-external-files) | `@tauri-apps/api/event` `listen` + `emit` | none beyond `core:default` (listen) + `core:event:allow-emit` on `pet-panel` (already granted) — the panel searches MIRRORED state, no fs calls | the「外部文件」 group stays silently empty; no error surfaces |
 | Esc / close-button / second-click dismiss | custom `invoke('pet_panel_hide')` | none | n/a |
 | fullscreen guard before show | `invoke('pet_cursor_probe')` → `main_fullscreen` | none | n/a |
 | on-screen position clamp | `invoke('pet_get_work_area')` + TS `computePanelPosition` | none | n/a |
@@ -867,6 +896,16 @@ area rect and the scale factor.
 - **Launcher dispatch test**: each launcher button emits the correct `pet://menu-action` payload
   and calls `pet_panel_hide` for main-window-targeting actions; Clip-from-URL toggles the inline
   form instead (no emit, no hide) — see `PetLauncher.test.tsx`.
+- **External-files mirror + search contract test** (PRD 12-09-pet-search-external-files): the
+  panel's mount effect emits `pet://external-files-request` after registering its
+  `pet://external-files-updated` listener; `startExternalFilesBroadcast` pushes the initial
+  snapshot, answers requests, re-emits on store change (debounced), and stops cleanly; the
+  search's「外部文件」 group renders mirrored folder trees + MRU (MRU-under-folder deduped via
+  the shared `isUnderFolder`), keeps `data-search-index` 1:1 with the flattened order
+  extensions → commands → files → external files, and picking a row re-fires the exact
+  `pet://bubble-action` external-path payload the typed-path mode emits — see the
+  `external files search group` / `external files broadcast` describe blocks in
+  `PetPanelApp.test.tsx`.
 
 ### 7. Wrong vs Correct
 
