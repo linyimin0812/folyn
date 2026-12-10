@@ -41,8 +41,11 @@
     "exitApp": "Quitter l'application"
   },
   "search": {
-    "placeholder": "Rechercher fichiers / commandes / extensions",
+    "placeholder": "Rechercher fichiers, commandes, extensions",
+    "pathHint": "/ chemin",
     "recents": "Utilisés récemment",
+    "recentsEmpty": "Les extensions utilisées apparaîtront ici",
+    "allExtensions": "Toutes les extensions",
     "recentsChip": "Rouvrir {{name}}",
     "files": "Fichiers",
     "externalFiles": "Fichiers externes",
@@ -59,8 +62,8 @@
     "pathCompletions": "Complétion de chemin"
   },
   "panel": {
-    "hint": "Saisissez pour rechercher fichiers, commandes et extensions ; / pour le mode chemin",
-    "aiChat": "Chat IA"
+    "aiChat": "Chat IA",
+    "keysHint": "↑↓←→ sélectionner · ↵ ouvrir · Esc fermer"
   },
   "window": {
     "collapse": "Réduire",

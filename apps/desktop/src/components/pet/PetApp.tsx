@@ -18,9 +18,10 @@ import { usePrefsStore } from '@/store/prefsStore';
  *  - State machine (idle/hover/drag/click) — D4, R2.
  *  - Single click → open the pet-panel quick-action window
  *    (`openOrTogglePetPanel`, see `petPanelWindow.ts`): a second Tauri
- *    window (`pet-panel`) that opens as a compact launcher (search + 最近使用
- *    chips + 「AI 对话」) at `PET_PANEL_COMPACT_HEIGHT`, expanding in place to
- *    the embedded AI chat on demand. Position is clamped next to the pet via
+ *    window (`pet-panel`) that opens as a uTools-style home (big search field
+ *    + a 7-column row of 最近使用 icon tiles + 「全部扩展 ›」) at
+ *    `PET_PANEL_COMPACT_HEIGHT`, expanding in place to the embedded AI chat
+ *    on demand. Position is clamped next to the pet via
  *    `computePanelPosition` / `pet_get_work_area`. A second click (or × /
  *    Esc) hides the panel. Skipped while the main window is fullscreen.
  *  - Right-click → native context menu (D8, R3, AC5), kept for muscle

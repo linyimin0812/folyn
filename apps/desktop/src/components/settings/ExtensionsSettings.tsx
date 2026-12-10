@@ -76,12 +76,21 @@ function tierLabel(tier: ExtensionRow['entry']['tier']): string {
  * theme's actual --t2 value before encoding, so stroke/fill="currentColor"
  * icons keep a visible, theme-appropriate color. A host ThemeIcon name
  * (e.g. "folder") is rendered via ThemeIcon; emoji/short text is rendered
- * as text; absent icon falls back to the first letter of the extension name. */
-export function ExtensionIcon({ icon, iconDark, name, size = 20 }: { icon: string | undefined; iconDark?: string; name: string; size?: number }) {
+ * as text; absent icon falls back to the first letter of the extension name.
+ *
+ * `bare` drops the boxed chrome (rounded surf2 fill + border) and scales the
+ * text-based fallbacks up for the requested size — used by the pet-panel's
+ * 46px launcher tiles, which supply their own icon slot. */
+export function ExtensionIcon({ icon, iconDark, name, size = 20, bare = false }: { icon: string | undefined; iconDark?: string; name: string; size?: number; bare?: boolean }) {
   // Subscribed so --t2 is re-resolved (and the data URI rebuilt) on theme change.
   const theme = useAppearanceStore((s) => s.theme);
-  const boxCls =
-    'shrink-0 inline-flex items-center justify-center rounded bg-surf2 border border-brd2 text-t2 overflow-hidden';
+  // `bare` drops the 20px box chrome (surf2 fill + border) for callers that
+  // supply their own container — the pet-panel's 46px launcher tiles
+  // (PetPanelToolTile) paint a borderless, rounded icon slot, so the boxed
+  // look would double up as a small chip inside it.
+  const boxCls = bare
+    ? 'shrink-0 inline-flex items-center justify-center overflow-hidden'
+    : 'shrink-0 inline-flex items-center justify-center rounded bg-surf2 border border-brd2 text-t2 overflow-hidden';
 
   // Pick the dark SVG text when a dark variant is provided AND the resolved
   // theme is dark. `theme` from the store covers user-toggled light/dark;
@@ -118,7 +127,7 @@ export function ExtensionIcon({ icon, iconDark, name, size = 20 }: { icon: strin
     return (
       <span
         className={boxCls}
-        style={{ width: size, height: size, fontSize: 11, fontWeight: 600, lineHeight: 1 }}
+        style={{ width: size, height: size, fontSize: bare ? Math.round(size * 0.5) : 11, fontWeight: 600, lineHeight: 1 }}
         aria-hidden
       >
         {(name.trim()[0] ?? '?').toUpperCase()}
@@ -136,7 +145,7 @@ export function ExtensionIcon({ icon, iconDark, name, size = 20 }: { icon: strin
     return (
       <span
         className={boxCls}
-        style={{ width: size, height: size, fontSize: 12, lineHeight: 1 }}
+        style={{ width: size, height: size, fontSize: bare ? Math.round(size * 0.55) : 12, lineHeight: 1 }}
         aria-hidden
       >
         {icon.trim()}
@@ -148,7 +157,7 @@ export function ExtensionIcon({ icon, iconDark, name, size = 20 }: { icon: strin
   return (
     <span
       className={boxCls}
-      style={{ width: size, height: size, fontSize: 11, fontWeight: 600, lineHeight: 1 }}
+      style={{ width: size, height: size, fontSize: bare ? Math.round(size * 0.5) : 11, fontWeight: 600, lineHeight: 1 }}
       aria-hidden
     >
       {(name.trim()[0] ?? '?').toUpperCase()}

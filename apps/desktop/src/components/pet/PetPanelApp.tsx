@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PhysicalPosition, PhysicalSize, Position, Size } from '@tauri-apps/api/dpi';
 import { useTranslation } from 'react-i18next';
-import { Square, Copy, Pin, PinOff, PanelTopClose, X } from 'lucide-react';
+import { Square, Copy, Pin, PinOff, PanelTopClose, Search, X } from 'lucide-react';
 import { isTauri } from '@/utils/platform';
 import { currentWindowScaleFactor } from '@/utils/windowScale';
 import { usePetStore } from '@/store/petStore';
@@ -19,7 +19,8 @@ import {
 import { resolveAndPersistPanelSize, resizePetPanelKeepingPosition } from './petPanelWindow';
 import { AiPanel } from '@/components/ai/AiPanel';
 import { PetPanelCompactBody } from './PetPanelCompactBody';
-import { PetPanelSearchResults } from './PetPanelSearchResults';
+import { PetPanelSearchResults, emitOpenExtensionTool } from './PetPanelSearchResults';
+import { moveTileSelection, usePetPanelRecentTools } from './petPanelRecents';
 import {
   isPetPathModeQuery,
   PetPathSearchResults,
@@ -77,17 +78,32 @@ function safeUnlisten(fn?: () => void): void {
 /** Position-persist poll interval — mirrors the pet window's pattern. */
 const PANEL_PERSIST_INTERVAL_MS = 800;
 
+/** Duration of the user-initiated close animation. MUST stay in sync with
+ *  `.pet-panel-root.is-closing`'s `transition-duration` in pet.css: the window
+ *  is hidden AFTER the CSS transition has finished, so a mismatch either cuts
+ *  the fade short (shorter constant) or leaves an invisible-but-present card
+ *  for a beat (longer constant). */
+const PANEL_CLOSE_ANIMATION_MS = 120;
+
+/** Body fade-out before the compact ⇄ chat native resize. The resize itself is
+ *  not animatable (it is an OS window resize), so the body content fades out,
+ *  the frame swaps, then it fades back in — the jump happens while the body is
+ *  (nearly) invisible. Mirrors `.pet-panel-body.is-switching` in pet.css
+ *  (90ms out, 140ms back in). */
+const PANEL_BODY_FADE_OUT_MS = 90;
+
 /**
  * PetPanelApp — mounted only in the `pet-panel` Tauri window (see main.tsx
  * `#/pet-panel` route switch). Hosts the unified search box (files /
  * commands / extensions) above a body that has two modes:
  *
- *  - COMPACT (the default, every time the panel is shown): a Spotlight-style
- *    launcher — 最近使用 extension chips plus a 「💬 AI 对话」 row that expands
- *    the SAME window into chat. The panel opens at
- *    `PET_PANEL_COMPACT_HEIGHT`; the chat height (`petPanelHeight`) is only
- *    applied on expand and never written by compact mode (see
- *    `setChatExpanded` / the persist-poll guard).
+ *  - COMPACT (the default, every time the panel is shown): a uTools-style
+ *    home — a big borderless search field, 「最近使用」with ONE row of icon
+ *    tiles (7 columns), 「全部扩展 ›」and a footer carrying the keyboard hints
+ *    plus the 「💬 AI 对话」entry that expands the SAME window into chat. The
+ *    panel opens at `PET_PANEL_COMPACT_HEIGHT`; the chat height
+ *    (`petPanelHeight`) is only applied on expand and never written by
+ *    compact mode (see `setChatExpanded` / the persist-poll guard).
  *  - CHAT: the embedded `AiPanel` at the saved chat size, collapsed back via
  *    the title bar's 收起 control (or Esc).
  *
@@ -101,11 +117,13 @@ const PANEL_PERSIST_INTERVAL_MS = 800;
  * “Open Inbox” command into the same popup (PRD 09-19-inbox-command-popup).
  *
  * Lifecycle:
- *  - Close button (×) → invoke `pet_panel_hide` to hide the window.
+ *  - Close button (×) → `hidePanelAnimated()` → invoke `pet_panel_hide`.
  *  - Esc → clear a non-empty query, else collapse chat, else hide.
  *  - The pet's left-click handler (PetApp.tsx) toggles this window via
  *    `pet_panel_show` / `pet_panel_hide`; this component only owns the
  *    in-panel dismiss paths.
+ *  - Grid keyboard (compact body, empty query): ←↑→↓ move the tile
+ *    selection, ↵ opens the selected tool; Esc keeps its precedence above.
  *  - Header title bar is the drag handle (left-button `onPointerDown` →
  *    `getCurrentWindow().startDragging()`); the window-control buttons
  *    inside it stop propagation so they never trigger a drag.
@@ -117,7 +135,7 @@ const PANEL_PERSIST_INTERVAL_MS = 800;
  * The window itself is declared in `tauri.conf.json` with `visible:false`,
  * `alwaysOnTop:true`, `skipTaskbar:true`, `decorations:false`,
  * `transparent:false` (panel is opaque), `resizable:true`,
- * `minWidth:280`, `minHeight:160` (must fit the compact launcher — see
+ * `minWidth:520`, `minHeight:272` (must fit the compact launcher — see
  * `PET_PANEL_COMPACT_HEIGHT`). Its capability file is
  * `capabilities/pet-panel.json` (grants `allow-start-dragging`,
  * `allow-outer-position`, etc.). The body background override lives in
@@ -165,9 +183,25 @@ export function PetPanelApp() {
   // the fade-in has to be class-driven by an explicit event rather than a
   // mount-only @keyframes. `applyPanelFrame` (PetApp.tsx) emits
   // `pet://panel-fade-in` AFTER the post-show frame re-assert; this listener
-  // flips `is-visible` on → CSS transitions opacity 0→1 + scale 0.98→1 over
-  // 180ms from the stable final frame.
+  // flips `is-visible` on → CSS transitions opacity 0→1 + scale 0.975→1 over
+  // 220ms from the stable final frame.
   const [isVisible, setVisible] = useState(false);
+  // Drives `.is-closing` (the 120ms user-initiated close fade). Kept separate
+  // from `isVisible` because the two are NOT opposites: closing is a transition
+  // the panel plays before the window is hidden, while `is-visible` is the
+  // show-gate reset on the actual hide event.
+  const [isClosing, setIsClosing] = useState(false);
+  // Pending `setTimeout` id for the close animation. A ref (not state) so the
+  // instant paths can cancel it synchronously without waiting for a render.
+  const closingTimerRef = useRef<number | null>(null);
+  // Drives `.pet-panel-body.is-switching` — the compact ⇄ chat cross-fade that
+  // masks the (non-animatable) native window resize.
+  const [isBodySwitching, setBodySwitching] = useState(false);
+  // Grid cursor of the compact launcher (index into `recentTools`). Reset on
+  // every show and whenever the query is cleared, so the panel always opens /
+  // returns with the first tile selected (PRD R3).
+  const [selectedToolIndex, setSelectedToolIndex] = useState(0);
+  const recentTools = usePetPanelRecentTools();
   const { t } = useTranslation();
   const setPetPanelPosition = usePetStore((s) => s.setPetPanelPosition);
   const setPetPanelSize = usePetStore((s) => s.setPetPanelSize);
@@ -190,13 +224,88 @@ export function PetPanelApp() {
     enabled: pathMode,
   });
 
-  const hidePanel = useCallback(async () => {
+  const hidePanelNow = useCallback(async () => {
+    // Cancel a pending animated close: the caller wants the window gone NOW
+    // (blur-driven auto-hide, or a path that hides on its own).
+    if (closingTimerRef.current != null) {
+      window.clearTimeout(closingTimerRef.current);
+      closingTimerRef.current = null;
+    }
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       await invoke('pet_panel_hide');
+      // `.is-closing` is normally cleared by `pet://panel-fade-out`. Rust skips
+      // the hide (and therefore the event) while a native modal sheet is
+      // attached to the panel, so a close animation started before that
+      // refusal would otherwise leave a transparent-but-present card. Re-read
+      // the live state and drop the class if the window is still up.
+      if (await invoke<boolean>('pet_panel_is_visible')) setIsClosing(false);
     } catch (err) {
+      setIsClosing(false);
       console.warn('[pet-panel] hide failed:', err);
     }
+  }, []);
+
+  /**
+   * Run `after` behind the user-initiated close animation: add `.is-closing`
+   * (120ms fade + scale .985, see pet.css), then act once it has played.
+   *
+   * Why the delay exists at all: hiding the native window is instant, so the
+   * card used to vanish mid-interaction with no visual acknowledgment that it
+   * was the user's action. A 120ms fade reads as "dismissed" instead. The
+   * trade-off was accepted in the PRD (Decision R4).
+   *
+   * Why it is a separate helper from `hidePanelNow`: only USER-initiated
+   * closes should pay the delay. A blur-driven hide happens because the user
+   * already looked elsewhere — delaying it would feel laggy, and the
+   * tool-popup hand-off (`emitOpenExtensionTool`) hides the panel itself, so
+   * adding another deferred hide on top would race it.
+   */
+  const closeThen = useCallback((after: () => void) => {
+    if (closingTimerRef.current != null) return; // already closing
+    setIsClosing(true);
+    closingTimerRef.current = window.setTimeout(() => {
+      closingTimerRef.current = null;
+      after();
+    }, PANEL_CLOSE_ANIMATION_MS);
+  }, []);
+
+  const hidePanelAnimated = useCallback(() => {
+    closeThen(() => {
+      void hidePanelNow();
+    });
+  }, [closeThen, hidePanelNow]);
+
+  /**
+   * Open a recently used tool from a tile / grid Enter: play the close fade
+   * first, THEN hand off.
+   *
+   * The hand-off (`emitOpenExtensionTool`) captures the panel's LIVE frame
+   * (`extension_tool_match_pet_panel`) so the tool popup replaces the panel in
+   * place, and hides the panel itself (`pet_panel_hide` with
+   * `restoreFocus:false`, so the popup keeps the focus it just took). The panel
+   * is still on screen while the frame is captured — the close animation only
+   * changes CSS opacity — so the popup still inherits the panel's position.
+   */
+  const openRecentTool = useCallback(
+    (id: string) => {
+      closeThen(() => {
+        void emitOpenExtensionTool(id);
+      });
+    },
+    [closeThen],
+  );
+
+  // Drop a pending close timer on teardown — the panel webview persists for the
+  // app's lifetime, but a dev reload / HMR remount would otherwise run the
+  // deferred hide against a dead component.
+  useEffect(() => {
+    return () => {
+      if (closingTimerRef.current != null) {
+        window.clearTimeout(closingTimerRef.current);
+        closingTimerRef.current = null;
+      }
+    };
   }, []);
 
   /**
@@ -214,18 +323,28 @@ export function PetPanelApp() {
    *    into the work area. It deliberately does NOT re-anchor to the pet: the
    *    user may have dragged the panel elsewhere since it opened;
    *  - state flips BEFORE the native resize so the body and the window frame
-   *    change in the same tick (no tall compact body, no clipped chat);
+   *    change in the same tick (no tall compact body, no clipped chat). With
+   *    the cross-fade the flip happens one fade later, still before the
+   *    resize;
    *  - the programmatic-resize flag keeps the persist poll from recording the
    *    transition (see the poll below).
    *
-   * There is no height animation: this is a native window resize, and the 180ms
-   * fade only wraps show (see `.pet-panel-root` in pet.css).
+   * Motion: the native resize cannot be animated, so the BODY is cross-faded
+   * around it — `.is-switching` (90ms out) → flip + resize → clear it (140ms
+   * back in, CSS transition on `.pet-panel-body`). The window jump happens
+   * while the content is nearly invisible, which is what removes the hard cut.
+   * `prefers-reduced-motion` keeps the fades (they are opacity only).
    */
   const setChatExpanded = useCallback(async (next: boolean) => {
     if (isChatExpandedRef.current === next) return;
+    setBodySwitching(true);
+    await new Promise((resolve) => setTimeout(resolve, PANEL_BODY_FADE_OUT_MS));
     isChatExpandedRef.current = next;
     setIsChatExpanded(next);
-    if (!isTauri()) return;
+    if (!isTauri()) {
+      setBodySwitching(false);
+      return;
+    }
     isProgrammaticResizeRef.current = true;
     try {
       const chatSize = await resolveAndPersistPanelSize();
@@ -237,6 +356,7 @@ export function PetPanelApp() {
       console.warn('[pet-panel] chat expand/collapse failed:', err);
     } finally {
       isProgrammaticResizeRef.current = false;
+      setBodySwitching(false);
     }
   }, []);
 
@@ -300,30 +420,110 @@ export function PetPanelApp() {
   }, []);
 
   const handleSearchDone = useCallback(() => {
-    void hidePanel();
-  }, [hidePanel]);
+    // Instant: the picked result's own handler has already hidden the panel (or
+    // handed off to a tool popup). This is a safety net, not a user-initiated
+    // dismiss — never add the close animation delay here.
+    void hidePanelNow();
+  }, [hidePanelNow]);
 
-  // Esc precedence (PRD R7): an active search is the most transient thing on
+  // ── Esc precedence + compact-grid keyboard ──
+  // Esc (PRD R5, unchanged): an active search is the most transient thing on
   // screen, so Esc clears it first; then an expanded chat collapses back to the
   // launcher; only then does Esc dismiss the panel. Ordered this way, Esc never
-  // throws away a conversation the user is looking at in one keystroke.
+  // throws away a conversation the user is looking at in one keystroke. The
+  // bare-`/` extension browse mode is covered by the first step — clearing the
+  // query is what returns to the tiles.
+  //
+  // Arrow keys / Enter belong to the TILE GRID only while the launcher is on
+  // screen with an EMPTY query. With a non-empty query the search input's own
+  // onKeyDown drives the results list (↑/↓/↵ → results handle), so this
+  // branch must not steal those keys. The grid is row-major, so ←/→ are ±1
+  // and ↑/↓ are ±7 (`PET_PANEL_RECENT_COLUMNS`) — on the single-row launcher
+  // ↑/↓ are therefore no-ops rather than wrapping to an unrelated tile. IME
+  // composition is never intercepted (Enter must commit pinyin first), and
+  // modifier combos (⌘/Ctrl/Alt) are left to the app.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      if (searchQuery.trim() !== '') {
-        setSearchQuery('');
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (searchQuery.trim() !== '') {
+          setSearchQuery('');
+          return;
+        }
+        if (isChatExpandedRef.current) {
+          void setChatExpanded(false);
+          return;
+        }
+        hidePanelAnimated();
         return;
       }
-      if (isChatExpandedRef.current) {
-        void setChatExpanded(false);
-        return;
+      if (isChatExpandedRef.current) return;
+      if (searchQuery.trim() !== '') return;
+      if (e.isComposing) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (recentTools.length === 0) return;
+      // Bind the key first: `e.key` is a mutable property, so its narrowing is
+      // lost inside the state-updater closure; a `const` keeps it.
+      const arrow = e.key;
+      if (
+        arrow === 'ArrowLeft' ||
+        arrow === 'ArrowRight' ||
+        arrow === 'ArrowUp' ||
+        arrow === 'ArrowDown'
+      ) {
+        e.preventDefault();
+        setSelectedToolIndex((index) =>
+          moveTileSelection(index, arrow, recentTools.length),
+        );
+      } else if (arrow === 'Enter') {
+        // A focused control inside the panel (Tab → 「全部扩展」 / 💬 AI 对话 /
+        // a tile) keeps its NATIVE Enter activation: the browser synthesizes
+        // the click on the same keydown, and swallowing it here would open
+        // whatever tile happens to be selected instead of the control the
+        // user is on. With the caret in the search field (the normal state)
+        // there is no button target, so ↵ opens the selected tile.
+        const target = e.target;
+        if (target instanceof Element && target.closest('button')) return;
+        const tool = recentTools[selectedToolIndex];
+        if (!tool) return;
+        e.preventDefault();
+        openRecentTool(tool.id);
       }
-      void hidePanel();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [searchQuery, setChatExpanded, hidePanel]);
+  }, [
+    searchQuery,
+    selectedToolIndex,
+    recentTools,
+    openRecentTool,
+    setChatExpanded,
+    hidePanelAnimated,
+  ]);
+
+  // The grid cursor always starts on the first tile: on every show (the panel
+  // is a launcher, so "open → ↵" must hit the newest tool) and whenever the
+  // query is cleared (a finished search / Esc out of 「全部扩展」 returns to
+  // the grid, not to a tile the user cannot see was selected).
+  useEffect(() => {
+    if (searchQuery.trim() === '') setSelectedToolIndex(0);
+  }, [searchQuery]);
+
+  // Keep the cursor in range when the recents list shrinks under it (a
+  // tool uninstalled / disabled while the panel is open).
+  useEffect(() => {
+    setSelectedToolIndex((index) =>
+      Math.min(index, Math.max(0, recentTools.length - 1)),
+    );
+  }, [recentTools.length]);
+
+  // 「全部扩展 ›」 — reuse the search box's bare-`/` extension browse mode
+  // (PetPanelSearchResults' `isExtMode`) instead of building a second list
+  // view. Clearing the query (Esc) returns to the tile grid.
+  const showAllExtensions = useCallback(() => {
+    setSearchQuery('/');
+    searchInputRef.current?.focus();
+  }, []);
 
   // ponytail: show-fade is driven by `pet://panel-fade-in` (emitted by
   // `applyPanelFrame` in PetApp.tsx AFTER the post-show frame re-assert) and
@@ -351,6 +551,15 @@ export function PetPanelApp() {
           // set_focus() transient blur can't fire a hide before the real
           // focus-gained arrives.
           panelFocusedRef.current = false;
+          // The close animation (if any) is over: the window is gone, so drop
+          // `.is-closing` for the next show. A close without the animation
+          // (blur / hand-off) also lands here, which is why the reset lives on
+          // this event rather than on the timer that started it.
+          if (closingTimerRef.current != null) {
+            window.clearTimeout(closingTimerRef.current);
+            closingTimerRef.current = null;
+          }
+          setIsClosing(false);
           setVisible(false);
         });
       } catch (err) {
@@ -482,9 +691,30 @@ export function PetPanelApp() {
           // is what the poll reads.
           isChatExpandedRef.current = false;
           setIsChatExpanded(false);
+          // Any close animation left over from the previous dismiss is over.
+          if (closingTimerRef.current != null) {
+            window.clearTimeout(closingTimerRef.current);
+            closingTimerRef.current = null;
+          }
+          setIsClosing(false);
+          setBodySwitching(false);
+          // Fresh show → the grid cursor starts on the newest tool.
+          setSelectedToolIndex(0);
           // Re-arm the blur-auto-hide gate (see block comment above).
           panelFocusedRef.current = true;
           setVisible(true);
+          // Open = type immediately (PRD R3): BOTH open paths land with the
+          // caret in the search field — the mascot click used to skip this,
+          // which made the launcher feel like a window rather than a
+          // Spotlight-style field.
+          //
+          // `.focus()` sets DOM focus even when the webview has no OS focus
+          // yet (Windows: `pet_panel_show`'s SetFocus(child) is async, so the
+          // caret only appears later). Arm the one-shot re-focus in that case
+          // ONLY — a stale armed ref would re-focus the search box on a much
+          // later window focus and steal the caret from the chat input.
+          searchInputRef.current?.focus();
+          pendingSearchFocusRef.current = !document.hasFocus();
         });
       } catch (err) {
         console.warn('[pet-panel] panel-fade-in listener failed:', err);
@@ -529,13 +759,13 @@ export function PetPanelApp() {
   }, []);
 
   // ── Shortcut-summon: focus the search box ──
-  // The global-shortcut path (`openPetPanelCentered` in PetApp.tsx) emits
-  // `pet://panel-focus-search` AFTER `pet://panel-fade-in`. By then
-  // `pet_panel_show` has run `set_focus()` + `makeFirstResponder(wkwebview)`,
-  // so the panel is the key window and the webview is first responder —
-  // `.focus()` on the input lands and receives keystrokes immediately
-  // (Spotlight/Raycast behavior). The click path does NOT emit this, so the
-  // default chat tab keeps its existing focus ("ask mode").
+  // `pet://panel-focus-search` is the shortcut path's explicit focus request
+  // (`openPetPanelCentered` in petPanelWindow.ts emits it AFTER
+  // `pet://panel-fade-in`). It is now redundant with the fade-in handler (which
+  // focuses the input for BOTH open paths — PRD 12-11 R3), but it is kept as
+  // the ordered, idempotent re-focus for the shortcut: it lands after the show
+  // gesture's `set_focus()` + `makeFirstResponder(wkwebview)`, so `.focus()`
+  // receives keystrokes immediately (Spotlight/Raycast behavior).
   useEffect(() => {
     if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
@@ -662,7 +892,10 @@ export function PetPanelApp() {
           }
           if (panelFocusedRef.current && !isPinnedRef.current) {
             panelFocusedRef.current = false;
-            void hidePanel();
+            // BLUR stays INSTANT (unlike Esc / ×): the user has already
+            // focused something else, so a 120ms fade would just be a ghost
+            // card left behind on the desktop.
+            void hidePanelNow();
           }
         }, panelTarget);
       } catch (err) {
@@ -673,7 +906,7 @@ export function PetPanelApp() {
       safeUnlisten(unFocus);
       safeUnlisten(unBlur);
     };
-  }, [hidePanel]);
+  }, [hidePanelNow]);
 
   // ── Cross-window settings sync ──
   // The panel window holds its own petStore instance; without this listener
@@ -684,7 +917,7 @@ export function PetPanelApp() {
   // in PetBubbleApp / PetCornerApp — same channel, same `hydrateAllStores`
   // call. (The inbox list itself no longer lives here — it opens as the “Open
   // Inbox” command into the extension-tool popup — but the panel's own
-  // petStore state, including `recentExtensionIds` for the 最近使用 chip row,
+  // petStore state, including `recentExtensionIds` for the 最近使用 tile grid,
   // hydrates through this channel.)
   //
   // Request-response: the main window's startup broadcast (loadSettings)
@@ -1143,7 +1376,9 @@ export function PetPanelApp() {
   }, []);
 
   return (
-    <div className={`pet-panel-root${isVisible ? ' is-visible' : ''}`}>
+    <div
+      className={`pet-panel-root${isVisible ? ' is-visible' : ''}${isClosing ? ' is-closing' : ''}`}
+    >
       <header
         className="pet-panel-header"
         onPointerDown={headerPointerDown}
@@ -1196,20 +1431,22 @@ export function PetPanelApp() {
               className="pet-panel-ctrl pet-panel-ctrl-close"
               aria-label={t('pet:window.close')}
               title={t('pet:window.close')}
-              onClick={() => void hidePanel()}
+              // User-initiated close → play the 120ms fade before the native
+              // hide (see `hidePanelAnimated`).
+              onClick={() => hidePanelAnimated()}
             >
               <X size={14} />
             </button>
           </div>
         </div>
-        {/* Search row below the title bar — filters files / commands /
-            extensions. The row is a drag-handle child (`suppressDrag` stops the
-            input from starting a drag). The 最近使用 recents row is NOT here
-            anymore: it is the compact body's primary content now (PRD
-            12-10-pet-popup-default-page), rendered unconditionally by
-            `PetPanelCompactBody` instead of being focus-gated under the input. */}
+        {/* Search row — the panel's one real focus target: a big borderless
+            field (uTools-style) with a leading magnifier and a trailing
+            `/ 路径` hint. The row is a drag-handle child (`suppressDrag` stops
+            the input from starting a drag). The recents live in the compact
+            BODY (PRD 12-11), not here. */}
         <div className="pet-panel-search-row" onPointerDown={suppressDrag}>
           <div className="pet-panel-search-field">
+            <Search size={17} className="pet-panel-search-mag" aria-hidden="true" />
             <input
               className="pet-panel-search-input"
               type="text"
@@ -1256,9 +1493,15 @@ export function PetPanelApp() {
               aria-label={t('pet:search.placeholder')}
             />
           </div>
+          {/* 11px `/ 路径` capsule — the search box's path-mode affordance. */}
+          <span className="pet-panel-search-hint" aria-hidden="true">
+            {t('pet:search.pathHint')}
+          </span>
         </div>
       </header>
-      <main className="pet-panel-body">
+      <main
+        className={`pet-panel-body${isBodySwitching ? ' is-switching' : ''}`}
+      >
         {pathMode ? (
           <PetPathSearchResults
             ref={searchResultsRef}
@@ -1281,7 +1524,13 @@ export function PetPanelApp() {
           // expand.
           <AiPanel embedded />
         ) : (
-          <PetPanelCompactBody onExpandChat={() => void setChatExpanded(true)} />
+          <PetPanelCompactBody
+            tools={recentTools}
+            selectedIndex={selectedToolIndex}
+            onOpenTool={openRecentTool}
+            onShowAllExtensions={showAllExtensions}
+            onExpandChat={() => void setChatExpanded(true)}
+          />
         )}
       </main>
     </div>

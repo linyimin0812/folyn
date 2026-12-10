@@ -23,8 +23,9 @@ export interface InboxItem {
  *  unbounded growth from a chatty source. */
 export const INBOX_MAX_ITEMS = 100;
 
-/** Cap on the recent-extensions list (the pet-panel search's 最近使用 chip
- *  row). Bounds the row to one horizontally-scrollable line. */
+/** Cap on the recent-extensions list (the pet-panel launcher's 最近使用 tile
+ *  grid). Only the first `PET_PANEL_RECENT_COLUMNS` (7) are rendered — the
+ *  grid is one row — so this only bounds the persisted MRU itself. */
 export const RECENT_EXTENSIONS_MAX = 8;
 
 // ponytail: PET_SIZE_VERSION / PET_SIZE_DEFAULT / PET_SIZE_TO_PX / PetSize are
@@ -114,7 +115,8 @@ export interface PetState {
    *  INBOX_MAX_ITEMS; newest first. */
   inboxItems: InboxItem[];
   /** Recently used EXTENSION ids (deduped, newest first) for the
-   *  pet-panel search's 最近使用 chip row (PRD 09-19-pet-search-recents).
+   *  pet-panel launcher's 最近使用 tile grid (PRD 12-11-pet-panel-utools-look,
+   *  superseding the 09-19 search chip row).
    *  Recorded whenever an extension tool window / builtin popup is opened
    *  (`toolWindowStore.open`, petHostRouter's builtin:translation branch, the
    *  `action.open-inbox` command) — every open path, main-window realm, and

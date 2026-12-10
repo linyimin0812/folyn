@@ -352,8 +352,10 @@ export async function openPetPanelCentered(): Promise<void> {
     // `applyPanelFrame`'s `pet://panel-fade-in`; by then `pet_panel_show`
     // has run `set_focus()` + `makeFirstResponder(wkwebview)`, so the panel
     // is the key window and the webview is first responder → `.focus()` on
-    // the input receives keystrokes. The click path does NOT emit this —
-    // it leaves the default chat tab's focus alone ("ask mode").
+    // the input receives keystrokes. The panel's `pet://panel-fade-in` handler
+    // now focuses the input on BOTH open paths (PRD 12-11 R3 — "open = type
+    // immediately"); this extra emit is the shortcut's ordered re-focus and is
+    // idempotent.
     const { emit } = await import('@tauri-apps/api/event');
     await emit('pet://panel-focus-search');
   } catch (err) {

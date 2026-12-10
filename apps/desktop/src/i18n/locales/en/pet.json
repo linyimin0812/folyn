@@ -41,8 +41,11 @@
     "exitApp": "Exit App"
   },
   "search": {
-    "placeholder": "Search files / commands / extensions",
+    "placeholder": "Search files, commands, extensions",
+    "pathHint": "/ path",
     "recents": "Recently used",
+    "recentsEmpty": "Extensions you use will show up here",
+    "allExtensions": "All extensions",
     "recentsChip": "Reopen {{name}}",
     "files": "Files",
     "externalFiles": "External Files",
@@ -59,8 +62,8 @@
     "pathCompletions": "Path completions"
   },
   "panel": {
-    "hint": "Type to search files, commands and extensions; / for path mode",
-    "aiChat": "AI chat"
+    "aiChat": "AI chat",
+    "keysHint": "↑↓←→ select · ↵ open · Esc close"
   },
   "window": {
     "collapse": "Collapse",

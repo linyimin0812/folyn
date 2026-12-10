@@ -167,7 +167,7 @@ export const PetPanelSearchResults = forwardRef<
   // settings; `extension://installed` listeners in App.tsx call refresh too).
   // `extension://state-changed` is Rust-emitted globally (set_extension_enabled,
   // activate/deactivate) so it reaches this realm too — re-read rows so a
-  // just-disabled extension drops out of search AND the recents chips (both
+  // just-disabled extension drops out of search AND the recents tiles (both
   // subscribe to this store) without restarting the panel.
   useEffect(() => {
     void refreshRows();
@@ -617,8 +617,9 @@ async function emitRunCommand(commandId: string): Promise<void> {
 }
 
 /** Open a extension's tool window (popup) in the main window. Exported for
- *  PetSearchRecents — its chips re-fire the exact same open path (emit
- *  menu-action + hide the panel) as a picked search row. */
+ *  the compact launcher's tiles (`PetPanelToolTile` via `PetPanelApp`) — they
+ *  re-fire the exact same open path (emit menu-action + hide the panel) as a
+ *  picked search row. */
 export async function emitOpenExtensionTool(extensionId: string): Promise<void> {
   if (!isTauri()) return;
   try {

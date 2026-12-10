@@ -41,8 +41,11 @@
     "exitApp": "Salir de la app"
   },
   "search": {
-    "placeholder": "Buscar archivos / comandos / extensions",
+    "placeholder": "Buscar archivos, comandos, extensiones",
+    "pathHint": "/ ruta",
     "recents": "Usados recientemente",
+    "recentsEmpty": "Las extensiones que uses aparecerán aquí",
+    "allExtensions": "Todas las extensiones",
     "recentsChip": "Reabrir {{name}}",
     "files": "Archivos",
     "externalFiles": "Archivos externos",
@@ -59,8 +62,8 @@
     "pathCompletions": "Autocompletado de rutas"
   },
   "panel": {
-    "hint": "Escribe para buscar archivos, comandos y extensiones; / para el modo ruta",
-    "aiChat": "Chat con IA"
+    "aiChat": "Chat con IA",
+    "keysHint": "↑↓←→ seleccionar · ↵ abrir · Esc cerrar"
   },
   "window": {
     "collapse": "Contraer",

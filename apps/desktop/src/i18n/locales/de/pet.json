@@ -41,8 +41,11 @@
     "exitApp": "App beenden"
   },
   "search": {
-    "placeholder": "Dateien / Befehle / Extensions suchen",
+    "placeholder": "Dateien, Befehle, Extensions suchen",
+    "pathHint": "/ Pfad",
     "recents": "Zuletzt verwendet",
+    "recentsEmpty": "Verwendete Extensions erscheinen hier",
+    "allExtensions": "Alle Extensions",
     "recentsChip": "{{name}} erneut öffnen",
     "files": "Dateien",
     "externalFiles": "Externe Dateien",
@@ -59,8 +62,8 @@
     "pathCompletions": "Pfadvervollständigung"
   },
   "panel": {
-    "hint": "Tippen, um Dateien, Befehle und Erweiterungen zu suchen; / für den Pfadmodus",
-    "aiChat": "KI-Chat"
+    "aiChat": "KI-Chat",
+    "keysHint": "↑↓←→ auswählen · ↵ öffnen · Esc schließen"
   },
   "window": {
     "collapse": "Einklappen",

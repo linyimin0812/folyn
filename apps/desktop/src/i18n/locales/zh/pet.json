@@ -41,8 +41,11 @@
     "exitApp": "退出应用"
   },
   "search": {
-    "placeholder": "搜索文件 / 命令 / 扩展",
+    "placeholder": "搜索文件、命令、扩展",
+    "pathHint": "/ 路径",
     "recents": "最近使用",
+    "recentsEmpty": "最近使用的扩展会出现在这里",
+    "allExtensions": "全部扩展",
     "recentsChip": "重新打开 {{name}}",
     "files": "文件",
     "externalFiles": "外部文件",
@@ -59,8 +62,8 @@
     "pathCompletions": "路径补全"
   },
   "panel": {
-    "hint": "输入以搜索文件、命令、扩展；/ 进入路径模式",
-    "aiChat": "AI 对话"
+    "aiChat": "AI 对话",
+    "keysHint": "↑↓←→ 选择 · ↵ 打开 · Esc 关闭"
   },
   "window": {
     "collapse": "收起",

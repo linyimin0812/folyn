@@ -639,8 +639,8 @@ area rect and the scale factor.
   {
     "label": "pet-panel",
     "url": "/#/pet-panel",
-    "width": 440, "height": 620,
-    "minWidth": 280, "minHeight": 160,
+    "width": 720, "height": 620,
+    "minWidth": 520, "minHeight": 272,
     "resizable": true,
     "decorations": false,
     "transparent": true,
@@ -652,7 +652,7 @@ area rect and the scale factor.
     "dragDropEnabled": false
   }
   ```
-  `minHeight` MUST stay at or below `PET_PANEL_COMPACT_HEIGHT` (170) — the panel opens
+  `minHeight` MUST stay at or below `PET_PANEL_COMPACT_HEIGHT` (272) — the panel opens
   in its compact launcher state, and a larger window minimum makes the OS refuse the
   compact frame (see "Mode-dependent panel height" below).
 - Frontend route switch in `main.tsx` (extends the `#/pet` switch — one hash route per secondary
@@ -867,12 +867,13 @@ area rect and the scale factor.
   negative-origin displays and oversized panels. Native screen queries can be verified with a standalone
   Tao probe linked to existing build artifacts; full popup behavior needs a
   desktop smoke test.
-- **Stable panel size**: the default is 440×620 logical points; a user resize is
+- **Stable panel size**: the default is 720×620 logical points (the 720 width is
+  shared by the compact tile-grid launcher and the chat — PRD 12-11); a user resize is
   retained on subsequent opens. Work-area bounds affect **position only**.
   Never shrink or overwrite the saved dimensions to fit a different screen.
   The visible-panel persistence poll reads the panel's current scale each tick,
   and discards samples spanning a scale change. Never cache the first 2x scale:
-  moving to a 1x display would record 440×620 as 220×310. Skip hidden and maximized
+  moving to a 1x display would record 720×620 as 360×310. Skip hidden and maximized
   frames so those cannot overwrite normal user dimensions. The regression in
   `PetPanelApp.test.tsx` exercises 2x → 1x, manual resize, and hidden-frame changes.
 - **Panel size version-gate (auto-invalidation on default bump)**: the saved `petPanelWidth/Height`
@@ -899,14 +900,34 @@ area rect and the scale factor.
   TWO independent reveal paths: a mount-time `pet_panel_is_visible` read (covers reloads) and
   the window-scoped `tauri://focus` listener (fires on every real show, since `pet_panel_show`
   makes the panel key). A new show path added later must not rely on fade-in alone either.
+- **Dismiss motion: one deferred hide, everything else instant.** `.pet-panel-root` fades in
+  (`opacity 0→1`, `scale .975→1`, 220ms `cubic-bezier(.22,1,.36,1)`, driven by `is-visible`
+  from `pet://panel-fade-in`). A **user-initiated** dismiss — Esc, the × control, or a tile
+  opening its tool popup — adds `.is-closing` (opacity 0, `scale .985`, 120ms) and only
+  invokes `pet_panel_hide` after `PANEL_CLOSE_ANIMATION_MS` (120, must stay in sync with the
+  CSS duration). Every NON-user path stays instant via `hidePanelNow()`: blur auto-hide (the
+  user already looked elsewhere), `onDone`/`handleSearchDone`, and the tool-popup hand-off
+  that hides the panel itself. Never add the delay to those — it either feels laggy or races
+  the hand-off's own `pet_panel_hide`.
+  **The class must not leak across a show**: `pet://panel-fade-out` (emitted by Rust on the
+  actual hide), the `pet://panel-fade-in` reset, and `hidePanelNow`'s post-hide
+  `pet_panel_is_visible` re-read (Rust skips the hide while a modal sheet is attached, so the
+  fade-out event never arrives) all clear it. A stale `.is-closing` on the next show means an
+  invisible-but-present panel — the blank-panel bug in a new costume.
+  Compact ⇄ chat is a NATIVE resize (not animatable), so the BODY crossfades instead:
+  `.pet-panel-body.is-switching` (90ms out) → flip + resize → clear (140ms back in). Under
+  `prefers-reduced-motion: reduce` the scales/translates drop out and both directions keep a
+  120ms opacity transition only.
 - **Unlisten rejections are expected**: `unlisten()` rejects when the listener id is already
   gone (double cleanup, or a reload that dropped the backend registration first, surfacing as
   `listeners[eventId].handlerId` on undefined). Cleanups must swallow it — `void unlisten()`
   alone turns every teardown into an unhandled promise rejection in the console.
 - **Mode-dependent panel height (compact launcher ⇄ chat)**: the panel opens on a
-  COMPACT launcher (search + 最近使用 chips + a 「AI 对话」row) at
-  `PET_PANEL_COMPACT_HEIGHT` (170), and expands the SAME window into the embedded chat on
-  demand (PRD 12-10-pet-popup-default-page). Height is therefore a **user choice only in
+  COMPACT launcher (big borderless search field + one 7-column row of 最近使用 icon
+  tiles + 「全部扩展 ›」 + a footer with the keyboard hints) at
+  `PET_PANEL_COMPACT_HEIGHT` (272 — content-fit, zero dead space), and expands the SAME
+  window into the embedded chat on demand (PRD 12-11-pet-panel-utools-look). Both modes
+  share one width, so the two cannot be sized independently. Height is therefore a **user choice only in
   chat mode**; in compact mode it is a layout constant. Three rules follow, and all three
   are load-bearing:
   1. **Open uses the compact frame.** Both open paths resolve the frame through
@@ -917,7 +938,7 @@ area rect and the scale factor.
      the chat is expanded, plus a floor (`h >= PET_PANEL_MIN_HEIGHT`) — the open gesture
      resizes the hidden window to the compact frame BEFORE `pet://panel-fade-in` clears the
      expanded flag, so a poll tick landing in that window still reads `expanded === true`
-     with a ~170px frame. Without the floor that tick permanently shrinks the saved chat
+     with a ~272px frame. Without the floor that tick permanently shrinks the saved chat
      height. Width is persisted in both modes. `isProgrammaticResizeRef` additionally
      brackets the expand/collapse resize, like `isMaximizedRef` brackets the zoomed frame.
   3. **Expanding clamps, it does not re-anchor.** `resizePetPanelKeepingPosition` reads the

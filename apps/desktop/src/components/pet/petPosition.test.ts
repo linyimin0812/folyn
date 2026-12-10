@@ -222,11 +222,17 @@ describe('computePanelPosition', () => {
     // Place pet so its center is exactly at (720, 462.5):
     // petX = 720 - PET_WINDOW_SIZE/2; petY = 462.5 - PET_WINDOW_SIZE/2.
     // `>=` on both axes → right/bottom → panel extends up-left.
+    //
+    // A panel size that FITS to the left of / above the centered pet is used
+    // deliberately: the default 720-wide launcher is wider than the space left
+    // of a centered pet on a 1440-wide work area, so the clamp at the work-area
+    // origin would mask the quadrant decision this test is about.
     const petPos = { x: 720 - PET_WINDOW_SIZE / 2, y: 462.5 - PET_WINDOW_SIZE / 2 };
     const icon = iconBox(petPos);
-    const pos = computePanelPosition(petPos, workArea, defaultSize);
-    expect(pos.x).toBe(icon.left - PET_PANEL_GAP - PET_PANEL_WIDTH);
-    expect(pos.y).toBe(workArea.y);
+    const size = { width: 300, height: 300 };
+    const pos = computePanelPosition(petPos, workArea, size);
+    expect(pos.x).toBe(icon.left - PET_PANEL_GAP - size.width);
+    expect(pos.y).toBe(icon.top - PET_PANEL_GAP - size.height);
   });
 
   it('respects a non-zero work-area origin for quadrant split', () => {
@@ -235,9 +241,12 @@ describe('computePanelPosition', () => {
     const shifted: PetWorkArea = { x: 100, y: 100, width: 1000, height: 700 };
     const petPos = { x: 800, y: 500 };
     const icon = iconBox(petPos);
-    const pos = computePanelPosition(petPos, shifted, defaultSize);
-    expect(pos.x).toBe(icon.left - PET_PANEL_GAP - PET_PANEL_WIDTH);
-    expect(pos.y).toBe(shifted.y);
+    // Small enough to stay inside the shifted work area when extending up-left
+    // (the 720-wide default would hit its left edge and clamp to `shifted.x`).
+    const size = { width: 300, height: 300 };
+    const pos = computePanelPosition(petPos, shifted, size);
+    expect(pos.x).toBe(icon.left - PET_PANEL_GAP - size.width);
+    expect(pos.y).toBe(icon.top - PET_PANEL_GAP - size.height);
   });
 
   it('prioritizes visible content over avoiding the mascot when room is limited', () => {
@@ -352,11 +361,13 @@ describe('resolvePanelSize', () => {
 
   it('returns the user-selected size when the version matches', () => {
     // User dimensions stay in logical points regardless of monitor scale.
+    // The width must stay above PET_PANEL_MIN_WIDTH (520 — the 7-column grid's
+    // readability floor) or the minimum branch below would floor it.
     const size = resolvePanelSize(
-      { width: 380, height: 520 },
+      { width: 600, height: 520 },
       PET_PANEL_SIZE_VERSION,
     );
-    expect(size).toEqual({ width: 380, height: 520 });
+    expect(size).toEqual({ width: 600, height: 520 });
   });
 
   it('returns the default when the saved version mismatches (e.g. default-size bump)', () => {

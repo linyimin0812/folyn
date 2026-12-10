@@ -41,8 +41,11 @@
     "exitApp": "アプリを終了"
   },
   "search": {
-    "placeholder": "ファイル / コマンド / 拡張機能を検索",
+    "placeholder": "ファイル、コマンド、拡張機能を検索",
+    "pathHint": "/ パス",
     "recents": "最近使用",
+    "recentsEmpty": "使用した拡張機能がここに表示されます",
+    "allExtensions": "すべての拡張機能",
     "recentsChip": "{{name}} を再び開く",
     "files": "ファイル",
     "externalFiles": "外部ファイル",
@@ -59,8 +62,8 @@
     "pathCompletions": "パス補完"
   },
   "panel": {
-    "hint": "入力してファイル・コマンド・拡張機能を検索、/ でパスモード",
-    "aiChat": "AI チャット"
+    "aiChat": "AI チャット",
+    "keysHint": "↑↓←→ 選択 · ↵ 開く · Esc 閉じる"
   },
   "window": {
     "collapse": "折りたたむ",
