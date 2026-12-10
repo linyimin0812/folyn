@@ -280,11 +280,16 @@ export const PET_PANEL_MIN_HEIGHT = 360;
  * it into chat, so this constant is never persisted — see the persist-poll
  * guard in PetPanelApp (compact height must not clobber the chat size).
  *
- * Budget: 32px title bar + ~46px search row leaves ~90px for the recents label,
- * one chip row and the footer button. Keep it in sync with `pet.css`
- * (`.pet-panel-compact`) and `tauri.conf.json`'s `pet-panel.minHeight` (160).
+ * Budget (measured on the real render, logical points): 31 title bar + 45
+ * search row + 2 top inset + 17 「最近使用」label + 2 gap + 25 chip row +
+ * 4 gap + 30 「AI 对话」row = 158 of content. 162 leaves 4px of bottom
+ * breathing room and nothing else — the panel must not carry dead space, and
+ * the footer row is NOT pinned to the bottom (a `margin-top: auto` there turns
+ * every unused pixel into a hole between the chips and the button). Keep this
+ * in sync with `pet.css` (`.pet-panel-compact`) and `tauri.conf.json`'s
+ * `pet-panel.minHeight` (160 — must stay <= this value).
  */
-export const PET_PANEL_COMPACT_HEIGHT = 170;
+export const PET_PANEL_COMPACT_HEIGHT = 162;
 
 /** Gap between the pet window and the panel when the panel opens next to it. */
 export const PET_PANEL_GAP = 2;

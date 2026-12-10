@@ -108,7 +108,7 @@ describe('PetPanelApp', () => {
   });
   it('persists width in compact mode and height only while the chat is expanded', async () => {
     const intervalSpy = vi.spyOn(window, 'setInterval');
-    // 440x170 @2x — the compact launcher frame the panel opens at.
+    // 440x162 @2x — the compact launcher frame the panel opens at.
     let physicalSize = { width: 880, height: 340 };
     let visible = true;
     invokeMock.mockImplementation(async (command: string) => {
@@ -137,7 +137,7 @@ describe('PetPanelApp', () => {
       // Move the same logical window from a 2x screen to a 1x screen — the
       // logical width survives, and compact still skips the height.
       scaleFactorMock.mockResolvedValue(1);
-      physicalSize = { width: 500, height: 170 };
+      physicalSize = { width: 500, height: 162 };
       await act(async () => { await persist(); });
       expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 620 });
 
@@ -152,9 +152,9 @@ describe('PetPanelApp', () => {
 
       // Open-transition race: the open gesture resizes the window to the
       // COMPACT frame before `pet://panel-fade-in` clears the expanded flag,
-      // so a poll tick can still see "expanded" with a ~170px frame. That must
+      // so a poll tick can still see "expanded" with a ~162px frame. That must
       // not be recorded as the chat height (the chat minimum floors it).
-      physicalSize = { width: 500, height: 170 };
+      physicalSize = { width: 500, height: 162 };
       await act(async () => { await persist(); });
       expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 700 });
 
@@ -162,7 +162,7 @@ describe('PetPanelApp', () => {
       await act(async () => {
         fireEvent.click(container.querySelector('.pet-panel-ctrl')!);
       });
-      physicalSize = { width: 500, height: 170 };
+      physicalSize = { width: 500, height: 162 };
       await act(async () => { await persist(); });
       expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 700 });
 
@@ -224,7 +224,7 @@ describe('PetPanelApp', () => {
     });
     await waitFor(() => expect(container.querySelector('.pet-panel-compact')).toBeTruthy());
     expect(container.querySelector('.ai-panel')).toBeNull();
-    expect(lastPanelSetSize()).toMatchObject({ width: 460, height: 170 });
+    expect(lastPanelSetSize()).toMatchObject({ width: 460, height: 162 });
   });
 
   it('expanding near the bottom edge raises the panel to stay inside the work area', async () => {

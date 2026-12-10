@@ -633,11 +633,15 @@ html.is-pet-panel-window body {
 }
 
 /* ── Compact launcher body (the panel's default state, PRD 12-10) ──
- * 170px tall (`PET_PANEL_COMPACT_HEIGHT`): a 「最近使用」label with one row of
+ * `PET_PANEL_COMPACT_HEIGHT` (162) tall: a 「最近使用」label with one row of
  * extension chips, or — when nothing was used yet — a one-line hint, plus the
  * 「💬 AI 对话」row that expands this same window into chat. Shares the body
- * surface (no divider, no bar); spacing alone groups it. `flex: 1` lets the
- * toggle sit on the window's bottom edge via `margin-top: auto`. */
+ * surface (no divider, no bar); spacing alone groups it.
+ *
+ * The rows stack from the top and the height is sized to the content. Do NOT
+ * re-add `margin-top: auto` on the toggle: pinning it to the window's bottom
+ * edge turns every pixel of surplus height into a visible hole between the
+ * chips and the button (the panel read as mostly empty). */
 .pet-panel-compact {
   display: flex;
   flex-direction: column;
@@ -675,7 +679,6 @@ html.is-pet-panel-window body {
 }
 .pet-panel-chat-toggle {
   appearance: none;
-  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 6px;
