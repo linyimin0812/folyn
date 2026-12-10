@@ -55,6 +55,25 @@ interface PetPanelSizePayload {
   height: number;
 }
 
+/** Unlisten without surfacing the event plugin's rejection.
+ *
+ *  `unlisten()` returns a promise that REJECTS when the listener id is already
+ *  gone (`listeners[eventId].handlerId` on undefined — a double cleanup, or a
+ *  webview reload that dropped the backend registration first). Every effect
+ *  here unlistens from a cleanup that can run after that has happened, and the
+ *  old `void unlisten?.()` turned each one into an unhandled promise rejection
+ *  in the console. Swallow it: a listener that is already gone is the desired
+ *  end state. */
+function safeUnlisten(fn?: () => void): void {
+  try {
+    void Promise.resolve(fn?.()).catch(() => {
+      // Already unregistered — nothing to do.
+    });
+  } catch {
+    // Synchronous throw from a hostile mock — same, nothing to do.
+  }
+}
+
 /** Position-persist poll interval — mirrors the pet window's pattern. */
 const PANEL_PERSIST_INTERVAL_MS = 800;
 
@@ -339,7 +358,7 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      void unlisten?.();
+      safeUnlisten(unlisten);
     };
   }, []);
 
@@ -400,7 +419,7 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      if (unlisten) unlisten();
+      safeUnlisten(unlisten);
     };
   }, []);
 
@@ -472,8 +491,41 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      if (unlisten) unlisten();
+      safeUnlisten(unlisten);
     };
+  }, []);
+
+  // ── Show-gate fail-safe ──
+  // `.pet-panel-root` starts at `opacity: 0` (so the pre-show frame re-assert
+  // is never visible) and is revealed by `pet://panel-fade-in`. That single
+  // event is a fragile hinge: it is emitted by the OPEN gesture in the `pet`
+  // realm, so if it is missed — a webview (re)load between show and emit, an
+  // open path that shows the window without going through `applyPanelFrame`,
+  // or an unlisten that lands before the emit — the panel stays fully
+  // transparent while the window itself is opaque. The result is a blank white
+  // window with no UI at all: exactly the "白屏" failure.
+  //
+  // Two independent fallbacks make the gate unmissable:
+  //  1. MOUNT reconciliation — a webview reload (dev HMR, crash recovery) while
+  //     the window is already on screen would otherwise reset `is-visible` to
+  //     false with no new fade-in ever coming. The mount effect below reads the
+  //     live visibility once and reveals the panel if it is up.
+  //  2. FOCUS — the panel becomes key on every real show (`pet_panel_show` →
+  //     `focus_panel`), so the window-scoped `tauri://focus` listener also
+  //     reveals it. Focus and fade-in both just set the same boolean; the fade
+  //     animation runs once, whichever arrives first.
+  useEffect(() => {
+    if (!isTauri()) return;
+    (async () => {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        if (await invoke<boolean>('pet_panel_is_visible')) {
+          setVisible(true);
+        }
+      } catch {
+        // Non-fatal — the fade-in / focus paths still reveal the panel.
+      }
+    })();
   }, []);
 
   // ── Shortcut-summon: focus the search box ──
@@ -532,9 +584,9 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      void unlisten?.();
-      void unrefocus?.();
-      void unexpandChat?.();
+      safeUnlisten(unlisten);
+      safeUnlisten(unrefocus);
+      safeUnlisten(unexpandChat);
       if (refocusingTimeoutRef.current != null) {
         window.clearTimeout(refocusingTimeoutRef.current);
         refocusingTimeoutRef.current = null;
@@ -582,6 +634,11 @@ export function PetPanelApp() {
         const panelTarget = { target: { kind: 'Window' as const, label: 'pet-panel' } };
         unFocus = await listen('tauri://focus', () => {
           panelFocusedRef.current = true;
+          // Second reveal path for the opacity show-gate (see the "Show-gate
+          // fail-safe" block): the panel becomes key on every real show, so a
+          // missed `pet://panel-fade-in` can no longer leave the window blank.
+          // Idempotent with the fade-in handler — both set the same boolean.
+          setVisible(true);
           // Do NOT clear refocusingRef here — focus-gained arrives BEFORE the
           // final spurious blur on the show path, so clearing it here would
           // re-expose that blur to the auto-hide → flash. Let the 800ms safety
@@ -613,8 +670,8 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      void unFocus?.();
-      void unBlur?.();
+      safeUnlisten(unFocus);
+      safeUnlisten(unBlur);
     };
   }, [hidePanel]);
 
@@ -665,7 +722,7 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      if (unlisten) unlisten();
+      safeUnlisten(unlisten);
     };
   }, []);
 
@@ -698,7 +755,7 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      if (unlisten) unlisten();
+      safeUnlisten(unlisten);
     };
   }, []);
 
@@ -777,7 +834,7 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      if (unlisten) unlisten();
+      safeUnlisten(unlisten);
     };
   }, []);
 
@@ -819,7 +876,7 @@ export function PetPanelApp() {
       }
     })();
     return () => {
-      if (unlisten) unlisten();
+      safeUnlisten(unlisten);
     };
   }, []);
 

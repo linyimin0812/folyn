@@ -590,8 +590,7 @@ describe('PetPanelApp', () => {
     expect(root.className).toContain('is-visible');
   });
 
-  it('pet://panel-fade-out event clears is-visible (hide reset)', async () => {
-    const { container } = render(<PetPanelApp />);
+  it('pet://panel-fade-out event clears is-visible (hide reset)', async () => {    const { container } = render(<PetPanelApp />);
     await waitFor(() => expect(eventInternals.getListeners('pet://panel-fade-in')).toBeDefined());
     const root = container.querySelector('.pet-panel-root')!;
     await act(async () => {
@@ -602,6 +601,35 @@ describe('PetPanelApp', () => {
       eventInternals.emitTo('pet://panel-fade-out');
     });
     expect(root.className).not.toContain('is-visible');
+  });
+
+  // ── Show-gate fail-safe (the 白屏 bug) ──
+  // `.pet-panel-root` starts at opacity:0 and is normally revealed by
+  // `pet://panel-fade-in`. If that one event is missed the window stays
+  // opaque-but-empty — a blank white panel. Two independent fallbacks must
+  // each be able to reveal it on their own.
+  it('reveals the panel on mount when the window is already visible (missed fade-in after a reload)', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      // A webview reload while the panel is on screen: the window is up, but no
+      // new `pet://panel-fade-in` will ever arrive.
+      if (command === 'pet_panel_is_visible') return true;
+      return undefined;
+    });
+    const { container } = render(<PetPanelApp />);
+    const root = container.querySelector('.pet-panel-root')!;
+    await waitFor(() => expect(root.className).toContain('is-visible'));
+  });
+
+  it('reveals the panel on window focus (a show that never emitted fade-in)', async () => {
+    const { container } = render(<PetPanelApp />);
+    const root = container.querySelector('.pet-panel-root')!;
+    await waitFor(() => expect(eventInternals.getListeners('tauri://focus')).toBeDefined());
+    expect(root.className).not.toContain('is-visible');
+    await act(async () => {
+      // No `pet://panel-fade-in` — focus alone has to reveal it.
+      eventInternals.emitTo('tauri://focus');
+    });
+    expect(root.className).toContain('is-visible');
   });
 
   // ── Shortcut-summon: focus the search box ──
