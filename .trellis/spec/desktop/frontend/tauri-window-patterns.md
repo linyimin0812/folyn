@@ -879,6 +879,19 @@ area rect and the scale factor.
   existing user with version `0` (or a missing field) mismatches the current constant and gets
   migrated on next open. Panel POSITION (`petPanelX/Y`) is NOT version-gated — it is recomputed
   every open via `computePanelPosition` and is therefore never stale.
+- **The opacity show-gate must never be the only reveal path**: `.pet-panel-root` starts at
+  `opacity: 0` so the pre-show frame re-assert is never visible, and `pet://panel-fade-in`
+  (emitted by the open gesture in the `pet` realm, AFTER the post-show re-assert) is what sets
+  `is-visible`. That one event is a fragile hinge — a webview reload (dev HMR, crash recovery)
+  resets the DOM to `opacity: 0` while the window stays visible and no new fade-in will ever
+  arrive for that show, leaving an opaque-but-empty window (the "blank white panel" bug). Keep
+  TWO independent reveal paths: a mount-time `pet_panel_is_visible` read (covers reloads) and
+  the window-scoped `tauri://focus` listener (fires on every real show, since `pet_panel_show`
+  makes the panel key). A new show path added later must not rely on fade-in alone either.
+- **Unlisten rejections are expected**: `unlisten()` rejects when the listener id is already
+  gone (double cleanup, or a reload that dropped the backend registration first, surfacing as
+  `listeners[eventId].handlerId` on undefined). Cleanups must swallow it — `void unlisten()`
+  alone turns every teardown into an unhandled promise rejection in the console.
 - **Mode-dependent panel height (compact launcher ⇄ chat)**: the panel opens on a
   COMPACT launcher (search + 最近使用 chips + a 「AI 对话」row) at
   `PET_PANEL_COMPACT_HEIGHT` (170), and expands the SAME window into the embedded chat on
