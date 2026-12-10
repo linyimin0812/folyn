@@ -529,7 +529,7 @@ export function PetPanelApp() {
   }, []);
 
   // ── Shortcut-summon: focus the search box ──
-  // The global-shortcut path (`openPetPanelAtCursor` in PetApp.tsx) emits
+  // The global-shortcut path (`openPetPanelCentered` in PetApp.tsx) emits
   // `pet://panel-focus-search` AFTER `pet://panel-fade-in`. By then
   // `pet_panel_show` has run `set_focus()` + `makeFirstResponder(wkwebview)`,
   // so the panel is the key window and the webview is first responder —

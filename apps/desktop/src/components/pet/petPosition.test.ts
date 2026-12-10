@@ -3,7 +3,7 @@ import {
   computeDefaultPetPosition,
   clampPetPosition,
   computePanelPosition,
-  computeCursorPanelPosition,
+  computeCenteredPanelPosition,
   clampPanelPosition,
   resolvePanelSize,
   computeBubblePosition,
@@ -415,37 +415,81 @@ describe('resolvePanelSize', () => {
   });
 });
 
-describe('computeCursorPanelPosition', () => {
+describe('computeCenteredPanelPosition', () => {
+  // Work area mirrors a 1440×900 screen minus the 25pt menu bar; the panel
+  // opens compact (saved width × PET_PANEL_COMPACT_HEIGHT).
   const workArea: PetWorkArea = { x: 0, y: 25, width: 1440, height: 875, scale_factor: 2 };
-  const size = { width: 400, height: 600 };
+  const size = { width: 440, height: 170 };
 
-  it('opens next to the current cursor instead of the screen center', () => {
-    expect(computeCursorPanelPosition({ x: 100, y: 150 }, workArea, size))
-      .toEqual({ x: 112, y: 162 });
-    expect(computeCursorPanelPosition({ x: 300, y: 200 }, workArea, size))
-      .toEqual({ x: 312, y: 212 });
+  it('centers the panel in the work area (the cursor no longer takes part)', () => {
+    // x = 0 + (1440 - 440) / 2 = 500.
+    // y = 25 + (875 - 170) / 2 = 25 + 352.5 = 377.5 → 378.
+    expect(computeCenteredPanelPosition(workArea, size)).toEqual({ x: 500, y: 378 });
   });
 
-  it('keeps the whole panel inside the right and bottom edges', () => {
-    expect(computeCursorPanelPosition({ x: 1439, y: 899 }, workArea, size))
-      .toEqual({ x: 1040, y: 300 });
+  it('rounds a half-point center instead of truncating it', () => {
+    // (1440 - 439) / 2 = 500.5 → 501; (875 - 170) / 2 = 352.5 → 353.
+    const pos = computeCenteredPanelPosition(workArea, { width: 439, height: 170 });
+    expect(pos).toEqual({ x: 501, y: 378 });
   });
 
-  it('clamps a cursor in the menu bar to the work area', () => {
-    expect(computeCursorPanelPosition({ x: 0, y: 0 }, workArea, size))
-      .toEqual({ x: 12, y: 25 });
+  it('does not move with the cursor — the same work area always yields the same position', () => {
+    // The signature has no cursor parameter at all; this pins that the result
+    // is a pure function of the display rect + panel size (an accidental
+    // reintroduction of an offset would break the equalities below).
+    const first = computeCenteredPanelPosition(workArea, size);
+    const second = computeCenteredPanelPosition({ ...workArea }, size);
+    expect(second).toEqual(first);
+    // Panel is (up to half a point of rounding) as far from the left edge as
+    // from the right edge, and likewise top/bottom.
+    const leftGap = first.x - workArea.x;
+    const topGap = first.y - workArea.y;
+    expect(Math.abs(leftGap - (workArea.width - (leftGap + size.width)))).toBeLessThanOrEqual(1);
+    expect(Math.abs(topGap - (workArea.height - (topGap + size.height)))).toBeLessThanOrEqual(1);
   });
 
-  it('uses negative screen origins on a secondary monitor', () => {
-    const area = { x: -1920, y: -1080, width: 1920, height: 1040 };
-    expect(computeCursorPanelPosition({ x: -1800, y: -900 }, area, size))
-      .toEqual({ x: -1788, y: -888 });
+  it('handles a secondary display with a negative origin (left of the primary)', () => {
+    // Display sits at x=-1920, y=-1080 with a 1040pt-tall work area.
+    const area: PetWorkArea = { x: -1920, y: -1080, width: 1920, height: 1040 };
+    // x = -1920 + (1920 - 440) / 2 = -1920 + 740 = -1180.
+    // y = -1080 + (1040 - 170) / 2 = -1080 + 435 = -645.
+    expect(computeCenteredPanelPosition(area, size)).toEqual({ x: -1180, y: -645 });
   });
 
-  it('pins oversized panels to the work-area origin', () => {
-    const area = { x: 100, y: 50, width: 100, height: 100 };
-    expect(computeCursorPanelPosition({ x: 180, y: 100 }, area, size))
-      .toEqual({ x: 100, y: 50 });
+  it('handles a secondary display placed above the primary (negative y only)', () => {
+    const area: PetWorkArea = { x: 0, y: -900, width: 1280, height: 900 };
+    // x = (1280 - 440) / 2 = 420; y = -900 + (900 - 170) / 2 = -900 + 365 = -535.
+    expect(computeCenteredPanelPosition(area, size)).toEqual({ x: 420, y: -535 });
+  });
+
+  it('centers on a mixed-DPI non-primary display using its own work area', () => {
+    // A 1x secondary display to the right of a Retina primary: the caller has
+    // already divided the raw work area by that display's scale factor, so the
+    // math here is scale-agnostic — verify it only needs the rect.
+    const area: PetWorkArea = { x: 1440, y: 0, width: 1920, height: 1080, scale_factor: 1 };
+    // x = 1440 + (1920 - 440) / 2 = 1440 + 740 = 2180.
+    // y = 0 + (1080 - 170) / 2 = 455.
+    expect(computeCenteredPanelPosition(area, size)).toEqual({ x: 2180, y: 455 });
+  });
+
+  it('keeps a panel that exactly fills one axis at the work-area origin on that axis', () => {
+    const area: PetWorkArea = { x: 100, y: 50, width: 440, height: 875 };
+    // Width equals the work area → inset 0 → x = workArea.x.
+    expect(computeCenteredPanelPosition(area, size).x).toBe(100);
+  });
+
+  it('pins oversized panels to the work-area origin instead of a negative offset', () => {
+    // Degenerate: the panel is larger than the display on both axes. It must
+    // overflow the FAR edge, never start left/above the work area.
+    const area: PetWorkArea = { x: 100, y: 50, width: 100, height: 100 };
+    expect(computeCenteredPanelPosition(area, size)).toEqual({ x: 100, y: 50 });
+  });
+
+  it('clamps only the oversized axis in a mixed degenerate case', () => {
+    // Tall enough but too narrow: Y centers normally, X pins to the origin.
+    const area: PetWorkArea = { x: -50, y: 0, width: 300, height: 900 };
+    // x → -50 (panel wider than 300); y = 0 + (900 - 170) / 2 = 365.
+    expect(computeCenteredPanelPosition(area, size)).toEqual({ x: -50, y: 365 });
   });
 });
 

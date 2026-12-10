@@ -184,19 +184,32 @@ export function computeDefaultPetPosition(
   return { x, y };
 }
 
-/** Place the shortcut panel near the cursor, clamped to its monitor's work
- * area. All inputs and the result are logical screen coordinates. */
-export function computeCursorPanelPosition(
-  cursor: PetPosition,
+/**
+ * Center the shortcut-summoned panel in the work area of the display the
+ * user is looking at (the display under the cursor — that selection happens
+ * in `getPetCursorContext`, NOT here; this function only takes the resulting
+ * rect). The panel deliberately does NOT follow the cursor: a global
+ * shortcut is a keyboard gesture, so a stable, predictable position in the
+ * middle of the current screen beats a `cursor + gap` offset that lands the
+ * panel wherever the mouse happened to rest.
+ *
+ * All inputs and the result are LOGICAL screen coordinates (same unit as
+ * `clampPanelPosition` and the Rust work-area payload on macOS).
+ *
+ * Degenerate case (panel wider/taller than the work area): that axis is
+ * pinned to the work area's origin instead of centering, so the panel never
+ * starts at a negative offset before the screen — it overflows the far
+ * edge, but its anchor stays on-screen (same rule as `clampPanelPosition`).
+ */
+export function computeCenteredPanelPosition(
   workArea: PetWorkArea,
   panelSize: { width: number; height: number },
 ): PetPosition {
-  const gap = 12;
-  const maxX = workArea.x + Math.max(0, workArea.width - panelSize.width);
-  const maxY = workArea.y + Math.max(0, workArea.height - panelSize.height);
+  const insetX = Math.max(0, (workArea.width - panelSize.width) / 2);
+  const insetY = Math.max(0, (workArea.height - panelSize.height) / 2);
   return {
-    x: Math.round(Math.max(workArea.x, Math.min(cursor.x + gap, maxX))),
-    y: Math.round(Math.max(workArea.y, Math.min(cursor.y + gap, maxY))),
+    x: Math.round(workArea.x + insetX),
+    y: Math.round(workArea.y + insetY),
   };
 }
 

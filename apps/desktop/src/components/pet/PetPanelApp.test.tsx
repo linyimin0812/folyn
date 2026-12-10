@@ -633,7 +633,7 @@ describe('PetPanelApp', () => {
   });
 
   // ── Shortcut-summon: focus the search box ──
-  // The global-shortcut path (`openPetPanelAtCursor` in PetApp.tsx) emits
+  // The global-shortcut path (`openPetPanelCentered` in PetApp.tsx) emits
   // `pet://panel-focus-search` after the panel is shown. The click path
   // does NOT emit it, so this is shortcut-only behavior.
   it('pet://panel-focus-search event focuses the search input', async () => {

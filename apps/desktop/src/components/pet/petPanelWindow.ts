@@ -5,7 +5,7 @@ import { currentWindowScaleFactor } from '@/utils/windowScale';
 import {
   clampPanelPosition,
   computePanelPosition,
-  computeCursorPanelPosition,
+  computeCenteredPanelPosition,
   resolvePanelSize,
   PET_PANEL_COMPACT_HEIGHT,
   PET_PANEL_SIZE_VERSION,
@@ -156,7 +156,7 @@ export async function resizePetPanelKeepingPosition(
  * visible jump. Shared by both open paths so neither can regress on the
  * NSPanel frame-deferral workaround.
  *
- * Frame values carry their units through IPC. macOS cursor opens use
+ * Frame values carry their units through IPC. macOS shortcut opens use
  * logical points so both reassertions survive a change of display scale.
  */
 async function applyPanelFrame(
@@ -309,16 +309,35 @@ export async function showPetPanelForChat(): Promise<void> {
 }
 
 /**
- * Toggle the panel near the cursor on its current monitor. Share sizing,
- * focus and post-show frame reassertion with the mascot-click path.
+ * Toggle the panel CENTERED on the display the user is looking at (the one
+ * under the cursor). Shares sizing, focus and post-show frame reassertion
+ * with the mascot-click path.
+ *
+ * Why centered instead of next-to-the-cursor (the previous behavior): the
+ * global shortcut is a keyboard gesture, so there is no meaningful anchor
+ * point — the mouse may be parked wherever the user last clicked, on
+ * whichever monitor. Centering on the cursor's display means (a) a
+ * single-monitor setup gets the predictable "middle of the screen" a
+ * Spotlight-style launcher implies, and (b) a multi-monitor setup surfaces
+ * the panel on the monitor the user is working on instead of jumping to
+ * another display. The cursor's COORDINATES deliberately do not move the
+ * panel; only the display it selects does.
+ *
+ * `getPetCursorContext()` therefore now serves monitor selection only: it
+ * resolves the physical→logical cursor conversion needed to ask the platform
+ * which monitor that point belongs to, and hands back that monitor's logical
+ * work area plus scale factor. The mascot-click path (`openOrTogglePetPanel`)
+ * is unchanged — it keeps the pet-corner anchoring.
  */
-export async function openPetPanelAtCursor(): Promise<void> {
+export async function openPetPanelCentered(): Promise<void> {
   try {
     if (await hideIfVisible()) return;
 
-    const { cursor, workArea } = await getPetCursorContext();
+    // Only the monitor choice comes from the cursor; `cursor` itself is not
+    // used for placement.
+    const { workArea } = await getPetCursorContext();
     const size = await resolvePanelOpenFrame();
-    const position = computeCursorPanelPosition(cursor, workArea, size);
+    const position = computeCenteredPanelPosition(workArea, size);
     const sf = workArea.scale_factor;
     await applyPanelFrame(
       isMacPlatform()
@@ -338,6 +357,6 @@ export async function openPetPanelAtCursor(): Promise<void> {
     const { emit } = await import('@tauri-apps/api/event');
     await emit('pet://panel-focus-search');
   } catch (err) {
-    console.warn('[pet] openPetPanelAtCursor failed:', err);
+    console.warn('[pet] openPetPanelCentered failed:', err);
   }
 }

@@ -831,8 +831,16 @@ area rect and the scale factor.
   first-ever open, the saved logical size for subsequent opens) so a user-resized panel's corner
   still tracks the pet — passing the hardcoded default 600×840 when the panel has been resized
   larger would leave the corner drifting off the pet.
-- **Shortcut panel placement**: `openPetPanelAtCursor` uses `getPetCursorContext`
-  to obtain logical cursor coordinates and its monitor's logical work area.
+- **Shortcut panel placement (centered)**: `openPetPanelCentered` uses `getPetCursorContext`
+  ONLY to select the DISPLAY the user is looking at (the one under the cursor) and to obtain that
+  display's logical work area + scale factor. The panel is then CENTERED in that work area via
+  `computeCenteredPanelPosition(workArea, panelSize)`
+  (`x = workArea.x + (workArea.width - panelSize.width) / 2`, rounded; same for `y`). The cursor
+  coordinates are never added to the position — a global shortcut is a keyboard gesture, so the
+  panel must not land wherever the mouse happens to rest. On one monitor this is simply "screen
+  center" (Spotlight-style); on several it surfaces on the monitor the user is working on instead
+  of jumping to another display.
+  Because the cursor still selects the display, the coordinate normalisation stays mandatory:
   On macOS, Tao scales `cursorPosition()` by the **primary** monitor's factor,
   but `monitorFromPoint(x, y)` compares with **logical** `CGDisplayBounds`.
   Divide the cursor by `primaryMonitor().scaleFactor` BEFORE querying the
@@ -841,7 +849,10 @@ area rect and the scale factor.
   cursor + work area by the destination factor. Passing Retina physical
   coordinates straight to the macOS query only works in part of the screen.
   Missing monitor information throws into the existing logged open-error handler.
-  Position is cursor + 12 logical points, clamped to the work area.
+  Degenerate case (panel wider/taller than the work area): that axis is pinned to the work-area
+  origin, so the panel overflows the far edge rather than starting off-screen.
+  The mascot-click path (`openOrTogglePetPanel`) is unaffected — it keeps the pet-icon
+  corner-anchoring described above.
   The frame IPC accepts explicit units: `pet_panel_set_position(position: Position)`
   and `pet_panel_set_size(size: Size)`, serialized with the SDK's `Position` /
   `Size` wrappers. The macOS shortcut sends Logical values, so the panel's
@@ -852,8 +863,8 @@ area rect and the scale factor.
   `resolveAndPersistPanelSize` only updates the store; native resizing belongs
   to `applyPanelFrame`, after the units have been resolved.
   Tests: `petCursor.test.ts` covers the whole Retina display, mixed-DPI negative
-  screen origins and Windows queries; `petPosition.test.ts` covers edge clamping
-  and oversized panels. Native screen queries can be verified with a standalone
+  screen origins and Windows queries (display selection); `petPosition.test.ts` covers centering,
+  negative-origin displays and oversized panels. Native screen queries can be verified with a standalone
   Tao probe linked to existing build artifacts; full popup behavior needs a
   desktop smoke test.
 - **Stable panel size**: the default is 440×620 logical points; a user resize is

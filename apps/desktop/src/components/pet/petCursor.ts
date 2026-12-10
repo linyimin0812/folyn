@@ -2,7 +2,17 @@ import { cursorPosition, monitorFromPoint, primaryMonitor } from '@tauri-apps/ap
 import { isMacPlatform } from '@/utils/shellSidecar';
 import type { PetPosition, PetWorkArea } from './petPosition';
 
-/** Cursor and its monitor's usable bounds, in logical screen coordinates. */
+/**
+ * Cursor position and the usable bounds of the MONITOR under it, in logical
+ * screen coordinates.
+ *
+ * Used for DISPLAY SELECTION, not for placement: the shortcut-summoned panel
+ * is centered in `workArea` (`computeCenteredPanelPosition`), so the cursor
+ * only answers "which monitor is the user looking at?". The `cursor` field
+ * stays in the return shape because the normalised point is what the display
+ * lookup depends on (`petCursor.test.ts` asserts it); the panel-position math
+ * ignores it.
+ */
 export async function getPetCursorContext(): Promise<{
   cursor: PetPosition;
   workArea: PetWorkArea & { scale_factor: number };
@@ -13,6 +23,8 @@ export async function getPetCursorContext(): Promise<{
   if (mac) {
     // Tao macOS returns cursor pixels scaled by the PRIMARY display,
     // while monitorFromPoint expects logical CGDisplayBounds coordinates.
+    // This normalisation is what lets the cursor be mapped to the right
+    // MONITOR (the panel is then centered on that monitor's work area).
     const primary = await primaryMonitor();
     if (!primary) throw new Error('No primary monitor for cursor coordinates');
     cursorScale = primary.scaleFactor;

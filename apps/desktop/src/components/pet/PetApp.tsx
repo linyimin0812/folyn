@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PetMascot } from './PetMascot';
 import { openPetContextMenu } from './PetContextMenu';
 import { petSizeToPx } from './petPosition';
-import { openOrTogglePetPanel, openPetPanelAtCursor } from './petPanelWindow';
+import { openOrTogglePetPanel, openPetPanelCentered } from './petPanelWindow';
 import { usePetPositionPersist } from './usePetPositionPersist';
 import { usePetWindowLaunch } from './usePetWindowLaunch';
 import { usePetWindowSync } from './usePetWindowSync';
@@ -217,7 +217,9 @@ export function PetApp() {
   //      the user persisted, so the stale registration happens to bind the
   //      right combo.
   //
-  //   2. LISTEN for `pet://shortcut-toggle` and call `openPetPanelAtCursor`.
+  //   2. LISTEN for `pet://shortcut-toggle` and call `openPetPanelCentered`.
+  //      That path centers the panel on the display under the cursor (it does
+  //      NOT follow the mouse — see `openPetPanelCentered`).
   //      Runs once on mount — the listener is key-combo-agnostic, so it
   //      needs no re-registration when keys change.
   //
@@ -247,7 +249,7 @@ export function PetApp() {
         const { listen } = await import('@tauri-apps/api/event');
         unlisten = await listen('pet://shortcut-toggle', () => {
           console.info('[pet] pet://shortcut-toggle event received');
-          void openPetPanelAtCursor();
+          void openPetPanelCentered();
         });
       } catch (err) {
         console.warn('[pet] shortcut-toggle listen failed:', err);
