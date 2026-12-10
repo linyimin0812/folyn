@@ -253,9 +253,25 @@ export const PET_PANEL_HEIGHT = 620;
  */
 export const PET_PANEL_SIZE_VERSION = 1;
 
-/** Minimum panel size (matches `tauri.conf.json` `minWidth`/`minHeight`). */
+/** Minimum CHAT panel size (matches `tauri.conf.json` `minWidth`).
+ *  `minHeight` in `tauri.conf.json` is lower (160) — the window must be able to
+ *  shrink to `PET_PANEL_COMPACT_HEIGHT`, so the chat minimum can't be the
+ *  window's minimum. This value only floors a user-saved chat height. */
 export const PET_PANEL_MIN_WIDTH = 280;
 export const PET_PANEL_MIN_HEIGHT = 360;
+
+/**
+ * Height of the panel's default COMPACT state (the Spotlight-style launcher:
+ * 最近使用 chips + the AI-chat toggle row). The panel opens at this height and
+ * only reaches the saved chat height (`petPanelHeight`) when the user expands
+ * it into chat, so this constant is never persisted — see the persist-poll
+ * guard in PetPanelApp (compact height must not clobber the chat size).
+ *
+ * Budget: 32px title bar + ~46px search row leaves ~90px for the recents label,
+ * one chip row and the footer button. Keep it in sync with `pet.css`
+ * (`.pet-panel-compact`) and `tauri.conf.json`'s `pet-panel.minHeight` (160).
+ */
+export const PET_PANEL_COMPACT_HEIGHT = 170;
 
 /** Gap between the pet window and the panel when the panel opens next to it. */
 export const PET_PANEL_GAP = 2;

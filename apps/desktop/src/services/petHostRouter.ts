@@ -19,6 +19,7 @@ import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useAiStore } from '@/store/aiStore';
+import { showPetPanelForChat } from '@/components/pet/petPanelWindow';
 import * as editorIoService from './editorIoService';
 
 /** Focus the main editor window (show + setFocus). Swallows errors so a
@@ -288,8 +289,13 @@ export async function routePetBubbleAction(
     case 'chat':
       useAiStore.getState().switchSession(target.id);
       try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('pet_panel_show');
+        // Not a bare `pet_panel_show`: that skips the show-fade event (the
+        // panel would stay on its opacity:0 show-gate) and leaves the body on
+        // the compact launcher instead of the chat this notification points
+        // at — every show resets to compact (PRD
+        // 12-10-pet-popup-default-page R4). The helper shows, replays the
+        // show event, then expands into chat.
+        await showPetPanelForChat();
       } catch {
         // Non-fatal — session still switched in-store.
       }

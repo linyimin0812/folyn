@@ -229,12 +229,13 @@ html.is-pet-menu-window #root {
 /* ── Pet quick-action panel window (`pet-panel`) ──
  * The panel reuses `index.css` but the WINDOW is transparent (declared
  * `transparent:true` + `pet_make_transparent` on mount) so the rounded
- * `.pet-panel-root` (10px radius) shows clean corners. The html/body MUST
+ * `.pet-panel-root` (14px radius) shows clean corners. The html/body MUST
  * stay transparent — an opaque body bg painted the editor gray into the
  * corner slivers outside the root's radius, reading as a gray square behind
  * the rounded popup. main.tsx tags <html> with `.is-pet-panel-window` for
- * the `/#/pet-panel` route only. PR1 ships a minimal shell; PR2 mounts the
- * launcher grid, PR3 the embedded chat. */
+ * the `/#/pet-panel` route only. The panel opens on the COMPACT launcher
+ * (`.pet-panel-compact`) and expands into the embedded chat on demand — see
+ * PetPanelApp.tsx / PRD 12-10-pet-popup-default-page. */
 html.is-pet-panel-window,
 html.is-pet-panel-window body {
   /* Transparent so the rounded root floats over the desktop — the root's
@@ -243,13 +244,29 @@ html.is-pet-panel-window body {
 }
 
 .pet-panel-root {
+  /* Material layers (R8): the title/search bar is a slightly different
+   * `--panel` mix than the body instead of a hard 1px divider — the two
+   * surfaces are separated by a subtle value shift plus a 1px translucent
+   * hairline, per Apple's material rules. Mixing toward `--t1` (the text
+   * colour) lifts the bar in dark mode and deepens it in light mode, so the
+   * same expression works for both themes. The top highlight imitates light
+   * landing on the material's top edge (near-invisible on the white body,
+   * which is exactly right). */
+  --pet-panel-surface: var(--panel, #ffffff);
+  --pet-panel-bar: color-mix(in srgb, var(--panel, #ffffff) 94%, var(--t1, #1a2040));
+  --pet-panel-hairline: rgba(24, 32, 60, 0.08);
+  --pet-panel-highlight: rgba(255, 255, 255, 0.5);
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: var(--panel, #ffffff);
+  background: var(--pet-panel-surface);
   color: var(--t1, #1f2330);
-  border-radius: 10px;
+  border-radius: 14px;
+  /* `shadow: true` on the window already paints the OS drop shadow; a second
+   * CSS shadow here would double up into a dirty edge. The inset ring only
+   * crisps the panel's own border. */
+  box-shadow: inset 0 0 0 1px var(--pet-panel-hairline);
   overflow: hidden;
   /* ponytail: panel-root no longer sets user-select — message body must be
      selectable so users can copy chat text; the header stays non-select
@@ -275,12 +292,40 @@ html.is-pet-panel-window body {
   transform: scale(1);
 }
 
+/* Dark theme: the hairline lightens instead of darkens and the top highlight
+ * drops to a whisper — a .5 white line would glow on a #0f1219 surface. */
+[data-theme="dark"] .pet-panel-root {
+  --pet-panel-hairline: rgba(255, 255, 255, 0.07);
+  --pet-panel-highlight: rgba(255, 255, 255, 0.06);
+}
+
+/* Reduced transparency / increased contrast: swap the translucent hairline for
+ * a solid theme border and flatten the bar back onto the body surface. (This
+ * panel has no backdrop-filter to unwind — only the alpha values.) */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  /* Both selectors so this also beats the dark-theme override above
+   * (`[data-theme="dark"] .pet-panel-root` has the same specificity as the
+   * second selector). */
+  .pet-panel-root,
+  [data-theme="dark"] .pet-panel-root {
+    --pet-panel-hairline: var(--brd, #dde2f0);
+    --pet-panel-highlight: transparent;
+    --pet-panel-bar: var(--pet-panel-surface);
+    box-shadow: none;
+  }
+}
+
 .pet-panel-header {
   display: flex;
   flex-direction: column;
   padding: 0;
-  border-bottom: 1px solid var(--brd, #e2e5ee);
-  background: var(--panel, #ffffff);
+  /* No hard divider: the bar's own surface mix separates it from the body,
+   * and the 1px hairline only firms up the seam. */
+  border-bottom: 1px solid var(--pet-panel-hairline);
+  background: var(--pet-panel-bar);
+  /* Light landing on the top edge of the material (R8). Inset so it can't
+   * bleed outside the rounded root. */
+  box-shadow: inset 0 1px 0 var(--pet-panel-highlight);
   flex-shrink: 0;
   /* The header's `onPointerDown` (PetPanelApp.tsx) → startDragging, but
    * only the top title-bar row is draggable — the search/tab rows below
@@ -304,7 +349,8 @@ html.is-pet-panel-window body {
   align-items: center;
   justify-content: flex-end;
   padding: 0 6px;
-  background: var(--panel, #ffffff);
+  /* Transparent — the header owns the bar surface colour. */
+  background: transparent;
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
@@ -355,10 +401,12 @@ html.is-pet-panel-window body {
 }
 
 /* ── 最近使用 row (recently used EXTENSIONS, PRD 09-19-pet-search-recents) ──
- * Rendered below the search row ONLY while focus sits inside the search
- * area (PetPanelApp gates rendering on isSearchFocused). One horizontal
- * line: nowrap + overflow-x auto keeps it a single row at any panel width;
- * the scrollbar is hidden (still scrollable/keyboard-accessible). */
+ * Now the COMPACT body's primary content (PRD 12-10-pet-popup-default-page),
+ * rendered unconditionally by `PetPanelCompactBody` — it is no longer a
+ * focus-gated helper under the search box, so this file styles only the row
+ * itself. One horizontal line: nowrap + overflow-x auto keeps it a single row
+ * at any panel width; the scrollbar is hidden (still scrollable/keyboard-
+ * accessible). */
 .pet-panel-search-recents {
   display: flex;
   align-items: center;
@@ -582,6 +630,79 @@ html.is-pet-panel-window body {
 .pet-panel-placeholder {
   color: var(--t3, #8a92a3);
   font-size: 13px;
+}
+
+/* ── Compact launcher body (the panel's default state, PRD 12-10) ──
+ * 170px tall (`PET_PANEL_COMPACT_HEIGHT`): a 「最近使用」label with one row of
+ * extension chips, or — when nothing was used yet — a one-line hint, plus the
+ * 「💬 AI 对话」row that expands this same window into chat. Shares the body
+ * surface (no divider, no bar); spacing alone groups it. `flex: 1` lets the
+ * toggle sit on the window's bottom edge via `margin-top: auto`. */
+.pet-panel-compact {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 4px;
+  min-height: 0;
+  padding-top: 2px;
+}
+.pet-panel-compact-recents {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pet-panel-compact-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--t3, #9aa1b2);
+  /* 8px: aligns the label with the chips' text (chip padding 8px) now that
+     the row lives in the body instead of the header's 10px gutter. */
+  padding: 0 8px;
+}
+/* The recents row was designed to sit in the header, indented by its own
+ * 10px gutter. Inside the body that gutter double-pads — drop it so the chips
+ * start at the label's edge. */
+.pet-panel-compact-recents .pet-panel-search-recents {
+  padding: 0 0 2px;
+}
+.pet-panel-compact-hint {
+  padding: 2px 4px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--t3, #9aa1b2);
+}
+.pet-panel-chat-toggle {
+  appearance: none;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  /* Same surface as the body — the footer is a row, not a second card. */
+  background: transparent;
+  color: var(--t2, #5a6275);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.pet-panel-chat-toggle:hover {
+  background: var(--hov, #eef0f5);
+  color: var(--t1, #1f2330);
+}
+.pet-panel-chat-toggle:focus-visible {
+  outline: 2px solid var(--acc, #3a6ef0);
+  outline-offset: -1px;
+}
+.pet-panel-chat-toggle-glyph {
+  font-size: 13px;
+  line-height: 1;
 }
 
 /* ── Inbox popup (extension-tool-panel window) ──

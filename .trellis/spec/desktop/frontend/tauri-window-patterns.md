@@ -639,11 +639,12 @@ area rect and the scale factor.
   {
     "label": "pet-panel",
     "url": "/#/pet-panel",
-    "width": 600, "height": 840,
-    "resizable": false,
+    "width": 440, "height": 620,
+    "minWidth": 280, "minHeight": 160,
+    "resizable": true,
     "decorations": false,
-    "transparent": false,
-    "alwaysOnTop": true,
+    "transparent": true,
+    "alwaysOnTop": false,
     "skipTaskbar": true,
     "shadow": true,
     "visible": false,
@@ -651,6 +652,9 @@ area rect and the scale factor.
     "dragDropEnabled": false
   }
   ```
+  `minHeight` MUST stay at or below `PET_PANEL_COMPACT_HEIGHT` (170) — the panel opens
+  in its compact launcher state, and a larger window minimum makes the OS refuse the
+  compact frame (see "Mode-dependent panel height" below).
 - Frontend route switch in `main.tsx` (extends the `#/pet` switch — one hash route per secondary
   window):
   ```ts
@@ -875,6 +879,30 @@ area rect and the scale factor.
   existing user with version `0` (or a missing field) mismatches the current constant and gets
   migrated on next open. Panel POSITION (`petPanelX/Y`) is NOT version-gated — it is recomputed
   every open via `computePanelPosition` and is therefore never stale.
+- **Mode-dependent panel height (compact launcher ⇄ chat)**: the panel opens on a
+  COMPACT launcher (search + 最近使用 chips + a 「AI 对话」row) at
+  `PET_PANEL_COMPACT_HEIGHT` (170), and expands the SAME window into the embedded chat on
+  demand (PRD 12-10-pet-popup-default-page). Height is therefore a **user choice only in
+  chat mode**; in compact mode it is a layout constant. Three rules follow, and all three
+  are load-bearing:
+  1. **Open uses the compact frame.** Both open paths resolve the frame through
+     `resolvePanelOpenFrame()` (saved WIDTH + compact height), never the saved
+     `petPanelHeight`. `resolveAndPersistPanelSize()` still owns the chat size and the
+     version-gate migration; it just is not applied to the opening frame.
+  2. **The persist poll must not record the compact height.** Write the height only while
+     the chat is expanded, plus a floor (`h >= PET_PANEL_MIN_HEIGHT`) — the open gesture
+     resizes the hidden window to the compact frame BEFORE `pet://panel-fade-in` clears the
+     expanded flag, so a poll tick landing in that window still reads `expanded === true`
+     with a ~170px frame. Without the floor that tick permanently shrinks the saved chat
+     height. Width is persisted in both modes. `isProgrammaticResizeRef` additionally
+     brackets the expand/collapse resize, like `isMaximizedRef` brackets the zoomed frame.
+  3. **Expanding clamps, it does not re-anchor.** `resizePetPanelKeepingPosition` reads the
+     panel's live outer position, clamps it against the NEW size via `clampPanelPosition`,
+     and re-applies position only when the clamp moved it. Do NOT recompute from the pet:
+     the user may have dragged the panel somewhere while it was open, so re-anchoring would
+     teleport it back to the mascot.
+  Reset lives in the `pet://panel-fade-in` handler (query + expanded state + its ref) because
+  the webview persists across shows — nothing else would return it to the launcher.
 - **Base**: the panel is a normal opaque window — `core:default` covers `invoke`/`listen`; only
   `core:event:allow-emit` must be added on top for the launcher's `emit`.
 - **Bad**: calling `getCurrentWindow().show()` from the panel frontend without granting

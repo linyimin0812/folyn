@@ -42,7 +42,7 @@
   },
   "search": {
     "placeholder": "ファイル / コマンド / 拡張機能を検索",
-    "recents": "最近使用したファイル形式",
+    "recents": "最近使用",
     "recentsChip": "{{name}} を再び開く",
     "files": "ファイル",
     "externalFiles": "外部ファイル",
@@ -58,7 +58,12 @@
     "pathInaccessible": "パスにアクセスできません",
     "pathCompletions": "パス補完"
   },
+  "panel": {
+    "hint": "入力してファイル・コマンド・拡張機能を検索、/ でパスモード",
+    "aiChat": "AI チャット"
+  },
   "window": {
+    "collapse": "折りたたむ",
     "fullscreen": "全画面表示",
     "restore": "復元",
     "close": "閉じる",

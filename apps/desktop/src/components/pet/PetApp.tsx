@@ -18,10 +18,11 @@ import { usePrefsStore } from '@/store/prefsStore';
  *  - State machine (idle/hover/drag/click) — D4, R2.
  *  - Single click → open the pet-panel quick-action window
  *    (`openOrTogglePetPanel`, see `petPanelWindow.ts`): a second Tauri
- *    window (`pet-panel`) with a launcher grid + embedded AI chat.
- *    Position is clamped next to the pet via `computePanelPosition` /
- *    `pet_get_work_area`. A second click (or × / Esc) hides the panel.
- *    Skipped while the main window is fullscreen.
+ *    window (`pet-panel`) that opens as a compact launcher (search + 最近使用
+ *    chips + 「AI 对话」) at `PET_PANEL_COMPACT_HEIGHT`, expanding in place to
+ *    the embedded AI chat on demand. Position is clamped next to the pet via
+ *    `computePanelPosition` / `pet_get_work_area`. A second click (or × /
+ *    Esc) hides the panel. Skipped while the main window is fullscreen.
  *  - Right-click → native context menu (D8, R3, AC5), kept for muscle
  *    memory + power-user access. Built Rust-side (`pet_show_context_menu`)
  *    because the 120x120 pet window would clip an HTML menu (issue #1);

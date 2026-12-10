@@ -42,7 +42,7 @@
   },
   "search": {
     "placeholder": "Dateien / Befehle / Extensions suchen",
-    "recents": "Zuletzt verwendete Dateitypen",
+    "recents": "Zuletzt verwendet",
     "recentsChip": "{{name}} erneut öffnen",
     "files": "Dateien",
     "externalFiles": "Externe Dateien",
@@ -58,7 +58,12 @@
     "pathInaccessible": "Pfad nicht zugreifbar",
     "pathCompletions": "Pfadvervollständigung"
   },
+  "panel": {
+    "hint": "Tippen, um Dateien, Befehle und Erweiterungen zu suchen; / für den Pfadmodus",
+    "aiChat": "KI-Chat"
+  },
   "window": {
+    "collapse": "Einklappen",
     "fullscreen": "Vollbild",
     "restore": "Wiederherstellen",
     "close": "Schließen",

@@ -42,6 +42,22 @@ import { useExternalFolderStore } from '@/store/externalFolderStore';
 import { useExternalFileStore } from '@/store/externalFileStore';
 import { startExternalFilesBroadcast } from '@/store/externalFilesBroadcast';
 
+/**
+ * Height/width of the LAST `pet_panel_set_size` payload, in whatever unit the
+ * command received (`Size` wraps a `LogicalSize` on macOS and a `PhysicalSize`
+ * elsewhere). Tests below set the work-area `scale_factor` to 1 so logical and
+ * physical values coincide — the assertion is about which height the panel
+ * asks for, not about the DPI conversion (which petPosition/window tests
+ * cover).
+ */
+function lastPanelSetSize(): { width: number; height: number } | undefined {
+  const call = [...invokeMock.mock.calls]
+    .reverse()
+    .find(([command]) => command === 'pet_panel_set_size');
+  const inner = call?.[1]?.size?.size;
+  return inner ? { width: inner.width, height: inner.height } : undefined;
+}
+
 // Resolve the aliased core/event mocks AFTER `vi.mock('@tauri-apps/api/window')`
 // is hoisted — importing these statically before the hoisted window mock was
 // what desynced Vitest's mock application and let the real `getCurrentWindow`
@@ -90,9 +106,10 @@ describe('PetPanelApp', () => {
     expect(open).toBeGreaterThanOrEqual(0);
     expect(invokeMock.mock.invocationCallOrder[placement]).toBeLessThan(emitMock.mock.invocationCallOrder[open]);
   });
-  it('keeps logical size across DPI changes and persists manual resizing only while visible', async () => {
+  it('persists width in compact mode and height only while the chat is expanded', async () => {
     const intervalSpy = vi.spyOn(window, 'setInterval');
-    let physicalSize = { width: 880, height: 1240 };
+    // 440x170 @2x — the compact launcher frame the panel opens at.
+    let physicalSize = { width: 880, height: 340 };
     let visible = true;
     invokeMock.mockImplementation(async (command: string) => {
       if (command === 'pet_get_work_area') return { x: 0, y: 25, width: 1680, height: 1025, scale_factor: 2 };
@@ -104,21 +121,48 @@ describe('PetPanelApp', () => {
     });
     usePetStore.setState({ petPanelWidth: 440, petPanelHeight: 620, petPanelSizeVersion: 1 });
     try {
-      render(<PetPanelApp />);
+      const { container } = render(<PetPanelApp />);
       await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_set_size', expect.anything()));
       const persist = intervalSpy.mock.calls.find(([, delay]) => delay === 800)?.[0];
       if (typeof persist !== 'function') throw new Error('Panel persistence timer not installed');
       await act(async () => { await persist(); });
-      expect(usePetStore.getState().petPanelWidth).toBe(440);
-
-      // Move the same logical window from a 2x screen to a 1x screen.
-      scaleFactorMock.mockResolvedValue(1);
-      physicalSize = { width: 440, height: 620 };
-      await act(async () => { await persist(); });
       expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 440, petPanelHeight: 620 });
 
-      // A real user resize is remembered for the next open.
+      // Compact: a taller window frame must NOT overwrite the saved CHAT
+      // height — only the width is a user choice in the launcher.
+      physicalSize = { width: 1000, height: 700 };
+      await act(async () => { await persist(); });
+      expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 620 });
+
+      // Move the same logical window from a 2x screen to a 1x screen — the
+      // logical width survives, and compact still skips the height.
+      scaleFactorMock.mockResolvedValue(1);
+      physicalSize = { width: 500, height: 170 };
+      await act(async () => { await persist(); });
+      expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 620 });
+
+      // Expanded chat: the height IS a user choice, so a real resize sticks.
+      await act(async () => {
+        fireEvent.click(container.querySelector('.pet-panel-chat-toggle')!);
+      });
+      await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
       physicalSize = { width: 500, height: 700 };
+      await act(async () => { await persist(); });
+      expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 700 });
+
+      // Open-transition race: the open gesture resizes the window to the
+      // COMPACT frame before `pet://panel-fade-in` clears the expanded flag,
+      // so a poll tick can still see "expanded" with a ~170px frame. That must
+      // not be recorded as the chat height (the chat minimum floors it).
+      physicalSize = { width: 500, height: 170 };
+      await act(async () => { await persist(); });
+      expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 700 });
+
+      // Collapsing back to the launcher does not write the compact height.
+      await act(async () => {
+        fireEvent.click(container.querySelector('.pet-panel-ctrl')!);
+      });
+      physicalSize = { width: 500, height: 170 };
       await act(async () => { await persist(); });
       expect(usePetStore.getState()).toMatchObject({ petPanelWidth: 500, petPanelHeight: 700 });
 
@@ -132,15 +176,146 @@ describe('PetPanelApp', () => {
     }
   });
 
-  it('renders the chat body with a search box and no tab row', () => {
+  it('renders the compact launcher by default — no chat, recents label + AI toggle', () => {
+    usePetStore.setState({ recentExtensionIds: [] });
     const { container } = render(<PetPanelApp />);
-    expect(container.querySelector('.ai-panel')).toBeTruthy();
+    expect(container.querySelector('.ai-panel')).toBeNull();
+    expect(container.querySelector('.pet-panel-compact')).toBeTruthy();
     expect(container.querySelector('.pet-panel-search-input')).toBeTruthy();
     // The tab row was removed with the Inbox tab (PRD
     // 09-19-inbox-command-popup) — the inbox opens as the “Open Inbox”
-    // command into the extension-tool popup, and Chat is the only body.
+    // command into the extension-tool popup, and Chat is the only chat body.
     expect(container.querySelector('.pet-panel-tabs')).toBeNull();
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    // The footer row is the chat entry point, not a default view.
+    expect(container.querySelector('.pet-panel-chat-toggle')!.textContent).toContain('AI 对话');
+    // No recents → a hint explains the search box instead of a blank body.
+    expect(container.querySelector('.pet-panel-compact-hint')!.textContent).toContain('输入以搜索');
+  });
+
+  it('「AI 对话」expands to the saved chat size and the titlebar 收起 control collapses it', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_get_work_area') return { x: 0, y: 25, width: 1680, height: 1025, scale_factor: 1 };
+      if (command === 'pet_panel_get_position') return { x: 200, y: 200 };
+      return undefined;
+    });
+    usePetStore.setState({ petPanelWidth: 460, petPanelHeight: 700, petPanelSizeVersion: 1 });
+    const { container } = render(<PetPanelApp />);
+    expect(container.querySelector('.ai-panel')).toBeNull();
+    // Compact shows pin / fullscreen / close only — the collapse control is
+    // rendered on demand, so it never costs a row in the launcher.
+    expect(container.querySelectorAll('.pet-panel-ctrl')).toHaveLength(3);
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('.pet-panel-chat-toggle')!);
+    });
+    await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
+    expect(container.querySelector('.pet-panel-compact')).toBeNull();
+    expect(lastPanelSetSize()).toMatchObject({ width: 460, height: 700 });
+
+    // Collapse control sits BEFORE the pin control.
+    const controls = Array.from(container.querySelectorAll('.pet-panel-ctrl'));
+    expect(controls).toHaveLength(4);
+    expect(controls[0].querySelector('svg.lucide-panel-top-close')).toBeTruthy();
+    expect(controls[1].querySelector('svg.lucide-pin')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(controls[0]);
+    });
+    await waitFor(() => expect(container.querySelector('.pet-panel-compact')).toBeTruthy());
+    expect(container.querySelector('.ai-panel')).toBeNull();
+    expect(lastPanelSetSize()).toMatchObject({ width: 460, height: 170 });
+  });
+
+  it('expanding near the bottom edge raises the panel to stay inside the work area', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_get_work_area') return { x: 0, y: 25, width: 1680, height: 1025, scale_factor: 1 };
+      // Bottom of the screen — a 700px-tall chat would hang off the work area.
+      if (command === 'pet_panel_get_position') return { x: 100, y: 900 };
+      return undefined;
+    });
+    usePetStore.setState({ petPanelWidth: 440, petPanelHeight: 700, petPanelSizeVersion: 1 });
+    const { container } = render(<PetPanelApp />);
+    await act(async () => {
+      fireEvent.click(container.querySelector('.pet-panel-chat-toggle')!);
+    });
+    await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
+    const setPosition = invokeMock.mock.calls
+      .filter(([command]) => command === 'pet_panel_set_position')
+      .pop();
+    // maxY = 25 + 1025 − 700 = 350 — the panel's top rises so its bottom edge
+    // rests on the work-area bottom. X is already inside, so it stays put.
+    expect(setPosition?.[1]?.position?.position).toMatchObject({ x: 100, y: 350 });
+  });
+
+  it('pet://panel-expand-chat opens the chat (notification chat jump)', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_get_work_area') return { x: 0, y: 25, width: 1680, height: 1025, scale_factor: 1 };
+      if (command === 'pet_panel_get_position') return { x: 200, y: 200 };
+      return undefined;
+    });
+    usePetStore.setState({ petPanelWidth: 460, petPanelHeight: 700, petPanelSizeVersion: 1 });
+    const { container } = render(<PetPanelApp />);
+    await waitFor(() =>
+      expect(eventInternals.getListeners('pet://panel-expand-chat')).toBeDefined(),
+    );
+    // The real jump sequences fade-in → expand-chat (see `showPetPanelForChat`),
+    // so replay that order: the compact reset first, then the expand.
+    await act(async () => {
+      eventInternals.emitTo('pet://panel-fade-in');
+      eventInternals.emitTo('pet://panel-expand-chat');
+    });
+    await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
+    expect(container.querySelector('.pet-panel-compact')).toBeNull();
+    // Expanded chat height, not the compact launcher height.
+    expect(lastPanelSetSize()).toMatchObject({ width: 460, height: 700 });
+  });
+
+  it('pet://panel-fade-in resets an expanded chat back to the compact launcher', async () => {
+    usePetStore.setState({ petPanelWidth: 440, petPanelHeight: 620, petPanelSizeVersion: 1 });
+    const { container } = render(<PetPanelApp />);
+    await act(async () => {
+      fireEvent.click(container.querySelector('.pet-panel-chat-toggle')!);
+    });
+    await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
+    await act(async () => {
+      eventInternals.emitTo('pet://panel-fade-in');
+    });
+    expect(container.querySelector('.ai-panel')).toBeNull();
+    expect(container.querySelector('.pet-panel-compact')).toBeTruthy();
+  });
+
+  it('Esc precedence: clear the query, then collapse the chat, then hide', async () => {
+    usePetStore.setState({ petPanelWidth: 440, petPanelHeight: 620, petPanelSizeVersion: 1 });
+    const { container } = render(<PetPanelApp />);
+    const input = screen.getByRole('textbox');
+
+    // 1. A non-empty query is cleared — the panel stays open.
+    fireEvent.change(input, { target: { value: 'readme' } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Escape' });
+    });
+    expect((input as HTMLInputElement).value).toBe('');
+    expect(container.querySelector('.pet-panel-search-results')).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_hide');
+
+    // 2. Expanded chat collapses back to the launcher (still open).
+    await act(async () => {
+      fireEvent.click(container.querySelector('.pet-panel-chat-toggle')!);
+    });
+    await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    await waitFor(() => expect(container.querySelector('.pet-panel-compact')).toBeTruthy());
+    expect(container.querySelector('.ai-panel')).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_hide');
+
+    // 3. Compact + empty query → Esc dismisses the panel.
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide'));
   });
 
   it('typing in the search box replaces the body with search results', () => {
@@ -148,6 +323,27 @@ describe('PetPanelApp', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'readme' } });
     expect(container.querySelector('.pet-panel-search-results')).toBeTruthy();
     expect(container.querySelector('.ai-panel')).toBeNull();
+  });
+
+  it('searching from the expanded chat keeps the expanded mode and clearing returns to the chat', async () => {
+    const { container } = render(<PetPanelApp />);
+    await act(async () => {
+      fireEvent.click(container.querySelector('.pet-panel-chat-toggle')!);
+    });
+    await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
+
+    // The query owns the body, not the mode: the expanded flag (and with it the
+    // tall frame + the 收起 control) survives the search.
+    const input = container.querySelector<HTMLInputElement>('.pet-panel-search-input')!;
+    fireEvent.change(input, { target: { value: 'readme' } });
+    expect(container.querySelector('.pet-panel-search-results')).toBeTruthy();
+    expect(container.querySelector('.ai-panel')).toBeNull();
+    expect(container.querySelectorAll('.pet-panel-ctrl')).toHaveLength(4);
+
+    // Clearing the query returns to the chat — NOT to the compact launcher.
+    fireEvent.change(input, { target: { value: '' } });
+    await waitFor(() => expect(container.querySelector('.ai-panel')).toBeTruthy());
+    expect(container.querySelector('.pet-panel-compact')).toBeNull();
   });
 
   it('typing an absolute path swaps the body to the path results panel (PRD 11-28)', async () => {
@@ -675,15 +871,15 @@ describe('PetPanelApp', () => {
 });
 
 // ── 最近使用 recents row (PRD: 09-19-pet-search-recents, reworked to
-// extensions) ──
-// Focus-gated row of recently used EXTENSION chips (icon + display name)
-// below the search box: visible while focus sits in the search area (input
-// or chip), hidden when the caret is elsewhere (chat input). Chip click
-// re-opens that tool via the same open-extension-tool path as a picked
-// search row (emit + panel hide restoring focus). React focus handlers ride
-// on focusin/focusout — jsdom needs those dispatched explicitly
-// (fireEvent.focus/blur emit non-bubbling native events React's delegation
-// doesn't see for container handlers).
+// extensions; promoted to the compact body's default content by PRD
+// 12-10-pet-popup-default-page) ──
+// Row of recently used EXTENSION chips (icon + display name) under a
+// 「最近使用」label. It used to be focus-gated under the search box; it is now
+// ALWAYS rendered in the compact launcher (the panel's default state), because
+// it is the default content rather than a helper row. With no recents the
+// compact body swaps in a one-line hint instead. Chip click re-opens that tool
+// via the same open-extension-tool path as a picked search row (emit + panel
+// hide restoring focus).
 describe('search recents row', () => {
   const prevRecents = usePetStore.getState().recentExtensionIds;
   const prevRows = useExtensionStore.getState().rows;
@@ -693,15 +889,13 @@ describe('search recents row', () => {
     useExtensionStore.setState({ rows: prevRows });
   });
 
-  function focusSearch(container: HTMLElement) {
-    const input = container.querySelector<HTMLInputElement>('.pet-panel-search-input')!;
-    fireEvent(input, new Event('focusin', { bubbles: true }));
-  }
-
-  it('is hidden when the search input is not focused (chat caret case)', () => {
+  it('renders without focusing the search box (it is default content, not a helper row)', () => {
     usePetStore.setState({ recentExtensionIds: ['builtin:translation'] });
     const { container } = render(<PetPanelApp />);
-    expect(container.querySelector('.pet-panel-search-recents')).toBeNull();
+    const label = container.querySelector('.pet-panel-compact-label');
+    expect(label?.textContent).toBe('最近使用');
+    expect(container.querySelectorAll('.pet-panel-search-chip')).toHaveLength(1);
+    expect(container.querySelector('.pet-panel-compact-hint')).toBeNull();
   });
 
   it('appears with icon+name chips for recently used extensions', () => {
@@ -726,7 +920,6 @@ describe('search recents row', () => {
       ],
     });
     const { container } = render(<PetPanelApp />);
-    focusSearch(container);
     const row = container.querySelector('.pet-panel-search-recents');
     expect(row).toBeTruthy();
     const chips = row!.querySelectorAll('.pet-panel-search-chip');
@@ -738,37 +931,9 @@ describe('search recents row', () => {
     expect(row!.getAttribute('role')).toBe('toolbar');
   });
 
-  it('hides when focus moves out of the search area (relatedTarget outside)', () => {
-    usePetStore.setState({ recentExtensionIds: ['builtin:inbox'] });
-    const { container } = render(<PetPanelApp />);
-    focusSearch(container);
-    expect(container.querySelector('.pet-panel-search-recents')).toBeTruthy();
-    const input = container.querySelector<HTMLInputElement>('.pet-panel-search-input')!;
-    // Focus lands in the chat body — outside the search area.
-    const outside = document.createElement('input');
-    container.querySelector('.pet-panel-body')!.appendChild(outside);
-    const ev = new Event('focusout', { bubbles: true });
-    Object.defineProperty(ev, 'relatedTarget', { value: outside, configurable: true });
-    fireEvent(input, ev);
-    expect(container.querySelector('.pet-panel-search-recents')).toBeNull();
-  });
-
-  it('stays visible when focus moves onto a chip (relatedTarget inside)', () => {
-    usePetStore.setState({ recentExtensionIds: ['builtin:inbox'] });
-    const { container } = render(<PetPanelApp />);
-    focusSearch(container);
-    const input = container.querySelector<HTMLInputElement>('.pet-panel-search-input')!;
-    const chip = container.querySelector<HTMLButtonElement>('.pet-panel-search-chip')!;
-    const ev = new Event('focusout', { bubbles: true });
-    Object.defineProperty(ev, 'relatedTarget', { value: chip, configurable: true });
-    fireEvent(input, ev);
-    expect(container.querySelector('.pet-panel-search-recents')).toBeTruthy();
-  });
-
   it('clicking a chip emits open-extension-tool for that extension and hides without restoring focus', async () => {
     usePetStore.setState({ recentExtensionIds: ['builtin:translation', 'builtin:inbox'] });
     const { container } = render(<PetPanelApp />);
-    focusSearch(container);
     // The second chip is builtin:inbox (no row → fallback label).
     const chips = container.querySelectorAll<HTMLButtonElement>('.pet-panel-search-chip');
     fireEvent.click(chips[1]);
@@ -785,11 +950,12 @@ describe('search recents row', () => {
     );
   });
 
-  it('renders no row when there are no recently used extensions', () => {
+  it('shows the hint instead of an empty row when there are no recents', () => {
     usePetStore.setState({ recentExtensionIds: [] });
     const { container } = render(<PetPanelApp />);
-    focusSearch(container);
     expect(container.querySelector('.pet-panel-search-recents')).toBeNull();
+    expect(container.querySelector('.pet-panel-compact-label')).toBeNull();
+    expect(container.querySelector('.pet-panel-compact-hint')!.textContent).toContain('输入以搜索');
   });
 });
 

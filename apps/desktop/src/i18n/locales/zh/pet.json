@@ -42,7 +42,7 @@
   },
   "search": {
     "placeholder": "搜索文件 / 命令 / 扩展",
-    "recents": "最近使用的文件类型",
+    "recents": "最近使用",
     "recentsChip": "重新打开 {{name}}",
     "files": "文件",
     "externalFiles": "外部文件",
@@ -58,7 +58,12 @@
     "pathInaccessible": "路径无法访问",
     "pathCompletions": "路径补全"
   },
+  "panel": {
+    "hint": "输入以搜索文件、命令、扩展；/ 进入路径模式",
+    "aiChat": "AI 对话"
+  },
   "window": {
+    "collapse": "收起",
     "fullscreen": "全屏",
     "restore": "恢复",
     "close": "关闭",

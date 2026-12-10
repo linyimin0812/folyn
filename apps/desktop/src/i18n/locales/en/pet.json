@@ -42,7 +42,7 @@
   },
   "search": {
     "placeholder": "Search files / commands / extensions",
-    "recents": "Recently used file types",
+    "recents": "Recently used",
     "recentsChip": "Reopen {{name}}",
     "files": "Files",
     "externalFiles": "External Files",
@@ -58,7 +58,12 @@
     "pathInaccessible": "Path is not accessible",
     "pathCompletions": "Path completions"
   },
+  "panel": {
+    "hint": "Type to search files, commands and extensions; / for path mode",
+    "aiChat": "AI chat"
+  },
   "window": {
+    "collapse": "Collapse",
     "fullscreen": "Enter full screen",
     "restore": "Restore",
     "close": "Close",

@@ -42,7 +42,7 @@
   },
   "search": {
     "placeholder": "Buscar archivos / comandos / extensions",
-    "recents": "Tipos de archivo usados recientemente",
+    "recents": "Usados recientemente",
     "recentsChip": "Reabrir {{name}}",
     "files": "Archivos",
     "externalFiles": "Archivos externos",
@@ -58,7 +58,12 @@
     "pathInaccessible": "No se puede acceder a la ruta",
     "pathCompletions": "Autocompletado de rutas"
   },
+  "panel": {
+    "hint": "Escribe para buscar archivos, comandos y extensiones; / para el modo ruta",
+    "aiChat": "Chat con IA"
+  },
   "window": {
+    "collapse": "Contraer",
     "fullscreen": "Pantalla completa",
     "restore": "Restaurar",
     "close": "Cerrar",

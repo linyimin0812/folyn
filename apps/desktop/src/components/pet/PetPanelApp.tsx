@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PhysicalPosition, PhysicalSize, Position, Size } from '@tauri-apps/api/dpi';
 import { useTranslation } from 'react-i18next';
-import { Square, Copy, Pin, PinOff, X } from 'lucide-react';
+import { Square, Copy, Pin, PinOff, PanelTopClose, X } from 'lucide-react';
 import { isTauri } from '@/utils/platform';
 import { currentWindowScaleFactor } from '@/utils/windowScale';
 import { usePetStore } from '@/store/petStore';
@@ -11,11 +11,14 @@ import {
   clampPanelPosition,
   computePanelPosition,
   resolvePanelSize,
+  PET_PANEL_COMPACT_HEIGHT,
+  PET_PANEL_MIN_HEIGHT,
   PET_PANEL_SIZE_VERSION,
   type PetWorkArea,
 } from './petPosition';
+import { resolveAndPersistPanelSize, resizePetPanelKeepingPosition } from './petPanelWindow';
 import { AiPanel } from '@/components/ai/AiPanel';
-import { PetSearchRecents } from './PetSearchRecents';
+import { PetPanelCompactBody } from './PetPanelCompactBody';
 import { PetPanelSearchResults } from './PetPanelSearchResults';
 import {
   isPetPathModeQuery,
@@ -31,6 +34,7 @@ import type { ExternalFilesSnapshot } from '@/store/externalFilesBroadcast';
 import { startPetChatMirror } from '@/store/petChatSessions';
 import { useModelRegistryStore } from '@/store/modelRegistryStore';
 import { useDisableAutoCapitalize } from '@/hooks/useDisableAutoCapitalize';
+import { useTheme } from '@/hooks/useTheme';
 import { installExternalLinkInterceptor } from '@/services/externalLinks';
 import type {
   CustomProviderDef,
@@ -57,20 +61,29 @@ const PANEL_PERSIST_INTERVAL_MS = 800;
 /**
  * PetPanelApp — mounted only in the `pet-panel` Tauri window (see main.tsx
  * `#/pet-panel` route switch). Hosts the unified search box (files /
- * commands / extensions) above the embedded `AiPanel` chat. The built-in
- * translation panel and the Inbox are NOT tabs anymore — translation lives
- * in the standalone `extension-tool-panel` popup (PRD
- * 09-18-translation-popup-refactor), reached from the search results as the
- * “翻译（弹窗）” row, and the Inbox opens as the “Open Inbox” command into
- * the same `extension-tool-panel` popup (PRD
- * 09-19-inbox-command-popup). While a query is non-empty the body shows the
- * search results instead of the chat; clearing it unmounts the results —
- * this releases the chat's `CliAdapter` mid-stream, which is acceptable per
- * the PRD's Out-of-Scope "stream-interrupt resume" rule.
+ * commands / extensions) above a body that has two modes:
+ *
+ *  - COMPACT (the default, every time the panel is shown): a Spotlight-style
+ *    launcher — 最近使用 extension chips plus a 「💬 AI 对话」 row that expands
+ *    the SAME window into chat. The panel opens at
+ *    `PET_PANEL_COMPACT_HEIGHT`; the chat height (`petPanelHeight`) is only
+ *    applied on expand and never written by compact mode (see
+ *    `setChatExpanded` / the persist-poll guard).
+ *  - CHAT: the embedded `AiPanel` at the saved chat size, collapsed back via
+ *    the title bar's 收起 control (or Esc).
+ *
+ * While a query is non-empty the body shows the search results instead of
+ * either mode (path mode first — PRD 11-28). Clearing the query returns to
+ * whichever mode was active; the expanded flag is independent of the query,
+ * so searching from chat keeps the tall frame. The built-in translation panel
+ * and the Inbox are NOT body modes — translation lives in the standalone
+ * `extension-tool-panel` popup (PRD 09-18-translation-popup-refactor), reached
+ * from the search results as the “翻译（弹窗）” row, and the Inbox opens as the
+ * “Open Inbox” command into the same popup (PRD 09-19-inbox-command-popup).
  *
  * Lifecycle:
  *  - Close button (×) → invoke `pet_panel_hide` to hide the window.
- *  - Esc key → same.
+ *  - Esc → clear a non-empty query, else collapse chat, else hide.
  *  - The pet's left-click handler (PetApp.tsx) toggles this window via
  *    `pet_panel_show` / `pet_panel_hide`; this component only owns the
  *    in-panel dismiss paths.
@@ -78,14 +91,15 @@ const PANEL_PERSIST_INTERVAL_MS = 800;
  *    `getCurrentWindow().startDragging()`); the window-control buttons
  *    inside it stop propagation so they never trigger a drag.
  *  - The window is `resizable: true` (edges are OS-draggable). Position and
- *    size are persisted to `petStore` (`petPanelX/Y/Width/Height`) via
- *    a periodic poll, and restored on mount — so the panel reappears where
- *    the user last left it instead of snapping back to the pet's corner.
+ *    the CHAT size are persisted to `petStore` (`petPanelX/Y/Width/Height`)
+ *    via a periodic poll. The poll writes the height only while the chat is
+ *    expanded — the compact height is a layout constant, not a user choice.
  *
  * The window itself is declared in `tauri.conf.json` with `visible:false`,
  * `alwaysOnTop:true`, `skipTaskbar:true`, `decorations:false`,
  * `transparent:false` (panel is opaque), `resizable:true`,
- * `minWidth:280`, `minHeight:360`. Its capability file is
+ * `minWidth:280`, `minHeight:160` (must fit the compact launcher — see
+ * `PET_PANEL_COMPACT_HEIGHT`). Its capability file is
  * `capabilities/pet-panel.json` (grants `allow-start-dragging`,
  * `allow-outer-position`, etc.). The body background override lives in
  * `pet.css` (scoped via `is-pet-panel-window` on `<html>`).
@@ -96,6 +110,15 @@ export function PetPanelApp() {
   // so the search box / chat input here need their own.
   useDisableAutoCapitalize();
 
+  // Theme sync (data-theme + code-highlight CSS) for THIS realm's DOM. Like
+  // every other secondary pet window (InboxToolHost, PetMenuApp,
+  // TranslationToolHost), the panel needs its own sync: without it the panel
+  // renders in whatever the shared CSS defaults to instead of the user's
+  // setting, and the dark-theme overrides in pet.css never match (the
+  // `data-theme` attribute is set on <html> by this hook, not shared across
+  // webviews).
+  useTheme();
+
   // ponytail: same reason as useDisableAutoCapitalize — the main window's
   // external-link interceptor doesn't cross realms, so this window's AiPanel
   // chat needs its own or external links hijack the panel webview.
@@ -103,16 +126,21 @@ export function PetPanelApp() {
 
   // Unified search (files / commands / extensions) — the input sits at the
   // top of the panel; while a query is non-empty the body shows the results
-  // instead of the chat.
+  // instead of the compact launcher / chat.
   const [searchQuery, setSearchQuery] = useState('');
-  // Whether focus (caret) is inside the search area (input or a recents
-  // chip). Drives the 最近使用 row below the search box (PRD
-  // 09-19-pet-search-recents): visible while the search box is focused,
-  // hidden when the caret sits in the chat input (or anywhere outside the
-  // search area). Focus-tracking is area-scoped, not input-scoped: clicking
-  // a chip moves focus to the chip button — an input-only check would hide
-  // the row mid-click.
-  const [isSearchFocused, setSearchFocused] = useState(false);
+  // Whether the body shows the embedded chat instead of the compact launcher.
+  // The panel OPENS compact on every show (reset in the `pet://panel-fade-in`
+  // listener below — the webview persists across shows, so nothing else would
+  // reset it). The ref mirror lets mount-once listeners (the persistence poll)
+  // read the latest value without re-subscribing — same pattern as
+  // `isPinnedRef`.
+  const [isChatExpanded, setIsChatExpanded] = useState(false);
+  const isChatExpandedRef = useRef(false);
+  // Set while `setChatExpanded` resizes the native window. The 800ms
+  // persistence poll skips its write during that stretch so neither the
+  // intermediate compact frame nor the freshly-expanded one can be recorded as
+  // a user resize. Mirrors how `isMaximizedRef` gates the same poll.
+  const isProgrammaticResizeRef = useRef(false);
   // ponytail: drives the CSS opacity/transform transition on
   // `.pet-panel-root`. The webview persists across shows (no re-mount), so
   // the fade-in has to be class-driven by an explicit event rather than a
@@ -149,6 +177,47 @@ export function PetPanelApp() {
       await invoke('pet_panel_hide');
     } catch (err) {
       console.warn('[pet-panel] hide failed:', err);
+    }
+  }, []);
+
+  /**
+   * Expand the panel into the embedded chat / collapse it back to the compact
+   * launcher. ONE callback owns the whole transition so every entry point
+   * (footer 「💬 AI 对话」, title-bar 收起 control, Esc) stays in sync.
+   *
+   * Invariants:
+   *  - the frame height is mode-dependent: the persisted CHAT height on expand
+   *    (`resolveAndPersistPanelSize` → `petPanelWidth/Height`), the compact
+   *    constant on collapse. Width is shared by both modes, so a width drag in
+   *    either mode survives;
+   *  - the panel keeps its current position — `resizePetPanelKeepingPosition`
+   *    only clamps against the new size so a panel near the bottom edge rises
+   *    into the work area. It deliberately does NOT re-anchor to the pet: the
+   *    user may have dragged the panel elsewhere since it opened;
+   *  - state flips BEFORE the native resize so the body and the window frame
+   *    change in the same tick (no tall compact body, no clipped chat);
+   *  - the programmatic-resize flag keeps the persist poll from recording the
+   *    transition (see the poll below).
+   *
+   * There is no height animation: this is a native window resize, and the 180ms
+   * fade only wraps show (see `.pet-panel-root` in pet.css).
+   */
+  const setChatExpanded = useCallback(async (next: boolean) => {
+    if (isChatExpandedRef.current === next) return;
+    isChatExpandedRef.current = next;
+    setIsChatExpanded(next);
+    if (!isTauri()) return;
+    isProgrammaticResizeRef.current = true;
+    try {
+      const chatSize = await resolveAndPersistPanelSize();
+      await resizePetPanelKeepingPosition({
+        width: chatSize.width,
+        height: next ? chatSize.height : PET_PANEL_COMPACT_HEIGHT,
+      });
+    } catch (err) {
+      console.warn('[pet-panel] chat expand/collapse failed:', err);
+    } finally {
+      isProgrammaticResizeRef.current = false;
     }
   }, []);
 
@@ -215,17 +284,27 @@ export function PetPanelApp() {
     void hidePanel();
   }, [hidePanel]);
 
-  // Esc key dismisses the panel.
+  // Esc precedence (PRD R7): an active search is the most transient thing on
+  // screen, so Esc clears it first; then an expanded chat collapses back to the
+  // launcher; only then does Esc dismiss the panel. Ordered this way, Esc never
+  // throws away a conversation the user is looking at in one keystroke.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        void hidePanel();
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (searchQuery.trim() !== '') {
+        setSearchQuery('');
+        return;
       }
+      if (isChatExpandedRef.current) {
+        void setChatExpanded(false);
+        return;
+      }
+      void hidePanel();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [hidePanel]);
+  }, [searchQuery, setChatExpanded, hidePanel]);
 
   // ponytail: show-fade is driven by `pet://panel-fade-in` (emitted by
   // `applyPanelFrame` in PetApp.tsx AFTER the post-show frame re-assert) and
@@ -375,6 +454,15 @@ export function PetPanelApp() {
           // otherwise survive a close → reopen. The popup search is
           // ephemeral — clear it every time the panel is shown again.
           setSearchQuery('');
+          // Same reason: the expanded chat must not survive a close → reopen.
+          // Every show starts on the compact launcher, and the open path has
+          // already resized the window to the compact frame
+          // (`resolvePanelOpenFrame` in petPanelWindow.ts) — this only resets
+          // the body + its ref, it must not trigger another native resize.
+          // NOTE: resetting the STATE alone is not enough; `isChatExpandedRef`
+          // is what the poll reads.
+          isChatExpandedRef.current = false;
+          setIsChatExpanded(false);
           // Re-arm the blur-auto-hide gate (see block comment above).
           panelFocusedRef.current = true;
           setVisible(true);
@@ -400,6 +488,7 @@ export function PetPanelApp() {
     if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
     let unrefocus: (() => void) | undefined;
+    let unexpandChat: (() => void) | undefined;
     (async () => {
       try {
         const { listen } = await import('@tauri-apps/api/event');
@@ -427,6 +516,17 @@ export function PetPanelApp() {
             refocusingTimeoutRef.current = null;
           }, 800);
         });
+        // ── Chat jump: a notification bubble targeting a pet-chat session ──
+        // The main window's `routePetBubbleAction` shows the panel via
+        // `showPetPanelForChat` (petPanelWindow.ts), which emits this AFTER
+        // `pet://panel-fade-in` — so the compact reset above has already run
+        // and this expand is the final word on the body mode. Without it the
+        // jump would land on the compact launcher instead of the chat, and
+        // (because that path shows the window without the fade-in event) the
+        // panel would stay on the opacity:0 show-gate.
+        unexpandChat = await listen('pet://panel-expand-chat', () => {
+          void setChatExpanded(true);
+        });
       } catch (err) {
         console.warn('[pet-panel] panel-focus-search listener failed:', err);
       }
@@ -434,6 +534,7 @@ export function PetPanelApp() {
     return () => {
       void unlisten?.();
       void unrefocus?.();
+      void unexpandChat?.();
       if (refocusingTimeoutRef.current != null) {
         window.clearTimeout(refocusingTimeoutRef.current);
         refocusingTimeoutRef.current = null;
@@ -731,10 +832,18 @@ export function PetPanelApp() {
   // panel frontend also restores on its own mount so a show-without-position
   // (e.g. dev reload) still lands sensibly.
   //
-  // Order matters: SIZE is clamped first, then POSITION is clamped against
-  // the clamped size. If position were clamped against the default 440×620
-  // while the actual panel is larger, the bottom-right corner would slide
-  // off-screen after a resize → close → reopen cycle.
+  // The window is restored at the COMPACT frame, not the saved chat size: the
+  // panel always opens on the launcher, so mounting it 620px tall would show a
+  // tall empty card until the user expands (the open gesture's frame re-assert
+  // only runs on a real show, not on a dev reload). The saved chat height is
+  // still read, migrated and re-persisted below — it is simply not applied to
+  // the frame; position clamping uses the compact frame the window actually
+  // gets (see `clampPanelPosition`).
+  //
+  // Order matters: the frame is resolved first, then POSITION is clamped
+  // against that frame. If position were clamped against the chat size while
+  // the actual panel is shorter, the panel would be pushed away from the
+  // bottom edge for no reason.
   //
   // Version-gate: the saved size is only restored when its persisted
   // `petPanelSizeVersion` matches the current `PET_PANEL_SIZE_VERSION`
@@ -797,19 +906,21 @@ export function PetPanelApp() {
         if (!savedMatchesVersion) {
           usePetStore.getState().setPetPanelSizeVersion(PET_PANEL_SIZE_VERSION);
         }
+        // The frame the window is actually given: compact height, saved width.
+        const frame = { width: resolvedSize.width, height: PET_PANEL_COMPACT_HEIGHT };
         await invoke('pet_panel_set_size', {
           size: new Size(new PhysicalSize(
-            Math.round(resolvedSize.width * winSf),
-            Math.round(resolvedSize.height * winSf),
+            Math.round(frame.width * winSf),
+            Math.round(frame.height * winSf),
           )),
         });
 
-        // 2. Clamp the saved POSITION against the resolved size (logical points).
+        // 2. Clamp the saved POSITION against the compact frame (logical points).
         if (petPanelX >= 0 && petPanelY >= 0) {
           const pos = clampPanelPosition(
             { x: petPanelX, y: petPanelY },
             workArea,
-            resolvedSize,
+            frame,
           );
           if (pos.x !== petPanelX || pos.y !== petPanelY) {
             setPetPanelPosition(pos.x, pos.y);
@@ -823,7 +934,7 @@ export function PetPanelApp() {
         } else {
           // First-ever open: position next to the pet (probe gives pet pos
           // in PHYSICAL px — divide by `sf` to get logical for the math).
-          // Pass the resolved size (which equals the defaults here, since
+          // Pass the compact frame (which equals the defaults here, since
           // first-ever open has no saved size) so `computePanelPosition`
           // attaches the panel's actual corner to the pet icon.
           const probe = await invoke<PetCursorProbeResult>('pet_cursor_probe');
@@ -835,7 +946,7 @@ export function PetPanelApp() {
           const pos = computePanelPosition(
             { x: probe.window_x / screenSf, y: probe.window_y / screenSf },
             workArea,
-            resolvedSize,
+            frame,
             petSize,
           );
           await invoke('pet_panel_set_position', {
@@ -859,6 +970,17 @@ export function PetPanelApp() {
   // custom Rust `pet_panel_get_*` commands so no extra ACL permission is
   // needed (custom invoke commands bypass the ACL).
   //
+  // Height is a USER CHOICE only in chat mode. In the compact launcher the
+  // height is `PET_PANEL_COMPACT_HEIGHT` — a layout constant. Recording it
+  // would poison `petPanelHeight`, and the next expand would restore the chat
+  // to a 170px window. So compact mode persists the WIDTH only; the height is
+  // written exclusively while the chat is expanded. (`isChatExpandedRef` is the
+  // ref mirror — this effect is mount-once.)
+  //
+  // The `isProgrammaticResizeRef` guard covers the expand/collapse transition
+  // itself: those frames are ours, not the user's, and reading one mid-flight
+  // would either record a compact height or a half-applied chat height.
+  //
   // Unit boundary: `pet_panel_get_position` returns PHYSICAL px; the saved
   // `petPanelX/Y` is stored in LOGICAL points (matches the work-area math at
   // restore), so divide by the panel's CURRENT scale on every poll. The
@@ -879,6 +1001,8 @@ export function PetPanelApp() {
       // it would clobber the saved default size on the next open. Skip until
       // the window is back to its normal frame.
       if (isMaximizedRef.current) return;
+      // Our own expand/collapse resize — not a user resize.
+      if (isProgrammaticResizeRef.current) return;
       try {
         const { invoke } = await import('@tauri-apps/api/core');
         if (!(await invoke<boolean>('pet_panel_is_visible'))) return;
@@ -887,7 +1011,8 @@ export function PetPanelApp() {
         const sf = await panel.scaleFactor();
         const pos = await invoke<{ x: number; y: number }>('pet_panel_get_position');
         const size = await invoke<PetPanelSizePayload>('pet_panel_get_size');
-        if (cancelled || await panel.scaleFactor() !== sf) return;
+        if (cancelled || isProgrammaticResizeRef.current) return;
+        if (await panel.scaleFactor() !== sf) return;
         const x = Math.round(pos.x / sf);
         const y = Math.round(pos.y / sf);
         const w = Math.round(size.width / sf);
@@ -897,10 +1022,26 @@ export function PetPanelApp() {
           lastY = y;
           usePetStore.getState().setPetPanelPosition(x, y);
         }
-        if (w !== lastW || h !== lastH) {
+        // Compact mode: width only. The saved height is the CHAT height and
+        // must survive the launcher untouched.
+        //
+        // A frame below the chat minimum can only be the compact launcher (or
+        // a transitional frame): the open gesture resizes the window to the
+        // compact frame BEFORE `pet://panel-fade-in` clears the expanded ref,
+        // so a poll tick landing inside that window would still read
+        // `chatExpanded === true` with a ~170px frame and poison the saved
+        // chat height. `resolvePanelSize` floors a saved chat height at
+        // `PET_PANEL_MIN_HEIGHT` anyway, so refusing to record one below it
+        // loses nothing.
+        const chatExpanded = isChatExpandedRef.current;
+        const isChatHeight = chatExpanded && h >= PET_PANEL_MIN_HEIGHT;
+        if (w !== lastW || (isChatHeight && h !== lastH)) {
           lastW = w;
-          lastH = h;
-          usePetStore.getState().setPetPanelSize(w, h);
+          if (isChatHeight) lastH = h;
+          usePetStore.getState().setPetPanelSize(
+            w,
+            isChatHeight ? h : usePetStore.getState().petPanelHeight,
+          );
           // Keep the persisted version in sync with the persisted size so
           // the open gesture / mount-restore respect the user-resized size
           // on next open. Without this, a user resize after a default-bump
@@ -958,6 +1099,22 @@ export function PetPanelApp() {
             start a drag. Mirrors a normal OS window/popup title bar. */}
         <div className="pet-panel-titlebar">
           <div className="pet-panel-window-controls" onPointerDown={suppressDrag}>
+            {/* Collapse (收起) — shown ONLY while the chat is expanded, and
+                ordered BEFORE the pin control. The chat used to own a page-level
+                title row just to hold this affordance; the title bar has room,
+                and keeping it conditional means the compact launcher shows
+                exactly the three controls it always had. */}
+            {isChatExpanded && (
+              <button
+                type="button"
+                className="pet-panel-ctrl"
+                aria-label={t('pet:window.collapse')}
+                title={t('pet:window.collapse')}
+                onClick={() => void setChatExpanded(false)}
+              >
+                <PanelTopClose size={14} />
+              </button>
+            )}
             <button
               type="button"
               className={`pet-panel-ctrl${isPinned ? ' is-active' : ''}`}
@@ -988,72 +1145,60 @@ export function PetPanelApp() {
             </button>
           </div>
         </div>
-        {/* Search area (search row + focus-gated 最近使用 recents row) below
-            the title bar — filters files / commands / extensions. The area
-            wrapper scopes focus tracking: onFocus/onBlur bubble from the
-            input AND the recents chips (focusin/focusout), so the row stays
-            up while the user clicks a chip; the relatedTarget containment
-            check hides it only when focus leaves the area entirely (e.g.
-            into the chat input — the user's “光标在聊天框中聚焦时不显示”
-            rule). */}
-        <div
-          className="pet-panel-search-area"
-          onFocus={() => setSearchFocused(true)}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-              setSearchFocused(false);
-            }
-          }}
-        >
-          <div className="pet-panel-search-row" onPointerDown={suppressDrag}>
-            <div className="pet-panel-search-field">
-              <input
-                className="pet-panel-search-input"
-                type="text"
-                placeholder={t('pet:search.placeholder')}
-                value={searchQuery}
-                ref={searchInputRef}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setSearchQuery('');
-                    return;
-                  }
-                  // While an IME composition is committing, Enter belongs to
-                  // the input method, not to result selection.
-                  if (e.nativeEvent.isComposing) return;
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    searchResultsRef.current?.moveNext();
-                  } else if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    searchResultsRef.current?.movePrev();
-                  } else if (e.key === 'Enter') {
-                    e.preventDefault();
-                    searchResultsRef.current?.activate();
-                  } else if (pathMode && e.key === 'Tab') {
-                    // Path mode: Tab completes the selected directory segment
-                    // into the query (non-path mode keeps Tab's focus-move).
+        {/* Search row below the title bar — filters files / commands /
+            extensions. The row is a drag-handle child (`suppressDrag` stops the
+            input from starting a drag). The 最近使用 recents row is NOT here
+            anymore: it is the compact body's primary content now (PRD
+            12-10-pet-popup-default-page), rendered unconditionally by
+            `PetPanelCompactBody` instead of being focus-gated under the input. */}
+        <div className="pet-panel-search-row" onPointerDown={suppressDrag}>
+          <div className="pet-panel-search-field">
+            <input
+              className="pet-panel-search-input"
+              type="text"
+              placeholder={t('pet:search.placeholder')}
+              value={searchQuery}
+              ref={searchInputRef}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Escape is owned by the document-level handler (clear query →
+                // collapse chat → hide); returning here keeps the input from
+                // swallowing it and keeps the three-step precedence in ONE
+                // place.
+                if (e.key === 'Escape') return;
+                // While an IME composition is committing, Enter belongs to
+                // the input method, not to result selection.
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  searchResultsRef.current?.moveNext();
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  searchResultsRef.current?.movePrev();
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  searchResultsRef.current?.activate();
+                } else if (pathMode && e.key === 'Tab') {
+                  // Path mode: Tab completes the selected directory segment
+                  // into the query (non-path mode keeps Tab's focus-move).
+                  e.preventDefault();
+                  searchResultsRef.current?.completeSelection?.();
+                } else if (pathMode && e.key === 'ArrowRight') {
+                  // Same completion, but only when the caret sits at the end
+                  // — mid-string ArrowRight keeps its caret-move meaning.
+                  const el = e.currentTarget;
+                  const atEnd =
+                    el.selectionStart === el.value.length &&
+                    el.selectionEnd === el.value.length;
+                  if (atEnd) {
                     e.preventDefault();
                     searchResultsRef.current?.completeSelection?.();
-                  } else if (pathMode && e.key === 'ArrowRight') {
-                    // Same completion, but only when the caret sits at the end
-                    // — mid-string ArrowRight keeps its caret-move meaning.
-                    const el = e.currentTarget;
-                    const atEnd =
-                      el.selectionStart === el.value.length &&
-                      el.selectionEnd === el.value.length;
-                    if (atEnd) {
-                      e.preventDefault();
-                      searchResultsRef.current?.completeSelection?.();
-                    }
                   }
-                }}
-                aria-label={t('pet:search.placeholder')}
-              />
-            </div>
+                }
+              }}
+              aria-label={t('pet:search.placeholder')}
+            />
           </div>
-          {isSearchFocused && <PetSearchRecents onPointerDown={suppressDrag} />}
         </div>
       </header>
       <main className="pet-panel-body">
@@ -1072,8 +1217,14 @@ export function PetPanelApp() {
             query={searchQuery}
             onDone={handleSearchDone}
           />
-        ) : (
+        ) : isChatExpanded ? (
+          // Chat lives in the SAME window, expanded on demand (PRD R2). Its
+          // session state survives a collapse: unmounting AiPanel is the
+          // existing behavior and the session store rehydrates it on the next
+          // expand.
           <AiPanel embedded />
+        ) : (
+          <PetPanelCompactBody onExpandChat={() => void setChatExpanded(true)} />
         )}
       </main>
     </div>

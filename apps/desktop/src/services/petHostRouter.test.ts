@@ -257,6 +257,13 @@ describe('routePetBubbleAction', () => {
     useAiStore.setState({ sessions: [{ id: 's1', messages: [] }] as never, activeSessionId: 's1' });
     await routePetBubbleAction({ type: 'navigate', target: { kind: 'chat', id: 's1' } });
     expect(invokeMock).toHaveBeenCalledWith('pet_panel_show');
+    // Every show resets the panel to the compact launcher, so the jump must
+    // also request the chat body — in this order (the fade-in handler is what
+    // performs the compact reset, and it must not land after the expand).
+    expect(emitMock.mock.calls).toEqual([
+      ['pet://panel-fade-in'],
+      ['pet://panel-expand-chat'],
+    ]);
   });
 
   it('file target opens the file in the editor and focuses main', async () => {
