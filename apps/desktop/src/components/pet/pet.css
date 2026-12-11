@@ -1647,15 +1647,21 @@ html.is-extension-tool-window .ext-tool-root {
   color: var(--t1, #1f2330);
   /* Slight radius (user: "设置一点弧度"): 6px — small enough that the
    * corner-triangle transparency/shadow issues that plagued the 12px
-   * version stay invisible at this scale. Native shadow stays OFF (conf)
-   * — the shadow shape never survived the prewarm+convert chain on this
-   * window, so the border alone carries the "this is a popup" edge.
-   * Sharpened (user: "Border 锐化明显一点，能明显区分出是一个弹窗",
-   * then "Border 细一点"): 1px + a decisive color — the old 1px
-   * rgba(0,0,0,0.18) was faint on light and invisible on dark panels
-   * (black-on-black). Dark override below. */
+   * version stay invisible at this scale. Edge separation belongs to the
+   * native window shadow; the shadow SHAPE never survived the
+   * prewarm+convert chain on this window, which is the only reason this
+   * border exists at all.
+   * Final alphas: this border is a hairline that crisps the shadowed edge,
+   * nothing more — it does not carry the "this is a popup" job. Two earlier
+   * rounds (user: "Border 锐化明显一点，能明显区分出是一个弹窗", then
+   * "Border 细一点") had pushed it to 1px + rgba(31,35,48,.5) (light) /
+   * rgba(226,232,248,.38) (dark) — roughly 7× the pet panel's own
+   * rgba(20,28,52,.07) ring, i.e. a visibly drawn outline. Rejected as too
+   * heavy: do NOT sharpen these back to 0.5 / 0.38. If an edge ever reads as
+   * invisible, the shadow is what needs looking at, not this alpha.
+   * Dark override below. */
   border-radius: 6px;
-  border: 1px solid rgba(31, 35, 48, 0.5);
+  border: 1px solid rgba(31, 35, 48, 0.14);
   overflow: hidden;
   font-family: var(--ui-font, system-ui, sans-serif);
   font-size: 14px;
@@ -1670,7 +1676,7 @@ html.is-extension-tool-window .ext-tool-root {
  * appearances (same data-theme keying as the pet-menu dark block; set by
  * useTheme() in the builtin tool hosts). */
 html.is-extension-tool-window[data-theme="dark"] .ext-tool-root {
-  border-color: rgba(226, 232, 248, 0.38);
+  border-color: rgba(226, 232, 248, 0.12);
 }
 
 /* True fullscreen: the frame fills the whole screen, so the popup's radius /
