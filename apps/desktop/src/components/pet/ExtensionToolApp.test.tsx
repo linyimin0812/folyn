@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, waitFor } from '@testing-library/react';
+import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
+import { invoke } from '@tauri-apps/api/core';
 
 // Mock the heavy builtin hosts (TranslationPanel / PetInbox + the
 // realm-mirror effects) so this test focuses purely on ExtensionToolApp's
@@ -157,5 +158,143 @@ describe('ExtensionToolApp', () => {
       'folyn-extension://localhost/carousel/index.html',
     );
     expect(container.querySelector('.translation-tool-host')).toBeNull();
+  });
+
+  describe('true fullscreen (extension_tool_set_fullscreen)', () => {
+    /** The fullscreen control, found by its localized (zh) aria-label. */
+    function fullscreenButton(container: HTMLElement): HTMLButtonElement {
+      const btn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="全屏"], button[aria-label="退出全屏"]',
+      );
+      expect(btn).toBeTruthy();
+      return btn!;
+    }
+
+    function seedThirdParty() {
+      seedToolPayload({
+        extensionId: 'carousel',
+        toolId: 'main',
+        entry: 'index.html',
+        title: 'Carousel',
+      });
+    }
+
+    // The control asks the Rust command for a TRUE fullscreen (current
+    // display, above the menu bar) — never tao's `toggleMaximize`, which on
+    // a borderless panel only fills the primary screen's work area.
+    it('invokes extension_tool_set_fullscreen and flips the icon/label', async () => {
+      seedThirdParty();
+      const { container } = render(<ExtensionToolApp />);
+
+      const enter = fullscreenButton(container);
+      expect(enter.getAttribute('aria-label')).toBe('全屏');
+      expect(enter.getAttribute('aria-pressed')).toBe('false');
+      expect(container.querySelector('.lucide-maximize-2')).toBeTruthy();
+
+      await act(async () => {
+        fireEvent.click(enter);
+      });
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_fullscreen', {
+        enabled: true,
+      });
+
+      const exit = fullscreenButton(container);
+      expect(exit.getAttribute('aria-label')).toBe('退出全屏');
+      expect(exit.getAttribute('aria-pressed')).toBe('true');
+      expect(container.querySelector('.lucide-minimize-2')).toBeTruthy();
+
+      await act(async () => {
+        fireEvent.click(exit);
+      });
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_fullscreen', {
+        enabled: false,
+      });
+      expect(fullscreenButton(container).getAttribute('aria-label')).toBe('全屏');
+    });
+
+    // Esc is two-step: leave fullscreen first, hide only on the second Esc.
+    it('Esc leaves fullscreen first, then hides on the second press', async () => {
+      seedThirdParty();
+      const { container } = render(<ExtensionToolApp />);
+
+      await act(async () => {
+        fireEvent.click(fullscreenButton(container));
+      });
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_fullscreen', {
+        enabled: true,
+      });
+
+      await act(async () => {
+        fireEvent.keyDown(document, { key: 'Escape' });
+      });
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_fullscreen', {
+        enabled: false,
+      });
+      expect(invoke).not.toHaveBeenCalledWith(
+        'hide_extension_tool_window',
+        expect.anything(),
+      );
+
+      await act(async () => {
+        fireEvent.keyDown(document, { key: 'Escape' });
+      });
+      expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', {
+        label: 'extension-tool-panel',
+      });
+    });
+
+    // Hiding while fullscreen must restore the windowed frame/level first —
+    // otherwise the next show is a fullscreen panel and the elevated
+    // (ScreenSaver) level would cover other apps' menu bars.
+    it('exits fullscreen before hiding the popup', async () => {
+      seedThirdParty();
+      const { container } = render(<ExtensionToolApp />);
+
+      await act(async () => {
+        fireEvent.click(fullscreenButton(container));
+      });
+      invoke.mockClear();
+
+      const closeBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="关闭"]',
+      );
+      expect(closeBtn).toBeTruthy();
+      await act(async () => {
+        fireEvent.click(closeBtn!);
+      });
+
+      const calls = invoke.mock.calls.map((c) => c[0]);
+      const exitAt = calls.indexOf('extension_tool_set_fullscreen');
+      const hideAt = calls.indexOf('hide_extension_tool_window');
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_fullscreen', {
+        enabled: false,
+      });
+      expect(hideAt).toBeGreaterThan(exitAt);
+    });
+
+    // Switching to another tool also leaves fullscreen.
+    it('exits fullscreen when a new tool payload arrives', async () => {
+      seedThirdParty();
+      const { container } = render(<ExtensionToolApp />);
+
+      await act(async () => {
+        fireEvent.click(fullscreenButton(container));
+      });
+      invoke.mockClear();
+
+      seedToolPayload({
+        extensionId: 'builtin:inbox',
+        toolId: 'inbox',
+        entry: 'builtin',
+        title: 'Inbox',
+      });
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('extension-tool-open'));
+      });
+
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_fullscreen', {
+        enabled: false,
+      });
+    });
   });
 });

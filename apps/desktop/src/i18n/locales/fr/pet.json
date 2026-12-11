@@ -77,5 +77,9 @@
       "message": "message",
       "event": "événement"
     }
+  },
+  "extensionTool": {
+    "fullscreen": "Plein écran",
+    "exitFullscreen": "Quitter le plein écran"
   }
 }

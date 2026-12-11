@@ -543,6 +543,11 @@ pub fn run() {
                     // panels (`pet_panel_hide`); reopen re-surfaces the same
                     // singleton window.
                     api.prevent_close();
+                    // Defensive: leave the popup's own (true) fullscreen
+                    // before hiding — a ScreenSaver-level panel would
+                    // otherwise keep covering other apps' menu bars.
+                    #[cfg(target_os = "macos")]
+                    commands::exit_extension_tool_fullscreen(app, label);
                     if fullscreen {
                         let app2 = app.clone();
                         let label2 = label.to_string();
@@ -780,6 +785,7 @@ pub fn run() {
             commands::hide_extension_tool_window,
             commands::extension_tool_lower_if_dialog,
             commands::extension_tool_restore_level,
+            commands::extension_tool_set_fullscreen,
             commands::get_last_extension_tool,
             commands::extension_tool_start_drag,
             commands::navigate_webview,

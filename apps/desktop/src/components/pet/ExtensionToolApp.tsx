@@ -35,14 +35,19 @@
  *    nonactivating panel key AND politely activates Folyn (no visible
  *    jump in float mode), so focus/blur events flow like the pet panel's.
  *    Not persisted across reopens.
- *  - maximize (放大): `toggleMaximize()` with the Square/Copy icon toggle;
+ *  - fullscreen (全屏): `extension_tool_set_fullscreen` — a TRUE fullscreen
+ *    that fills the CURRENT display and sits above the menu bar (tao's
+ *    `toggleMaximize` cannot do that on a borderless panel: primary screen
+ *    work area only). While fullscreen the titlebar stays visible (the only
+ *    way out) but the drag handle is inert;
  *  - close (×): `hide_extension_tool_window` — never destroyed, reopen
- *    re-surfaces the same window (pet-panel lifecycle);
- *  - Esc: document keydown → hide. Keyboard reaches this webview only
- *    while Folyn is the active app (macOS routing) — the surface's polite
- *    activation covers the opened-from-panel path. If focus is inside the
- *    sandboxed iframe the keystroke stays there; clicking the titlebar
- *    re-arms it.
+ *    re-surfaces the same window (pet-panel lifecycle); leaves fullscreen
+ *    first so the next show is a normal window;
+ *  - Esc: two-step — in fullscreen it leaves fullscreen, otherwise it hides
+ *    the popup. Keyboard reaches this webview only while Folyn is the active
+ *    app (macOS routing) — the surface's polite activation covers the
+ *    opened-from-panel path. If focus is inside the sandboxed iframe the
+ *    keystroke stays there; clicking the titlebar re-arms it.
  *
  * The tool payload arrives via Rust `webview.eval` — a DOM CustomEvent with
  * the payload on `window.__extensionToolOpen` (NOT the Tauri app-event
@@ -58,7 +63,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Pin, PinOff, Square, Copy } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { X, Pin, PinOff, Maximize2, Minimize2 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '@/utils/platform';
 import { extensionAssetUrl } from '@/services/extension-host/extensionUrl';
@@ -121,6 +127,42 @@ export function ExtensionToolApp() {
   const markOpened = useCallback(() => {
     openedAtRef.current = Date.now();
   }, []);
+
+  // True fullscreen (fills the CURRENT display, above the menu bar) — owned
+  // by the `extension_tool_set_fullscreen` command. tao's `toggleMaximize`
+  // is NOT used: on a borderless window it falls back to the primary
+  // screen's WORK AREA (menu bar/Dock excluded, secondary display ignored),
+  // and its simple-fullscreen sibling cannot cover the menu bar from the
+  // panel's Dock level. Ref + state so the mount-once Esc/blur listeners
+  // read fresh values.
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const isFullscreenRef = useRef(false);
+
+  /** Leave fullscreen if (and only if) we are in it. The Rust side restores
+   *  the saved frame/level/presentationOptions, so calling it when windowed
+   *  is harmless — but the guard avoids pointless IPC. */
+  const exitFullscreen = useCallback(async () => {
+    if (!isTauri() || !isFullscreenRef.current) return;
+    isFullscreenRef.current = false;
+    setIsFullscreen(false);
+    try {
+      await invoke('extension_tool_set_fullscreen', { enabled: false });
+    } catch (err) {
+      console.warn('[extension-tool] exit-fullscreen failed:', err);
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    if (!isTauri()) return;
+    const next = !isFullscreenRef.current;
+    try {
+      await invoke('extension_tool_set_fullscreen', { enabled: next });
+      isFullscreenRef.current = next;
+      setIsFullscreen(next);
+    } catch (err) {
+      console.warn('[extension-tool] toggle-fullscreen failed:', err);
+    }
+  }, []);
   // Pin (置顶): when pinned, blur (clicking another app) does NOT hide the
   // popup. Unpinned by default — clicking another app dismisses it; the pin
   // button keeps it up (e.g. diff-viewer side-by-side use). Kept as a
@@ -130,8 +172,8 @@ export function ExtensionToolApp() {
   // them.)
   const [isPinned, setIsPinned] = useState(false);
   const isPinnedRef = useRef(false);
-  // Drives the maximize button icon (Square = maximize, Copy = restore).
-  const [isMaximized, setIsMaximized] = useState(false);
+
+  const { t } = useTranslation();
 
   useEffect(() => {
     if (!isTauri()) return undefined;
@@ -145,6 +187,9 @@ export function ExtensionToolApp() {
        '__extensionToolOpen'
      ] as ExtensionToolOpenPayload | undefined;
      if (p) {
+        // Switching to another tool drops the popup out of true fullscreen
+        // first — the next show must be a normal window (R3).
+        void exitFullscreen();
         markOpened();
         setTool(p);
      }
@@ -185,33 +230,24 @@ export function ExtensionToolApp() {
      cancelled = true;
      window.removeEventListener('extension-tool-open', handler);
    };
-  }, [markOpened]);
+  }, [markOpened, exitFullscreen]);
 
   const close = useCallback(async () => {
     if (!isTauri()) return;
+    // Leave true fullscreen first so the next open is a normal window and
+    // no elevated (ScreenSaver-level) window survives the hide.
+    await exitFullscreen();
     await invoke('hide_extension_tool_window', { label: PANEL_LABEL }).catch(
       (err: unknown) => {
         console.warn('[extension-tool] hide failed:', err);
       },
     );
-  }, []);
+  }, [exitFullscreen]);
 
   const togglePin = useCallback(() => {
     const next = !isPinnedRef.current;
     isPinnedRef.current = next;
     setIsPinned(next);
-  }, []);
-
-  const toggleMaximize = useCallback(async () => {
-    if (!isTauri()) return;
-    try {
-      const { getCurrentWindow } = await import('@tauri-apps/api/window');
-      await getCurrentWindow().toggleMaximize();
-      const mx = await getCurrentWindow().isMaximized();
-      setIsMaximized(mx);
-    } catch (err) {
-      console.warn('[extension-tool] toggle-maximize failed:', err);
-    }
   }, []);
 
   // Unpinned blur-auto-hide: a user click on another app resigns key →
@@ -238,7 +274,10 @@ export function ExtensionToolApp() {
             void close();
           } else {
             // Pinned: no auto-hide, but the same dialog must not be covered
-            // — drop below it while it runs (restore on tauri://focus).
+            // — leave true fullscreen (a ScreenSaver-level window would sit
+            // above the dialog) and drop below it while it runs (restore on
+            // tauri://focus).
+            void exitFullscreen();
             void invoke('extension_tool_lower_if_dialog', { label: PANEL_LABEL }).catch(
               (err: unknown) => console.warn('[extension-tool] lower-if-dialog failed:', err),
             );
@@ -248,6 +287,10 @@ export function ExtensionToolApp() {
         // just ended, or any re-focus): float back to the Dock level.
         // Idempotent when the level was never lowered.
         const unFocusLocal = await listen('tauri://focus', () => {
+          // Never re-assert the Dock level while in TRUE fullscreen — the
+          // Rust command deliberately raised the window above the menu bar,
+          // and the Dock level would let the menu bar/Dock back over it.
+          if (isFullscreenRef.current) return;
           void invoke('extension_tool_restore_level', { label: PANEL_LABEL }).catch(
             (err: unknown) => console.warn('[extension-tool] restore level failed:', err),
           );
@@ -263,15 +306,20 @@ export function ExtensionToolApp() {
       unBlur?.();
       unFocus?.();
     };
-  }, [close]);
+  }, [close, exitFullscreen]);
 
-  // Esc dismisses the popup (pet-panel parity; see the header comment for
-  // the keyboard-routing caveats).
+  // Esc: two-step — in fullscreen the first Esc only leaves fullscreen (the
+  // next one hides the popup), so a user never loses the popup because they
+  // pressed Esc while it filled the screen.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        void close();
+        if (isFullscreenRef.current) {
+          void exitFullscreen();
+        } else {
+          void close();
+        }
       }
       // This realm is a separate webview — the main window's App.tsx Cmd/Ctrl+A
       // fallback (for native input/textarea) never fires here, and Tauri's Edit
@@ -287,7 +335,7 @@ export function ExtensionToolApp() {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [close]);
+  }, [close, exitFullscreen]);
 
   // ── Drag handle ──
   // Calls the custom `extension_tool_start_drag` command (NOT
@@ -300,6 +348,8 @@ export function ExtensionToolApp() {
   const headerPointerDown = useCallback(async (e: React.PointerEvent) => {
     if (e.button != null && e.button !== 0) return;
     if (!isTauri()) return;
+    // Fullscreen pins the window to the screen — dragging is disabled.
+    if (isFullscreenRef.current) return;
     // Re-assert the open-hand cursor at press time: the synthesized
     // mouseDown + performWindowDrag modal loop can reset the OS cursor to
     // the arrow — set it AFTER the drag loop returns too (the loop blocks
@@ -327,6 +377,8 @@ export function ExtensionToolApp() {
   // the CSS: on titlebar enter, set the OS cursor to the open hand via the
   // existing `pet_set_cursor` command; on leave, back to the arrow.
   const titlebarEnter = useCallback(() => {
+    // No grab affordance in fullscreen (the window cannot be dragged).
+    if (isFullscreenRef.current) return;
     void invoke('pet_set_cursor', { kind: 'grab' }).catch(() => {});
   }, []);
   const titlebarLeave = useCallback(() => {
@@ -345,7 +397,7 @@ export function ExtensionToolApp() {
     : undefined;
 
   return (
-    <div className="ext-tool-root">
+    <div className={`ext-tool-root${isFullscreen ? ' is-fullscreen' : ''}`}>
       <div
         className="ext-tool-titlebar"
         onPointerDown={headerPointerDown}
@@ -371,12 +423,21 @@ export function ExtensionToolApp() {
           </button>
           <button
             type="button"
-            className="ext-tool-ctrl"
-            aria-label={isMaximized ? '还原' : '放大'}
-            title={isMaximized ? '还原' : '放大'}
-            onClick={() => void toggleMaximize()}
+            className={`ext-tool-ctrl${isFullscreen ? ' is-active' : ''}`}
+            aria-label={
+              isFullscreen
+                ? t('pet:extensionTool.exitFullscreen')
+                : t('pet:extensionTool.fullscreen')
+            }
+            title={
+              isFullscreen
+                ? t('pet:extensionTool.exitFullscreen')
+                : t('pet:extensionTool.fullscreen')
+            }
+            aria-pressed={isFullscreen}
+            onClick={() => void toggleFullscreen()}
           >
-            {isMaximized ? <Copy size={13} /> : <Square size={13} />}
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
           <button
             type="button"

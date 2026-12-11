@@ -376,6 +376,40 @@ empirically proven to float over every app/Space:
 - **close**: never destroyed — the shell's X → `hide_extension_tool_window`;
   lib.rs CloseRequested for `extension-tool-*` (the panel matches the
   prefix) → `prevent_close` + hide; reopen re-surfaces the same window.
+- **fullscreen (全屏) = its OWN mode, not tao's** (`extension_tool_set_fullscreen`,
+  `commands/webview_commands.rs`; icon `Maximize2`→`Minimize2` in the
+  titlebar). Neither tao path works on this panel: `set_maximized` only
+  calls `zoom:` when the style mask has BOTH `Resizable` and `Titled`, so a
+  borderless window falls back to `NSScreen::mainScreen().visibleFrame`
+  (MAIN display's WORK AREA — no menu bar/Dock, secondary-display panel
+  jumps to the primary), and `set_simple_fullscreen` does set
+  `NSScreen.frame` but the window sits at Dock level (20) while the menu bar
+  is at main-menu level (≈24), so it physically cannot cover it (and its
+  `AutoHideMenuBar` only applies while Folyn is the ACTIVE app — this panel
+  is nonactivating). The command instead saves
+  `(frame, level, NSApp.presentationOptions)`, sets the frame to the CURRENT
+  screen's `NSScreen.frame` (`ns_window.screen()`, so a panel on a secondary
+  display fills that display), raises the level to
+  `kCGScreenSaverWindowLevelKey` (`pet_panel_macos::screen_saver_window_level`)
+  and ORs in `AutoHideDock | AutoHideMenuBar`. Idempotent: the saved triple
+  is written only on a real enter (already-fullscreen enter is a no-op) and
+  consumed only on a real exit — a double save would restore the fullscreen
+  frame as the "windowed" frame. Every exit path must restore it (elevated
+  level + app-global AutoHide* leaking = the popup covers every other app's
+  menu bar, Dock/menu bar auto-hide for the whole app): the toggle button,
+  Esc (two-step: leave fullscreen, THEN hide), iframe/React tool switch
+  (new payload), the pinned-blur path, `close()`,
+  `hide_extension_tool_window` (safety net for OS-initiated hides),
+  `extension_tool_lower_below_dialog_if_any` (a dialog would be unreachable
+  under a ScreenSaver-level window) and the lib.rs CloseRequested branch.
+  macOS only: AppKit is main-thread-only, the command dispatches via
+  `run_on_main_thread` and wraps the calls in `objc2::exception::catch`
+  (never abort); `exit_extension_tool_fullscreen` runs INLINE when it is
+  already on the main thread (a nested dispatch + blocking wait would
+  self-deadlock) and is synchronous for the same reason as
+  `extension_tool_restore_level`. Windows/Linux just call
+  `window.set_fullscreen(enabled)` (no level problem). No class swap, no new
+  ACL capability (custom invoke).
 
 Why the architecture is static-only (the day-long crash ledger, all
 2026-09-18, all on dynamically created windows):

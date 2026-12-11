@@ -115,6 +115,23 @@ pub fn backend_is_nspanel() -> bool {
     }
 }
 
+/// `CGWindowLevelForKey(kCGScreenSaverWindowLevelKey)` — the window level
+/// ABOVE the macOS menu bar (main-menu level ≈ 24). A window pinned at the
+/// Dock level (20) physically cannot cover the menu bar; raising it to this
+/// level is what makes a "fill the whole screen" fullscreen mode possible
+/// on a nonactivating panel. Used by `convert_window_to_floating_panel`
+/// (dynamic tool windows) and `extension_tool_set_fullscreen` (the
+/// extension tool popup's true fullscreen).
+pub fn screen_saver_window_level() -> isize {
+    extern "C" {
+        fn CGWindowLevelForKey(key: i32) -> i32;
+    }
+    const KCG_SCREENSAVER_WINDOW_LEVEL_KEY: i32 = 13;
+    // 64-bit `setLevel:` takes NSInteger — the `as isize` cast widens the
+    // i32 CG level (same cast as `reapply_pet_topmost` in `pet_window_mgmt`).
+    unsafe { CGWindowLevelForKey(KCG_SCREENSAVER_WINDOW_LEVEL_KEY) as isize }
+}
+
 /// Raise a dynamically-created Tauri window to the global floating tier so
 /// it appears over the frontmost app (including fullscreen apps) without
 /// activating Folyn. Used by `open_extension_tool_window` for sandbox
@@ -169,11 +186,6 @@ pub fn convert_window_to_floating_panel(
     use tauri_nspanel::objc2::msg_send;
     use tauri_nspanel::objc2::runtime::AnyObject;
 
-    extern "C" {
-        fn CGWindowLevelForKey(key: i32) -> i32;
-    }
-    const KCG_SCREENSAVER_WINDOW_LEVEL_KEY: i32 = 13;
-
     let Ok(ns_window) = window.ns_window() else {
         return false;
     };
@@ -182,9 +194,7 @@ pub fn convert_window_to_floating_panel(
         return false;
     }
     let applied = catch(AssertUnwindSafe(|| unsafe {
-        // 64-bit `setLevel:` takes NSInteger — the `as isize` cast widens
-        // the i32 CG level (same cast as `reapply_pet_topmost` in `pet_window_mgmt`).
-        let level = CGWindowLevelForKey(KCG_SCREENSAVER_WINDOW_LEVEL_KEY) as isize;
+        let level = screen_saver_window_level();
         let _: () = msg_send![ns, setLevel: level];
         const CB_CAN_JOIN_ALL_SPACES: isize = 1 << 0; // 1
         const CB_STATIONARY: isize = 1 << 4; // 16 — the load-bearing bit

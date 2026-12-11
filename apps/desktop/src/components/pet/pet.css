@@ -1646,6 +1646,14 @@ html.is-extension-tool-window[data-theme="dark"] .ext-tool-root {
   border-color: rgba(226, 232, 248, 0.38);
 }
 
+/* True fullscreen: the frame fills the whole screen, so the popup's radius /
+ * border would expose transparent corners (the desktop showing through)
+ * instead of reading as "this is the screen". */
+html.is-extension-tool-window .ext-tool-root.is-fullscreen {
+  border-radius: 0;
+  border: none;
+}
+
 html.is-extension-tool-window .ext-tool-titlebar {
   height: 36px;
   flex: 0 0 auto;
@@ -1670,6 +1678,12 @@ html.is-extension-tool-window .ext-tool-titlebar .ext-tool-controls {
  * default arrow mid-drag (the pet mascot has the same :active rule). */
 html.is-extension-tool-window .ext-tool-titlebar:active {
   cursor: grab;
+}
+/* Fullscreen pins the window to the screen — no drag affordance. */
+html.is-extension-tool-window .ext-tool-root.is-fullscreen .ext-tool-titlebar,
+html.is-extension-tool-window .ext-tool-root.is-fullscreen .ext-tool-titlebar:active,
+html.is-extension-tool-window .ext-tool-root.is-fullscreen .ext-tool-titlebar .ext-tool-controls {
+  cursor: default;
 }
 html.is-extension-tool-window .ext-tool-controls {
   display: flex;
