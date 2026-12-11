@@ -258,7 +258,7 @@ export const PET_PANEL_WIDTH = 720;
 /** Minimum panel width (matches `tauri.conf.json` `minWidth`).
  *  520 is the readability floor of the 7-column tile grid: below it the
  *  34px icons + 12px labels start colliding (and the search placeholder
- *  truncates). `minHeight` in `tauri.conf.json` is the compact height (360)
+ *  truncates). `minHeight` in `tauri.conf.json` is the compact height (332)
  *  — the window's only height. */
 export const PET_PANEL_MIN_WIDTH = 520;
 
@@ -273,15 +273,19 @@ export const PET_PANEL_MIN_WIDTH = 520;
  *
  * Budget, MEASURED on the real markup (headless Chrome at 720px wide, logical
  * points — every block in `pet.css` carries an explicit line-height so the sum
- * is deterministic):
- *   24 title bar + 56 search row = 80 header
+ * is deterministic; measured empty AND populated, identical both ways):
+ *   52 search row = 52 header          (NO title bar — PRD 12-11 R5 removed
+ *                                       the empty 24px drag strip, and the
+ *                                       search row's own padding is now the
+ *                                       window's drag region)
  *   + 14 compact top inset
  *   + 37 section head + 72 tile row              (最近使用)
- *   + 37 section head + 72 tile row              (已固定)
+ *   + 36 section head + 72 tile row              (已固定)
  *   + 39 footer
- *   = 345 of measured content (verified in a headless browser against the
- *     real markup, empty AND populated), + 15 bottom breathing room
- *   = 360. Anything above that is dead space at the card's bottom edge.
+ *   = 322 of measured content bottom (verified in a headless browser against
+ *     the real markup, empty AND populated — the footer's bottom edge lands
+ *     at y=322 from the card's top) + 10 bottom breathing room
+ *   = 332. Anything above that is dead space at the card's bottom edge.
  *
  * Three invariants keep it at zero (and keep the empty / populated states the
  * same height):
@@ -293,11 +297,11 @@ export const PET_PANEL_MIN_WIDTH = 520;
  *  - the footer is NOT pinned to the bottom (`margin-top: auto` there turns
  *    every unused pixel into a hole between the grid and the footer).
  * Keep this in sync with `pet.css` (`.pet-panel-compact` and up) and
- * `tauri.conf.json`'s `pet-panel.minHeight` (360 — the window must be able to
+ * `tauri.conf.json`'s `pet-panel.minHeight` (332 — the window must be able to
  * reach this height, and must never be allowed below it or the launcher
  * clips).
  */
-export const PET_PANEL_COMPACT_HEIGHT = 360;
+export const PET_PANEL_COMPACT_HEIGHT = 332;
 
 /** Gap between the pet window and the panel when the panel opens next to it. */
 export const PET_PANEL_GAP = 2;

@@ -112,9 +112,11 @@ const TILE_SELECTION_START: TileSelection = { row: 0, col: 0 };
  *    switch between the 最近使用 and 已固定 rows (empty rows are skipped), ↵
  *    opens the selected tool; Esc keeps its precedence above. With the query
  *    non-empty these keys belong to the results list.
- *  - Header title bar is the drag handle (left-button `onPointerDown` →
- *    `getCurrentWindow().startDragging()`); the search row inside it stops
- *    propagation so it never triggers a drag.
+ *  - The header is the drag handle (left-button `onPointerDown` →
+ *    `getCurrentWindow().startDragging()`). There is no separate title bar
+ *    any more: the search row's own padding (10px top, 18px sides) is the
+ *    drag strip, while the field inside it stops propagation so clicking the
+ *    input focuses it instead of dragging the window.
  *  - The window is `resizable: true` (edges are OS-draggable). Position and
  *    the WIDTH are persisted to `petStore` (`petPanelX/Y/Width`) via a periodic
  *    poll — the height is a layout constant, not a user choice.
@@ -122,8 +124,8 @@ const TILE_SELECTION_START: TileSelection = { row: 0, col: 0 };
  * The window itself is declared in `tauri.conf.json` with `visible:false`,
  * `alwaysOnTop:true`, `skipTaskbar:true`, `decorations:false`,
  * `transparent:false` (panel is opaque), `resizable:true`,
- * `minWidth:520`, `minHeight:360` (must fit the launcher's two tile rows — see
- * `PET_PANEL_COMPACT_HEIGHT`, which is exactly 360). Its capability file is
+ * `minWidth:520`, `minHeight:332` (must fit the launcher's two tile rows — see
+ * `PET_PANEL_COMPACT_HEIGHT`). Its capability file is
  * `capabilities/pet-panel.json` (grants `allow-start-dragging`,
  * `allow-outer-position`, etc.). The body background override lives in
  * `pet.css` (scoped via `is-pet-panel-window` on `<html>`).
@@ -1082,8 +1084,10 @@ export function PetPanelApp() {
 
   // ── Drag handle ──
   // Left-button pointerdown on the header starts a native window drag via
-  // `getCurrentWindow().startDragging()`. The header's interactive child (the
-  // search row) stops propagation so clicking it never triggers a drag. `core:window:allow-start-dragging` is granted in
+  // `getCurrentWindow().startDragging()`. The header's only interactive child
+  // is the search field, which stops propagation so clicking the input never
+  // triggers a drag (the search ROW's padding stays draggable — it is the
+  // panel's whole drag strip now that the title bar is gone). `core:window:allow-start-dragging` is granted in
   // `capabilities/pet-panel.json`. The `e.button == null` short-circuit lets
   // environments that don't surface a `button` property (e.g. jsdom tests)
   // still exercise the handler; real pointer events always carry `button` so
@@ -1100,7 +1104,9 @@ export function PetPanelApp() {
   }, []);
 
   const suppressDrag = useCallback((e: React.PointerEvent) => {
-    // Prevent the header drag handler from firing on the search row.
+    // Prevent the header drag handler from firing on the search field — the
+    // field must stay clickable / focusable. The row's surrounding padding is
+    // deliberately NOT suppressed: it is the panel's drag region.
     e.stopPropagation();
   }, []);
 
@@ -1113,21 +1119,19 @@ export function PetPanelApp() {
         onPointerDown={headerPointerDown}
         role="banner"
       >
-        {/* Title bar — the panel's 24px transparent drag region. Bubbles
-            pointerdown to the header's `headerPointerDown` →
-            `getCurrentWindow().startDragging()`. There are NO window controls
-            (no pin / full-screen / close / collapse): the panel dismisses via
-            Esc, blur, or the global-shortcut toggle, matching uTools'
-            chrome-free card (PRD 12-11 R6). */}
-        <div className="pet-panel-titlebar" />
         {/* Search row — the panel's one real focus target: a big borderless
             field (uTools-style) with a leading magnifier and nothing else.
-            The row is a drag-handle child (`suppressDrag` stops the input from
-            starting a drag). The recents live in the compact BODY (PRD
-            12-11), not here. Path mode has no hint capsule — typing `/`
-            still enters it (PRD 12-11 R6). */}
-        <div className="pet-panel-search-row" onPointerDown={suppressDrag}>
-          <div className="pet-panel-search-field">
+            There is NO title bar above it any more (it was an empty 24px
+            strip of dead space): the row's own padding is the drag strip, and
+            only the field inside it stops propagation (`suppressDrag`) so a
+            click on the input focuses it instead of dragging the window.
+            There are NO window controls (no pin / full-screen / close /
+            collapse): the panel dismisses via Esc, blur, or the global-
+            shortcut toggle, matching uTools' chrome-free card (PRD 12-11 R6).
+            The recents live in the compact BODY (PRD 12-11), not here. Path
+            mode has no hint capsule — typing `/` still enters it. */}
+        <div className="pet-panel-search-row">
+          <div className="pet-panel-search-field" onPointerDown={suppressDrag}>
             <Search size={17} className="pet-panel-search-mag" aria-hidden="true" />
             <input
               className="pet-panel-search-input"

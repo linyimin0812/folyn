@@ -141,7 +141,7 @@ describe('PetPanelApp', () => {
 
       // Hidden-window frame changes must not replace the user's choice.
       visible = false;
-      physicalSize = { width: 280, height: 360 };
+      physicalSize = { width: 280, height: 332 };
       await act(async () => { await persist(); });
       expect(usePetStore.getState().petPanelWidth).toBe(500);
     } finally {
@@ -238,7 +238,9 @@ describe('PetPanelApp', () => {
     const { container } = render(<PetPanelApp />);
     // The panel has ONE body (the launcher): no 收起 control, no embedded chat.
     expect(container.querySelectorAll('.pet-panel-ctrl')).toHaveLength(0);
-    expect(container.querySelector('.pet-panel-titlebar')).toBeTruthy();
+    // No title bar either (PRD 12-11 R5): the search row IS the header.
+    expect(container.querySelector('.pet-panel-titlebar')).toBeNull();
+    expect(container.querySelector('.pet-panel-header > .pet-panel-search-row')).toBeTruthy();
     await waitFor(() => expect(lastPanelSetSize()).toMatchObject({
       width: 600,
       height: PET_PANEL_COMPACT_HEIGHT,
@@ -396,12 +398,14 @@ describe('PetPanelApp', () => {
   });
 
   // ── No window controls (PRD 12-11 R6) ──
-  it('renders no pin / full-screen / close controls, only the drag strip', () => {
+  it('renders no pin / full-screen / close controls, and no title bar', () => {
     const { container } = render(<PetPanelApp />);
     expect(container.querySelectorAll('.pet-panel-ctrl')).toHaveLength(0);
     expect(container.querySelector('.pet-panel-ctrl-close')).toBeNull();
-    // The drag strip survives — it is the only window affordance left.
-    expect(container.querySelector('.pet-panel-titlebar')).toBeTruthy();
+    // The empty 24px drag strip is gone (PRD 12-11 R5) — the search row's own
+    // padding is the window's drag region now.
+    expect(container.querySelector('.pet-panel-titlebar')).toBeNull();
+    expect(container.querySelector('.pet-panel-search-row')).toBeTruthy();
   });
 
   // ── Outside-click auto-hide ──
@@ -456,11 +460,11 @@ describe('PetPanelApp', () => {
     await waitFor(() => expect(startDraggingMock).toHaveBeenCalledTimes(1));
   });
 
-  it('pointerdown on the title bar starts a native window drag', async () => {
+  it('pointerdown on the search row padding starts a native window drag', async () => {
     const { container } = render(<PetPanelApp />);
-    const titlebar = container.querySelector('.pet-panel-titlebar')!;
-    expect(titlebar).toBeTruthy();
-    await fireEvent.pointerDown(titlebar, { button: 0 });
+    const searchRow = container.querySelector('.pet-panel-search-row')!;
+    expect(searchRow).toBeTruthy();
+    await fireEvent.pointerDown(searchRow, { button: 0 });
     await waitFor(() => expect(startDraggingMock).toHaveBeenCalledTimes(1));
   });
 
@@ -476,11 +480,11 @@ describe('PetPanelApp', () => {
     expect(startDraggingMock).not.toHaveBeenCalled();
   });
 
-  it('pointerdown on a search row does NOT start a drag (stopPropagation)', async () => {
+  it('pointerdown on the search FIELD does NOT start a drag (stopPropagation)', async () => {
     render(<PetPanelApp />);
-    const searchRow = document.querySelector('.pet-panel-search-row')!;
-    expect(searchRow).toBeTruthy();
-    await fireEvent.pointerDown(searchRow, { button: 0 });
+    const searchField = document.querySelector('.pet-panel-search-field')!;
+    expect(searchField).toBeTruthy();
+    await fireEvent.pointerDown(searchField, { button: 0 });
     await Promise.resolve();
     expect(startDraggingMock).not.toHaveBeenCalled();
   });

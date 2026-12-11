@@ -247,8 +247,12 @@ describe('computePanelPosition', () => {
   });
 
   it('prioritizes visible content over avoiding the mascot when room is limited', () => {
-    const area = { x: 0, y: 0, width: 800, height: 700 };
-    const pos = computePanelPosition({ x: 340, y: 350 }, area, defaultSize);
+    // 380px-tall work area: the launcher (PET_PANEL_COMPACT_HEIGHT) fits, but
+    // there is no room for it ABOVE a pet whose icon top sits at y=254 (the
+    // preferred y would be 254 - gap - height < 0), so the clamp pins it to the
+    // work-area top. Visible content wins over the mascot gap.
+    const area = { x: 0, y: 0, width: 800, height: 380 };
+    const pos = computePanelPosition({ x: 340, y: 250 }, area, defaultSize);
     expect(pos.y).toBe(0);
     expect(pos.x).toBeGreaterThanOrEqual(0);
     expect(pos.x + PET_PANEL_WIDTH).toBeLessThanOrEqual(area.width);

@@ -348,52 +348,33 @@ html.is-pet-panel-window body {
    * would re-introduce the "window chrome" the uTools look removes. */
   background: transparent;
   flex-shrink: 0;
-  /* The header's `onPointerDown` (PetPanelApp.tsx) → startDragging, but
-   * only the top title-bar row is draggable — the search/tab rows below
-   * call `suppressDrag`, so their padding must NOT show a grab cursor
-   * (it would be misleading: clicking there doesn't move the panel).
-   * `cursor: grab` lives on `.pet-panel-titlebar` only. */
+  /* The header's `onPointerDown` (PetPanelApp.tsx) → startDragging. There is
+   * NO title-bar row: the only child is the search row, and its own padding
+   * (10px top, 18px sides, 12px bottom) is the drag strip. The field inside
+   * calls `suppressDrag`, and the input keeps its I-beam text cursor. */
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* Title bar — a 24px transparent drag strip. Bubbles its pointerdown to
- * the header's `headerPointerDown` → startDragging; the actions row inside
- * (the conditional 收起 button) calls `suppressDrag` so it never starts a
- * drag. There are NO window controls — uTools-style, the panel is one clean
- * card (PRD 12-11 R6); it dismisses via Esc / blur / shortcut toggle. */
-.pet-panel-titlebar {
-  /* 24px, invisible: uTools has no title bar, but the panel still needs a
-   * drag region. Keeping the row in flow (rather than overlaying it) means
-   * the drag strip never covers the search field, and the compact-height
-   * budget below stays deterministic. */
-  height: 24px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 8px;
-  background: transparent;
-  cursor: grab;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.pet-panel-titlebar:active {
-  cursor: grabbing;
-}
-
-/* Search row — uTools' big borderless field. 14/12 vertical padding + a 30px
- * field height = 56px, the single biggest block of the compact budget. */
+/* Search row — uTools' big borderless field. 10/12 vertical padding + a 30px
+ * field height = 52px header: the row sits flush at the top of the card (the
+ * 24px empty title bar it used to sit under is gone — PRD 12-11 R5). The
+ * row's own padding IS the window's drag region now. */
 .pet-panel-search-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 18px 12px;
+  padding: 10px 18px 12px;
+  cursor: grab;
 }
-/* Focus ring wrapper: the input itself has NO fill (uTools' field is bare
- * text on the card), so the visible focus affordance has to live on this
- * box. `margin-left: -8px` cancels the horizontal padding so the magnifier
- * still lines up with the section title at 18px. */
+.pet-panel-search-row:active {
+  cursor: grabbing;
+}
+/* Field wrapper: the input itself has NO fill (uTools' field is bare text on
+ * the card). `margin-left: -8px` cancels the horizontal padding so the
+ * magnifier still lines up with the section title at 18px. `cursor: auto`
+ * (not the row's `grab`) because this box is NOT a drag handle — clicking it
+ * focuses the input. */
 .pet-panel-search-field {
   position: relative;
   display: flex;
@@ -405,13 +386,11 @@ html.is-pet-panel-window body {
   padding: 0 8px;
   margin-left: -8px;
   border-radius: 8px;
-  transition: box-shadow 120ms ease;
-}
-.pet-panel-search-field:focus-within {
-  /* The search box is the panel's only focus target, so it keeps a visible
-   * ring: 1px accent edge + 4px accent glow (mirrors ChatInputBox). */
-  box-shadow: 0 0 0 1px var(--acc, #3a6ef0),
-    0 0 0 4px var(--accglow, rgba(58, 110, 240, 0.14));
+  cursor: auto;
+  /* NO focus affordance — deliberately. The focused field is bare: no ring,
+   * no glow, no fill, no underline; only the caret and the text change. This
+   * was an explicit USER request (PRD 12-11 R5), not an oversight — do not
+   * "fix" the missing `:focus-within` ring back in. */
 }
 .pet-panel-search-mag {
   flex-shrink: 0;
@@ -587,11 +566,13 @@ html.is-pet-panel-window body {
  * `PET_PANEL_COMPACT_HEIGHT`'s budget stays exact. Measured on the real
  * markup (headless Chrome, 720px wide):
  *
- *   24 title bar + 56 search row = 80 header
+ *   52 search row = 52 header        (no title bar — the search row's own
+ *                                     padding is the drag strip, PRD 12-11 R5)
  *   + 14 compact top + 37 section head + 72 tile row (最近使用)
- *   + 37 section head + 72 tile row (已固定) + 39 footer
- *   + 12 body bottom padding + 2 round-up
- *   = 365 → PET_PANEL_COMPACT_HEIGHT
+ *   + 36 section head + 72 tile row (已固定) + 39 footer
+ *   = 322 content bottom (the footer's bottom edge, measured from the card's
+ *     top) + the same ~10px bottom breathing room as before the title bar was
+ *     removed = 332 → PET_PANEL_COMPACT_HEIGHT.
  *
  * The blocks stack from the top and the height is sized to the content. Do
  * NOT pin the footer with `margin-top: auto`: that turns every surplus pixel
@@ -813,7 +794,7 @@ html.is-pet-panel-window body {
   align-items: center;
   /* 15 + 15 + 9 = 39 — the keyboard-hint line is now the footer's tallest
    * child (the 「💬 AI 对话」 button is gone: AI chat is a pinned tool tile),
-   * so the bottom padding absorbs the difference and the 360px height budget
+   * so the bottom padding absorbs the difference and the 332px height budget
    * stays exactly as measured. */
   padding: 15px 12px 9px;
   line-height: 15px;
@@ -1628,7 +1609,7 @@ html.is-extension-tool-window #root {
 /* ── ExtensionToolApp chrome (pet-panel title-bar semantics, themed) ──
  * The shell previously used hard-coded dark inline styles (#1e1e22 — read
  * as "black header" on a light theme). These classes use the same theme
- * variables as .pet-panel-root/.pet-panel-titlebar so the popup matches the
+ * variables as .pet-panel-root/.pet-panel-search-row so the popup matches the
  * pet panel in both appearances. Controls copy .pet-panel-ctrl exactly. */
 html.is-extension-tool-window .ext-tool-root {
   position: fixed;
