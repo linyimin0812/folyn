@@ -283,42 +283,52 @@ export const PET_PANEL_SIZE_VERSION = 2;
  *  34px icons + 12px labels start colliding (and the search placeholder
  *  truncates).
  *
- *  `minHeight` in `tauri.conf.json` is the compact height (256) — the window
+ *  `minHeight` in `tauri.conf.json` is the compact height (360) — the window
  *  must be able to shrink to `PET_PANEL_COMPACT_HEIGHT`, so the chat minimum
  *  can't be the window's minimum. `PET_PANEL_MIN_HEIGHT` only floors a
- *  user-saved chat height. */
+ *  user-saved chat height, and it MUST stay **above** the compact frame: the
+ *  persist poll uses it to tell a chat frame from the compact launcher (see
+ *  PetPanelApp), so the two ranges must never overlap. */
 export const PET_PANEL_MIN_WIDTH = 520;
-export const PET_PANEL_MIN_HEIGHT = 360;
+export const PET_PANEL_MIN_HEIGHT = 400;
 
 /**
  * Height of the panel's default COMPACT state — the uTools-style home (PRD
  * 12-11): big borderless search field, 「最近使用」section head with
- * 「全部扩展 ›」, one 7-column row of icon tiles, and a footer with the
- * keyboard hints. The panel opens at this height and only reaches the saved
- * chat height (`petPanelHeight`) when the user expands it, so this constant
- * is never persisted — see the persist-poll guard in PetPanelApp (compact
- * height must not clobber the chat size).
+ * 「全部扩展 ›」, one 7-column row of icon tiles, 「已固定」section head, one
+ * 7-column row of pinned tiles (a one-line hint while there are no pins), and
+ * a footer with the keyboard hints. The panel opens at this height and only
+ * reaches the saved chat height (`petPanelHeight`) when the user expands it,
+ * so this constant is never persisted — see the persist-poll guard in
+ * PetPanelApp (compact height must not clobber the chat size).
  *
  * Budget, MEASURED on the real markup (headless Chrome at 720px wide, logical
  * points — every block in `pet.css` carries an explicit line-height so the sum
  * is deterministic):
  *   24 title bar + 56 search row = 80 header
- *   + 14 compact top inset + 37 section head + 72 tile row + 39 footer = 162
- *   + 12 body bottom padding + 2 round-up
- *   = 256 of content, i.e. zero dead space.
+ *   + 14 compact top inset
+ *   + 37 section head + 72 tile row              (最近使用)
+ *   + 37 section head + 72 tile row              (已固定)
+ *   + 39 footer
+ *   = 345 of measured content (verified in a headless browser against the
+ *     real markup, empty AND populated), + 15 bottom breathing room
+ *   = 360. Anything above that is dead space at the card's bottom edge.
  *
- * Two invariants keep it at zero:
- *  - the tile grid keeps `min-height: 72px` even with no recents (the hint
- *    line replaces the tiles inside the SAME row), so the first-launch state
- *    is not a shorter window with a void under the footer;
+ * Three invariants keep it at zero (and keep the empty / populated states the
+ * same height):
+ *  - BOTH tile grids keep `min-height: 72px` even when empty (the hint line
+ *    replaces the tiles inside the SAME row), so the first-launch state is not
+ *    a shorter window that jumps when the first pin / recent arrives;
+ *  - the 已固定 section head is rendered even with no pins — it is what makes
+ *    the hover-to-pin affordance discoverable;
  *  - the footer is NOT pinned to the bottom (`margin-top: auto` there turns
  *    every unused pixel into a hole between the grid and the footer).
  * Keep this in sync with `pet.css` (`.pet-panel-compact` and up) and
- * `tauri.conf.json`'s `pet-panel.minHeight` (256 — the window must be able to
+ * `tauri.conf.json`'s `pet-panel.minHeight` (360 — the window must be able to
  * reach this height, and must never be allowed below it or the launcher
  * clips).
  */
-export const PET_PANEL_COMPACT_HEIGHT = 256;
+export const PET_PANEL_COMPACT_HEIGHT = 360;
 
 /** Gap between the pet window and the panel when the panel opens next to it. */
 export const PET_PANEL_GAP = 2;

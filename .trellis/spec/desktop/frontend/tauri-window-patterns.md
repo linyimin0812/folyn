@@ -640,7 +640,7 @@ area rect and the scale factor.
     "label": "pet-panel",
     "url": "/#/pet-panel",
     "width": 720, "height": 620,
-    "minWidth": 520, "minHeight": 256,
+    "minWidth": 520, "minHeight": 360,
     "resizable": true,
     "decorations": false,
     "transparent": true,
@@ -652,7 +652,7 @@ area rect and the scale factor.
     "dragDropEnabled": false
   }
   ```
-  `minHeight` MUST stay at or below `PET_PANEL_COMPACT_HEIGHT` (256) — the panel opens
+  `minHeight` MUST stay at or below `PET_PANEL_COMPACT_HEIGHT` (360) — the panel opens
   in its compact launcher state, and a larger window minimum makes the OS refuse the
   compact frame (see "Mode-dependent panel height" below).
 - Frontend route switch in `main.tsx` (extends the `#/pet` switch — one hash route per secondary
@@ -924,8 +924,9 @@ area rect and the scale factor.
   alone turns every teardown into an unhandled promise rejection in the console.
 - **Mode-dependent panel height (compact launcher ⇄ chat)**: the panel opens on a
   COMPACT launcher (big borderless search field + one 7-column row of 最近使用 icon
-  tiles + 「全部扩展 ›」 + a footer with the keyboard hints) at
-  `PET_PANEL_COMPACT_HEIGHT` (256 — content-fit, zero dead space), and expands the SAME
+  tiles + a 已固定 section head and its one 7-column row of pinned tiles + 「全部扩展 ›」
+  + a footer with the keyboard hints) at `PET_PANEL_COMPACT_HEIGHT` (360 — content-fit,
+  zero dead space), and expands the SAME
   window into the embedded chat on demand (PRD 12-11-pet-panel-utools-look). Both modes
   share one width, so the two cannot be sized independently. Height is therefore a **user choice only in
   chat mode**; in compact mode it is a layout constant. Three rules follow, and all three
@@ -938,7 +939,7 @@ area rect and the scale factor.
      the chat is expanded, plus a floor (`h >= PET_PANEL_MIN_HEIGHT`) — the open gesture
      resizes the hidden window to the compact frame BEFORE `pet://panel-fade-in` clears the
      expanded flag, so a poll tick landing in that window still reads `expanded === true`
-     with a ~256px frame. Without the floor that tick permanently shrinks the saved chat
+     with a ~360px frame. Without the floor that tick permanently shrinks the saved chat
      height. Width is persisted in both modes. `isProgrammaticResizeRef` additionally
      brackets the expand/collapse resize, like `isMaximizedRef` brackets the zoomed frame.
   3. **Expanding clamps, it does not re-anchor.** `resizePetPanelKeepingPosition` reads the
@@ -948,6 +949,20 @@ area rect and the scale factor.
      teleport it back to the mascot.
   Reset lives in the `pet://panel-fade-in` handler (query + expanded state + its ref) because
   the webview persists across shows — nothing else would return it to the launcher.
+- **Pinned section: the pin MUST be a sibling of the tile `<button>`.** The compact body has
+  two one-row tile grids (最近使用 / 已固定) with a hover-revealed pin in each tile's top-right
+  corner. HTML forbids nested interactive content, so the pin cannot live inside the tile
+  button — both are siblings inside `.pet-panel-tile-wrap` (`position: relative`, the
+  hover/`:focus-within` reveal target), making the grid's direct child the wrapper instead of
+  `.pet-panel-tile`. Two consequences: the pin's `onClick` calls `stopPropagation()` (never
+  open the tool), and the grid keyboard's `↵` guard (`target.closest('button')` → do not
+  hijack) is what makes `↵` on a focused pin toggle instead of opening the selected tile.
+  The keyboard cursor is a **two-row model** (`TileSelection {row, col}` → row = section index,
+  empty sections are skipped, `↑↓` switch rows with the column clamped). `pinnedExtensionIds`
+  is a fixed-order persisted list capped at one row (7); at the cap the pin is HIDDEN on
+  unpinned tiles (simplest, non-misleading) while unpinning stays available. Unresolvable
+  pinned ids (disabled / uninstalled) are filtered at RENDER time only — never deleted from
+  storage, so re-enabling restores the original slot.
 - **Base**: the panel is a normal opaque window — `core:default` covers `invoke`/`listen`; only
   `core:event:allow-emit` must be added on top for the launcher's `emit`.
 - **Bad**: calling `getCurrentWindow().show()` from the panel frontend without granting

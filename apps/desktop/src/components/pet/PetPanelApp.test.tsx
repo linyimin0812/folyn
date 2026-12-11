@@ -989,14 +989,20 @@ describe('PetPanelApp', () => {
   });
 });
 
-// ── 最近使用 tile grid (PRD 12-11-pet-panel-utools-look) ──
+// ── compact launcher tile grids (PRD 12-11-pet-panel-utools-look +
+//    12-11-pet-panel-pinned-extensions) ──
 // The compact launcher is a uTools-style home: a 「最近使用」section head with
-// 「全部扩展 ›」, ONE row of up to 7 icon tiles (34px icon + 12px label), and
-// a footer with the keyboard hints. Tiles re-open a tool through the same
+// 「全部扩展 ›」, ONE row of up to 7 icon tiles (34px icon + 12px label), a
+// 「已固定」section head and ONE row of up to 7 pinned tiles, and a footer with
+// the keyboard hints. Tiles re-open a tool through the same
 // open-extension-tool path as a picked search row; the grid cursor is the
 // panel's own keyboard model (is-selected), independent of DOM focus.
+// The pin is a SIBLING of the tile button inside `.pet-panel-tile-wrap` (HTML
+// forbids nested buttons), so `.pet-panel-tile` still selects one button per
+// tile — the pin is `.pet-panel-tile-pin`.
 describe('compact launcher tile grid', () => {
   const prevRecents = usePetStore.getState().recentExtensionIds;
+  const prevPinned = usePetStore.getState().pinnedExtensionIds;
   const prevRows = useExtensionStore.getState().rows;
   const prevTree = useVaultStore.getState().fileTree;
 
@@ -1028,7 +1034,7 @@ describe('compact launcher tile grid', () => {
   });
 
   afterEach(() => {
-    usePetStore.setState({ recentExtensionIds: prevRecents });
+    usePetStore.setState({ recentExtensionIds: prevRecents, pinnedExtensionIds: prevPinned });
     useExtensionStore.setState({ rows: prevRows });
     useVaultStore.setState({ fileTree: prevTree });
   });
@@ -1047,8 +1053,11 @@ describe('compact launcher tile grid', () => {
     expect(container.querySelector('.pet-panel-tile-grid')?.getAttribute('role')).toBe('group');
     // The first tile is the grid cursor by default.
     expect(tiles[0].classList.contains('is-selected')).toBe(true);
-    // No recents hint when there is something to show.
-    expect(container.querySelector('.pet-panel-compact-hint')).toBeNull();
+    // No recents hint when there is something to show — the only hint left is
+    // the 已固定 section's (empty) teach-the-affordance line.
+    expect(container.querySelectorAll('.pet-panel-tile-grid.is-empty')).toHaveLength(1);
+    expect(container.querySelector('.pet-panel-tile-grid.is-empty .pet-panel-compact-hint')!.textContent)
+      .toContain('悬停图标可把扩展固定到这里');
   });
 
   it('caps the grid at one row of 7 tiles (older entries go through 全部扩展)', () => {
@@ -1119,43 +1128,68 @@ describe('compact launcher tile grid', () => {
     );
   });
 
-  it('arrow keys move the grid cursor and Enter opens the selected tile', async () => {
-    usePetStore.setState({ recentExtensionIds: ['a', 'b', 'c'] });
+  it('arrow keys move inside a row, ↑↓ switch rows, Enter opens the selected tile', async () => {
+    usePetStore.setState({
+      recentExtensionIds: ['a', 'b', 'c'],
+      pinnedExtensionIds: ['p'],
+    });
     useExtensionStore.setState({
-      rows: [extRow('a', 'Alpha'), extRow('b', 'Beta'), extRow('c', 'Gamma')],
+      rows: [
+        extRow('a', 'Alpha'),
+        extRow('b', 'Beta'),
+        extRow('c', 'Gamma'),
+        extRow('p', 'Pinned'),
+      ],
     });
     const { container } = render(<PetPanelApp />);
+    // Tile order in the DOM is 最近使用 row, then 已固定 row.
     const tiles = () => Array.from(container.querySelectorAll('.pet-panel-tile'));
     const selected = () => tiles().findIndex((t) => t.classList.contains('is-selected'));
+    expect(tiles()).toHaveLength(4);
     expect(selected()).toBe(0);
 
-    // → walks right and clamps at the last tile; ← walks back. The grid is
-    // row-major (±7 per row), so on the single-row launcher ↓ has no row below
-    // (stays put) while ↑ jumps to the same column in the row above, which
-    // clamps to the first tile.
+    // ←/→ clamp inside the current (最近使用) row — ↑↓ are the row switch, so
+    // hitting the right edge must NOT wrap to the 已固定 row above/below.
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(selected()).toBe(1);
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(selected()).toBe(2);
     fireEvent.keyDown(document, { key: 'ArrowRight' });
-    expect(selected()).toBe(2); // clamped at the last tile
-    fireEvent.keyDown(document, { key: 'ArrowDown' });
-    expect(selected()).toBe(2); // no row below
-    fireEvent.keyDown(document, { key: 'ArrowUp' });
-    expect(selected()).toBe(0); // row above, same column → clamped into row 0
-    fireEvent.keyDown(document, { key: 'ArrowRight' });
-    expect(selected()).toBe(1);
+    expect(selected()).toBe(2); // clamped at the last tile of the row
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
-    expect(selected()).toBe(0);
-    fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(selected()).toBe(1);
 
-    // ↵ opens the highlighted tile.
+    // ↓ switches to the 已固定 row and clamps the column to its length (1
+    // tile → column 0). ↑ goes back and clamps into the recents row.
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    expect(selected()).toBe(3);
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    expect(selected()).toBe(3); // last row — no row below
+    // ↑ returns to 最近使用; the column was clamped to 0 on the 1-tile row, so
+    // the cursor lands on the first tile of that row (column 0), NOT on the
+    // column it came from before the clamp.
+    fireEvent.keyDown(document, { key: 'ArrowUp' });
+    expect(selected()).toBe(0);
+    fireEvent.keyDown(document, { key: 'ArrowUp' });
+    expect(selected()).toBe(0); // first row — no row above
+
+    // ↵ opens the highlighted tile of whichever row the cursor is on.
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(selected()).toBe(1);
     fireEvent.keyDown(document, { key: 'Enter' });
     await waitFor(() =>
       expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
         action: 'open-extension-tool',
         extensionId: 'b',
+      }),
+    );
+    emitMock.mockClear();
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    fireEvent.keyDown(document, { key: 'Enter' });
+    await waitFor(() =>
+      expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+        action: 'open-extension-tool',
+        extensionId: 'p',
       }),
     );
   });
@@ -1243,10 +1277,119 @@ describe('compact launcher tile grid', () => {
     usePetStore.setState({ recentExtensionIds: [] });
     const { container } = render(<PetPanelApp />);
     expect(container.querySelector('.pet-panel-tile')).toBeNull();
-    expect(container.querySelector('.pet-panel-tile-grid.is-empty')).toBeTruthy();
-    expect(container.querySelector('.pet-panel-compact-hint')!.textContent).toContain(
+    // BOTH sections are empty, so both grids keep their row height and show
+    // their own hint (the panel must not shrink or jump between states).
+    const emptyGrids = container.querySelectorAll('.pet-panel-tile-grid.is-empty');
+    expect(emptyGrids).toHaveLength(2);
+    expect(emptyGrids[0].querySelector('.pet-panel-compact-hint')!.textContent).toContain(
       '最近使用的扩展会出现在这里',
     );
+    expect(emptyGrids[1].querySelector('.pet-panel-compact-hint')!.textContent).toContain(
+      '悬停图标可把扩展固定到这里',
+    );
+  });
+
+  // ── 已固定 section (PRD 12-11-pet-panel-pinned-extensions) ──
+  it('renders the 已固定 section head + one tile per pinned tool', () => {
+    usePetStore.setState({
+      recentExtensionIds: ['builtin:inbox'],
+      pinnedExtensionIds: ['builtin:translation', 'carousel'],
+    });
+    useExtensionStore.setState({ rows: [builtinTranslationRow, extRow('carousel', 'Carousel')] });
+    const { container } = render(<PetPanelApp />);
+    const titles = Array.from(container.querySelectorAll('.pet-panel-section-title')).map(
+      (el) => el.textContent,
+    );
+    // The pinned section head exists even though the recents head is the first.
+    expect(titles).toEqual(['最近使用', '已固定']);
+    const grids = container.querySelectorAll('.pet-panel-tile-grid');
+    // Grid order: 最近使用, then 已固定.
+    expect(grids).toHaveLength(2);
+    const pinnedGrid = grids[1];
+    expect(pinnedGrid.getAttribute('role')).toBe('group');
+    expect(pinnedGrid.getAttribute('aria-label')).toBe('已固定');
+    const pinnedTiles = pinnedGrid.querySelectorAll('.pet-panel-tile');
+    expect(pinnedTiles).toHaveLength(2);
+    expect(pinnedTiles[0].textContent).toContain('翻译');
+    expect(pinnedTiles[1].textContent).toContain('Carousel');
+    // Pinned tiles carry the always-visible, filled pin.
+    expect(pinnedGrid.querySelectorAll('.pet-panel-tile-pin.is-pinned')).toHaveLength(2);
+    // The recents tile of a pinned tool also shows the pinned state, so pinning
+    // from 最近使用 lights up immediately.
+    expect(
+      container.querySelector('.pet-panel-tile-grid .pet-panel-tile-pin.is-pinned'),
+    ).toBeTruthy();
+  });
+
+  it('filters unresolvable pinned tools out of the grid but keeps them stored', () => {
+    usePetStore.setState({
+      recentExtensionIds: [],
+      pinnedExtensionIds: ['carousel', 'builtin:inbox'],
+    });
+    useExtensionStore.setState({
+      rows: [
+        {
+          ...extRow('carousel', 'Carousel'),
+          entry: { ...extRow('carousel', 'Carousel').entry, enabled: false },
+        },
+      ],
+    });
+    const { container } = render(<PetPanelApp />);
+    const pinnedGrid = container.querySelectorAll('.pet-panel-tile-grid')[1];
+    const tiles = pinnedGrid.querySelectorAll('.pet-panel-tile');
+    // The disabled third-party extension is skipped for display…
+    expect(tiles).toHaveLength(1);
+    expect(tiles[0].textContent).toContain('收件箱');
+    // …but the persisted pin survives, so re-enabling restores its slot.
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['carousel', 'builtin:inbox']);
+  });
+
+  it('clicking a pin toggles the pinned list and never opens the tool', async () => {
+    usePetStore.setState({ recentExtensionIds: ['a'], pinnedExtensionIds: [] });
+    useExtensionStore.setState({ rows: [extRow('a', 'Alpha')] });
+    const { container } = render(<PetPanelApp />);
+    emitMock.mockClear();
+    const pin = container.querySelector<HTMLButtonElement>('.pet-panel-tile-pin')!;
+    expect(pin.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pin);
+    // Pinned, and the close/or open hand-off never ran.
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['a']);
+    expect(container.querySelector('.pet-panel-root')!.className).not.toContain('is-closing');
+    await Promise.resolve();
+    expect(emitMock).not.toHaveBeenCalledWith('pet://menu-action', expect.anything());
+    // Clicking the (now filled) pin again unpins.
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.pet-panel-tile-pin')!);
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual([]);
+  });
+
+  it('Enter on a focused pin toggles the pin instead of opening the tile', async () => {
+    usePetStore.setState({ recentExtensionIds: ['a'], pinnedExtensionIds: [] });
+    useExtensionStore.setState({ rows: [extRow('a', 'Alpha')] });
+    const { container } = render(<PetPanelApp />);
+    emitMock.mockClear();
+    const pin = container.querySelector<HTMLButtonElement>('.pet-panel-tile-pin')!;
+    // The native activation of a focused button is what should run — the grid
+    // keyboard must not hijack ↵ (existing `target.closest('button')` guard).
+    fireEvent.click(pin);
+    fireEvent.keyDown(pin, { key: 'Enter' });
+    await Promise.resolve();
+    expect(emitMock).not.toHaveBeenCalledWith('pet://menu-action', expect.anything());
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['a']);
+  });
+
+  it('hides the pin on unpinned tiles once the 已固定 row is full', () => {
+    const pinnedIds = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+    usePetStore.setState({ recentExtensionIds: ['a'], pinnedExtensionIds: pinnedIds });
+    useExtensionStore.setState({
+      rows: [extRow('a', 'Alpha'), ...pinnedIds.map((id) => extRow(id, id))],
+    });
+    const { container } = render(<PetPanelApp />);
+    const recentsGrid = container.querySelectorAll('.pet-panel-tile-grid')[0];
+    // The unpinned recents tile gets no pin at all (hidden, not disabled-dead)…
+    expect(recentsGrid.querySelectorAll('.pet-panel-tile-pin')).toHaveLength(0);
+    // …while every pinned tile keeps its unpin control.
+    const pinnedGrid = container.querySelectorAll('.pet-panel-tile-grid')[1];
+    expect(pinnedGrid.querySelectorAll('.pet-panel-tile-pin.is-pinned')).toHaveLength(7);
   });
 });
 

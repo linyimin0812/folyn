@@ -657,16 +657,17 @@ html.is-pet-panel-window body {
 }
 
 /* ── Compact launcher body (the panel's default state, PRD 12-11) ──
- * uTools-style home: section head (最近使用 + 「全部扩展 ›」), a 7-column grid
- * of icon tiles, and a footer with the keyboard hints + the 「💬 AI 对话」
- * entry. Everything carries an EXPLICIT height/line-height so
- * `PET_PANEL_COMPACT_HEIGHT`'s budget stays exact. Measured on the real
+ * uTools-style home: TWO sections (最近使用 with 「全部扩展 ›」, then 已固定),
+ * each a 7-column grid of icon tiles, and a footer with the keyboard hints +
+ * the 「💬 AI 对话」 entry. Everything carries an EXPLICIT height/line-height
+ * so `PET_PANEL_COMPACT_HEIGHT`'s budget stays exact. Measured on the real
  * markup (headless Chrome, 720px wide):
  *
  *   24 title bar + 56 search row = 80 header
- *   + 14 compact top + 37 section head + 72 tile row + 39 footer = 162 body
+ *   + 14 compact top + 37 section head + 72 tile row (最近使用)
+ *   + 37 section head + 72 tile row (已固定) + 39 footer = 271 body
  *   + 12 body bottom padding + 2 round-up
- *   = 256 → PET_PANEL_COMPACT_HEIGHT
+ *   = 365 → PET_PANEL_COMPACT_HEIGHT
  *
  * The blocks stack from the top and the height is sized to the content. Do
  * NOT pin the footer with `margin-top: auto`: that turns every surplus pixel
@@ -721,10 +722,11 @@ html.is-pet-panel-window body {
   font-size: 14px;
   line-height: 1;
 }
-/* One row of up to 7 tiles. `min-height` covers the tile height (71px + 1px
- * round-up) so the NO-RECENTS state (a single hint line in place of the grid)
- * keeps the exact same frame — otherwise the window would carry ~72px of dead
- * space under the footer on first launch. */
+/* One row of up to 7 tiles — BOTH sections (最近使用 and 已固定) use this.
+ * `min-height` covers the tile height (71px + 1px round-up) so the EMPTY state
+ * (a single hint line in place of the tiles) keeps the exact same frame: the
+ * launcher's height is a constant, and an empty section must not turn into
+ * either a hole or a shorter window that jumps when the first item arrives. */
 .pet-panel-tile-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -737,8 +739,23 @@ html.is-pet-panel-window body {
   align-items: center;
   justify-items: center;
 }
+/* Tile wrapper — grid item + positioning context for the pin.
+ * The pin is a SIBLING of the tile <button>, never its child: HTML forbids
+ * nested interactive content (a button inside a button is dropped or makes the
+ * inner click activate the outer one). So the grid's direct child is this
+ * wrapper, and the pin is absolutely positioned in its top-right corner. */
+.pet-panel-tile-wrap {
+  position: relative;
+  min-width: 0;
+}
 .pet-panel-tile {
   appearance: none;
+  /* The grid item is now `.pet-panel-tile-wrap` (the tile needs a sibling pin
+   * button — buttons cannot nest), so the wrap is what stretches to the cell.
+   * A `<button>` keeps its intrinsic width even as a block/flex box, so the
+   * tile has to claim the wrap's full width explicitly or it shrink-wraps to
+   * icon+padding (46px) and the pin drifts out to the cell's right edge. */
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -777,6 +794,51 @@ html.is-pet-panel-window body {
 .pet-panel-tile:focus-visible {
   outline: 2px solid var(--acc, #3a6ef0);
   outline-offset: -2px;
+}
+/* Pin affordance (PRD 12-11-pet-panel-pinned-extensions). Hidden until the
+ * wrapper is hovered / focused, so a grid of 7 tiles stays clean; once pinned
+ * it is ALWAYS visible and accent-filled (a pin you can only see on hover
+ * reads as "not pinned"). 120ms opacity only — no motion, so
+ * `prefers-reduced-motion` needs no additional rule. */
+.pet-panel-tile-pin {
+  appearance: none;
+  position: absolute;
+  /* Inset past the tile's 12px corner radius so the glyph reads as sitting
+   * ON the tile rather than clipping its rounded edge. */
+  top: 2px;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 20px hit area around the 12px glyph — a 12px target is too small to hit
+   * reliably in a dense grid. */
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t3, #9aa1b2);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+}
+.pet-panel-tile-wrap:hover .pet-panel-tile-pin,
+.pet-panel-tile-wrap:focus-within .pet-panel-tile-pin {
+  opacity: 1;
+}
+.pet-panel-tile-pin:hover {
+  background: var(--hov, #eef0f5);
+  color: var(--t2, #5a6275);
+}
+.pet-panel-tile-pin:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--acc, #3a6ef0);
+  outline-offset: -1px;
+}
+.pet-panel-tile-pin.is-pinned {
+  opacity: 1;
+  color: var(--acc, #3a6ef0);
 }
 .pet-panel-tile-icon {
   display: flex;

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { usePetStore } from './petStore';
+import { usePetStore, PINNED_EXTENSIONS_MAX } from './petStore';
 import { storageClient } from '@/utils/storageClient';
 import { markSettingsHydrated } from './settingsPersistence';
 import { PET_SIZE_VERSION, PET_SIZE_DEFAULT } from '@/components/pet/petPosition';
@@ -308,5 +308,93 @@ describe('usePetStore.recordRecentExtension', () => {
     // key is dropped from pet.json on the next persist.
     usePetStore.getState().hydrate({ recentExtensions: ['md', 'png'] });
     expect(usePetStore.getState().recentExtensionIds).toEqual([]);
+  });
+});
+
+// ── togglePinnedExtension (PRD 12-11-pet-panel-pinned-extensions) ──
+// The 已固定 tile row. Unlike the MRU this is a FIXED-ORDER list (append, no
+// move-to-front) capped at one grid row: unpinning is always allowed, pinning
+// past the cap is a no-op (the UI hides the pin entry point at the cap).
+describe('usePetStore.togglePinnedExtension', () => {
+  beforeEach(() => {
+    usePetStore.setState({ pinnedExtensionIds: [] });
+  });
+
+  it('appends a new id in user order (no move-to-front)', () => {
+    usePetStore.getState().togglePinnedExtension('builtin:translation');
+    usePetStore.getState().togglePinnedExtension('carousel');
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual([
+      'builtin:translation',
+      'carousel',
+    ]);
+    // Pinning something twice unpins it — never a silent re-append.
+    usePetStore.getState().togglePinnedExtension('builtin:translation');
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['carousel']);
+    usePetStore.getState().togglePinnedExtension('builtin:translation');
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual([
+      'carousel',
+      'builtin:translation',
+    ]);
+  });
+
+  it('trims the id and ignores empty input', () => {
+    usePetStore.getState().togglePinnedExtension('  carousel ');
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['carousel']);
+    usePetStore.getState().togglePinnedExtension('');
+    usePetStore.getState().togglePinnedExtension('   ');
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['carousel']);
+  });
+
+  it('caps pinning at PINNED_EXTENSIONS_MAX but always allows unpinning', () => {
+    for (let i = 1; i <= PINNED_EXTENSIONS_MAX; i++) {
+      usePetStore.getState().togglePinnedExtension(`ext${i}`);
+    }
+    expect(usePetStore.getState().pinnedExtensionIds).toHaveLength(PINNED_EXTENSIONS_MAX);
+
+    const setSpy = vi.spyOn(storageClient, 'set');
+    usePetStore.getState().togglePinnedExtension('ext8');
+    // No-op, and no persist write for a refused pin.
+    expect(usePetStore.getState().pinnedExtensionIds).toHaveLength(PINNED_EXTENSIONS_MAX);
+    expect(usePetStore.getState().pinnedExtensionIds).not.toContain('ext8');
+    expect(setSpy).not.toHaveBeenCalled();
+    setSpy.mockRestore();
+
+    // A full row is not a dead end: unpin, then the freed slot is usable.
+    usePetStore.getState().togglePinnedExtension('ext1');
+    expect(usePetStore.getState().pinnedExtensionIds).not.toContain('ext1');
+    usePetStore.getState().togglePinnedExtension('ext8');
+    expect(usePetStore.getState().pinnedExtensionIds).toContain('ext8');
+  });
+
+  it('persists the pinned list as a pet-slice key', async () => {
+    const persistKeys = (await import('./petStore')).PERSIST_KEYS_PET;
+    expect(persistKeys).toContain('pinnedExtensionIds');
+  });
+
+  it('hydrate coerces a dirty blob into a clean, deduped, capped array', () => {
+    usePetStore.getState().hydrate({
+      pinnedExtensionIds: [
+        'carousel',
+        42,
+        null,
+        '  builtin:inbox  ',
+        '',
+        'carousel',
+        ...Array.from({ length: 12 }, (_, i) => `x${i}`),
+      ],
+    });
+    const list = usePetStore.getState().pinnedExtensionIds;
+    expect(list).toHaveLength(PINNED_EXTENSIONS_MAX);
+    expect(list[0]).toBe('carousel');
+    // Trimmed, and the duplicate 'carousel' is not repeated.
+    expect(list[1]).toBe('builtin:inbox');
+    expect(list.filter((e) => e === 'carousel')).toHaveLength(1);
+    expect(list.every((e) => typeof e === 'string' && e === e.trim() && e !== '')).toBe(true);
+  });
+
+  it('hydrate defaults a non-array to [] instead of throwing', () => {
+    usePetStore.setState({ pinnedExtensionIds: ['carousel'] });
+    usePetStore.getState().hydrate({ pinnedExtensionIds: 'nope' });
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual([]);
   });
 });

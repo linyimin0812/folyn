@@ -1,11 +1,21 @@
 /**
- * PetPanelToolTile — one icon tile of the pet-panel's compact launcher grid
- * (PRD 12-11-pet-panel-utools-look).
+ * PetPanelToolTile — one icon tile of the pet-panel's compact launcher grids
+ * (PRD 12-11-pet-panel-utools-look + 12-11-pet-panel-pinned-extensions).
  *
  * Layout mirrors uTools' home: a 34px icon slot above a 12px label, both
  * inside a 12px-radius tile. The tile is a real `<button>` so it is
  * keyboard-reachable by Tab / screen readers, but the panel's keyboard model
  * is the grid selection owned by `PetPanelApp` (`is-selected`), not DOM focus.
+ *
+ * ── The pin is a SIBLING of the tile, not a child ──
+ * The pin affordance lives at the tile's top-right corner, but `<button>`
+ * elements cannot nest (HTML content model: interactive content is not
+ * allowed inside interactive content — the browser would either drop the
+ * inner button or make its click also activate the outer one). So both are
+ * siblings inside `.pet-panel-tile-wrap`, which is `position: relative` and
+ * the hover/focus target that reveals the pin. The pin's click calls
+ * `stopPropagation()` anyway — the wrapper is the shared parent of both
+ * buttons, so a listener added there later must not see the pin click.
  *
  * Icon resolution, in order:
  *  1. `tool.icon` (inline SVG / emoji / ThemeIcon name / inlined `.svg` path)
@@ -20,17 +30,31 @@
  *     random or index-based hue would reshuffle the grid on every MRU change).
  */
 
-import { Inbox } from 'lucide-react';
+import { Inbox, Pin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ExtensionIcon } from '@/components/settings/ExtensionsSettings';
-import type { PetPanelRecentTool } from './petPanelRecents';
+import type { PetPanelTool } from './petPanelRecents';
 
 interface PetPanelToolTileProps {
-  tool: PetPanelRecentTool;
+  tool: PetPanelTool;
   /** Keyboard selection (grid cursor) — `--act` fill + a heavier label. */
   selected: boolean;
   /** Open the tool's popup (same path as a picked search result). */
   onOpen: (id: string) => void;
+  /** This tool is currently pinned: the pin renders filled + always visible
+   *  (a pin you only see on hover reads as "not pinned"), and clicking it
+   *  unpins. */
+  pinned: boolean;
+  /** Render the pin at all. The 已固定 row is capped at one full row, so once
+   *  it is full the pin is HIDDEN on unpinned tiles rather than shown
+   *  disabled: a visible control that does nothing invites clicks and then
+   *  needs a tooltip to explain itself. Hiding is also the cheapest signal —
+   *  the affordance disappears exactly when there is no room left for it,
+   *  which is more honest than a disabled pin. Pinned tiles keep their pin,
+   *  and that pin (the unpin control) is never hidden. */
+  showPin: boolean;
+  /** Pin / unpin this tool. Never opens the tool. */
+  onTogglePin: (id: string) => void;
 }
 
 /** Stable, saturated tint for a tool id. Hash → hue keeps the colour
@@ -44,46 +68,77 @@ function tintForId(id: string): string {
   return `hsl(${hue}, 52%, 52%)`;
 }
 
-export function PetPanelToolTile({ tool, selected, onOpen }: PetPanelToolTileProps) {
+export function PetPanelToolTile({
+  tool,
+  selected,
+  onOpen,
+  pinned,
+  showPin,
+  onTogglePin,
+}: PetPanelToolTileProps) {
   const { t } = useTranslation();
   const initial = (tool.name.trim()[0] ?? '?').toUpperCase();
   // Fallback glyphs paint white on the tinted block; a real icon paints
   // itself and the block stays transparent.
   const useFallbackBlock = !tool.icon;
+  const pinLabel = pinned ? t('pet:search.unpin') : t('pet:search.pin');
 
   return (
-    <button
-      type="button"
-      className={`pet-panel-tile${selected ? ' is-selected' : ''}`}
-      data-tool-id={tool.id}
-      title={t('pet:search.recentsChip', { name: tool.name })}
-      // Keep the click from moving focus off the search input (macOS WKWebView
-      // does not focus buttons on mousedown, so the blur lands after the click
-      // on other platforms). The launcher is search-first: the caret stays
-      // where the user left it, exactly like the old recents chips.
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => onOpen(tool.id)}
-    >
-      <span
-        className={`pet-panel-tile-icon${useFallbackBlock ? ' is-block' : ''}`}
-        style={useFallbackBlock ? { background: tintForId(tool.id) } : undefined}
-        aria-hidden="true"
+    <div className="pet-panel-tile-wrap">
+      <button
+        type="button"
+        className={`pet-panel-tile${selected ? ' is-selected' : ''}`}
+        data-tool-id={tool.id}
+        title={t('pet:search.recentsChip', { name: tool.name })}
+        // Keep the click from moving focus off the search input (macOS WKWebView
+        // does not focus buttons on mousedown, so the blur lands after the click
+        // on other platforms). The launcher is search-first: the caret stays
+        // where the user left it, exactly like the old recents chips.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onOpen(tool.id)}
       >
-        {tool.icon ? (
-          <ExtensionIcon
-            icon={tool.icon}
-            iconDark={tool.iconDark}
-            name={tool.name}
-            size={34}
-            bare
-          />
-        ) : tool.fallback === 'inbox' ? (
-          <Inbox size={18} />
-        ) : (
-          <span className="pet-panel-tile-letter">{initial}</span>
-        )}
-      </span>
-      <span className="pet-panel-tile-name">{tool.name}</span>
-    </button>
+        <span
+          className={`pet-panel-tile-icon${useFallbackBlock ? ' is-block' : ''}`}
+          style={useFallbackBlock ? { background: tintForId(tool.id) } : undefined}
+          aria-hidden="true"
+        >
+          {tool.icon ? (
+            <ExtensionIcon
+              icon={tool.icon}
+              iconDark={tool.iconDark}
+              name={tool.name}
+              size={34}
+              bare
+            />
+          ) : tool.fallback === 'inbox' ? (
+            <Inbox size={18} />
+          ) : (
+            <span className="pet-panel-tile-letter">{initial}</span>
+          )}
+        </span>
+        <span className="pet-panel-tile-name">{tool.name}</span>
+      </button>
+      {showPin && (
+        <button
+          type="button"
+          className={`pet-panel-tile-pin${pinned ? ' is-pinned' : ''}`}
+          title={pinLabel}
+          aria-label={`${pinLabel}: ${tool.name}`}
+          aria-pressed={pinned}
+          // Same caret-preserving reason as the tile, plus: a mousedown on the
+          // pin must not start a drag / focus dance on the tile beneath it.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            // Never let the pin's click reach the tile (which would open the
+            // tool) — the two are siblings, but the wrapper is inside the
+            // panel and future listeners must not see this click.
+            e.stopPropagation();
+            onTogglePin(tool.id);
+          }}
+        >
+          <Pin size={12} fill={pinned ? 'currentColor' : 'none'} aria-hidden="true" />
+        </button>
+      )}
+    </div>
   );
 }

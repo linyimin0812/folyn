@@ -176,7 +176,7 @@
         "width": 720,
         "height": 620,
         "minWidth": 520,
-        "minHeight": 256,
+        "minHeight": 360,
         "resizable": true,
         "decorations": false,
         "transparent": true,

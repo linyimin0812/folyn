@@ -24,9 +24,15 @@ export interface InboxItem {
 export const INBOX_MAX_ITEMS = 100;
 
 /** Cap on the recent-extensions list (the pet-panel launcher's 最近使用 tile
- *  grid). Only the first `PET_PANEL_RECENT_COLUMNS` (7) are rendered — the
+ *  grid). Only the first `PET_PANEL_TILE_COLUMNS` (7) are rendered — the
  *  grid is one row — so this only bounds the persisted MRU itself. */
 export const RECENT_EXTENSIONS_MAX = 8;
+
+/** Cap on the pinned-extensions list (the pet-panel launcher's 已固定 tile
+ *  grid). Unlike the MRU, this cap IS the render limit: the 已固定 section is
+ *  exactly ONE 7-column row, so an 8th pin would have nowhere to go. Pinning
+ *  past the cap is a no-op; UNpinning is always allowed. */
+export const PINNED_EXTENSIONS_MAX = 7;
 
 // ponytail: PET_SIZE_VERSION / PET_SIZE_DEFAULT / PET_SIZE_TO_PX / PetSize are
 // owned by petPosition.ts (the pure-math module). petStore imports them — this
@@ -76,6 +82,7 @@ export const PERSIST_KEYS_PET = [
   'bubbleAppWhitelist',
   'inboxItems',
   'recentExtensionIds',
+  'pinnedExtensionIds',
 ] as const;
 
 export interface PetState {
@@ -130,6 +137,17 @@ export interface PetState {
    *  keys, so the old key is ignored on load and dropped from pet.json on
    *  the next persist (no migration). */
   recentExtensionIds: string[];
+  /** Pinned EXTENSION ids for the pet-panel launcher's 已固定 section (PRD
+   *  12-11-pet-panel-pinned-extensions). Fixed-order list — the append order
+   *  IS the display order (newest last, uTools-style), NOT an MRU: a pinned
+   *  tool must not move when it is opened. Capped to `PINNED_EXTENSIONS_MAX`
+   *  (one grid row); unpinning is always allowed.
+   *
+   *  A pinned id may resolve to nothing (uninstalled / disabled / unknown).
+   *  Those are filtered at RENDER time only — the id stays in the list, so
+   *  reinstalling / re-enabling the extension puts it back in its original
+   *  slot instead of silently dropping the pin. */
+  pinnedExtensionIds: string[];
 
   setPetModeEnabled: (enabled: boolean) => void;
   setPetPosition: (x: number, y: number) => void;
@@ -154,8 +172,13 @@ export interface PetState {
   addInboxItem: (payload: PetBubblePayload) => void;
   removeInboxItem: (id: string) => void;
   clearInbox: () => void;
+  /** Record an extension open in the MRU list. `id` = extension id (e.g.
+   *  'builtin:translation', 'carousel'). */
   recordRecentExtension: (id: string) => void;
-  /** id = extension id (e.g. 'builtin:translation', 'carousel'). */
+  /** Pin an extension, or unpin it when it is already pinned (uTools-style
+   *  toggle driven by the tile's hover pin). Empty id is a no-op; pinning at
+   *  `PINNED_EXTENSIONS_MAX` is a no-op (see the constant). */
+  togglePinnedExtension: (id: string) => void;
 
   /** Load this store's slice from the persisted `settings:all` blob. */
   hydrate: (blob: Record<string, unknown>) => void;
@@ -185,6 +208,23 @@ function isCornerTtlMs(v: unknown): v is CornerTtlMs {
   return v === 'never' || (typeof v === 'number' && Number.isFinite(v) && v >= 0);
 }
 
+/** Coerce a persisted extension-id list: keep strings only, trim, drop empty
+ *  entries, dedupe (first occurrence wins — preserves the stored order) and
+ *  cap. Order is meaningful for both lists (MRU / pin order), so dedupe never
+ *  sorts. */
+function coerceExtensionIdList(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const id = item.trim();
+    if (!id || out.includes(id)) continue;
+    out.push(id);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 export const usePetStore = create<PetState>((set, get) => ({
   petModeEnabled: true,
   petPositionX: -1,
@@ -210,6 +250,7 @@ export const usePetStore = create<PetState>((set, get) => ({
   bubbleAppWhitelist: [],
   inboxItems: [],
   recentExtensionIds: [],
+  pinnedExtensionIds: [],
 
   setPetModeEnabled: (enabled) => { set({ petModeEnabled: enabled }); persist(); },
 
@@ -378,6 +419,27 @@ export const usePetStore = create<PetState>((set, get) => ({
     persist();
   },
 
+  togglePinnedExtension: (id) => {
+    const trimmed = id.trim();
+    if (!trimmed) return;
+    const cur = get().pinnedExtensionIds;
+    // Unpin first: removing is ALWAYS allowed, even at the cap — otherwise a
+    // full 已固定 row would be a dead end.
+    if (cur.includes(trimmed)) {
+      set({ pinnedExtensionIds: cur.filter((e) => e !== trimmed) });
+      persist();
+      return;
+    }
+    // The 已固定 section is one fixed row of PINNED_EXTENSIONS_MAX tiles, so a
+    // pin past the cap has nowhere to render. No-op rather than evicting the
+    // oldest pin: silently un-pinning a tool the user chose to keep would be
+    // a surprise (the UI hides the pin entry point once the row is full).
+    if (cur.length >= PINNED_EXTENSIONS_MAX) return;
+    // Append, not move-to-front: the pinned order is the user's own ordering.
+    set({ pinnedExtensionIds: [...cur, trimmed] });
+    persist();
+  },
+
   hydrate: (blob) => {
     // Mirror the legacy settingsStore hydrate: build a working copy of the
     // persisted fields, run the migrations in-place (so a later migration
@@ -528,14 +590,17 @@ export const usePetStore = create<PetState>((set, get) => ({
       );
     }
 
-    // Coerce `recentExtensionIds` to a string[] (defensive — corrupt blob).
-    if (!Array.isArray(saved.recentExtensionIds)) {
-      saved.recentExtensionIds = [];
-    } else {
-      saved.recentExtensionIds = saved.recentExtensionIds
-        .filter((e: unknown): e is string => typeof e === 'string')
-        .slice(0, RECENT_EXTENSIONS_MAX);
-    }
+    // Coerce the id lists to string[] (defensive — corrupt blob). Both lists
+    // feed a fixed-width tile row, so a dirty blob must neither crash the
+    // launcher nor push tiles past the row they are laid out in.
+    saved.recentExtensionIds = coerceExtensionIdList(
+      saved.recentExtensionIds,
+      RECENT_EXTENSIONS_MAX,
+    );
+    saved.pinnedExtensionIds = coerceExtensionIdList(
+      saved.pinnedExtensionIds,
+      PINNED_EXTENSIONS_MAX,
+    );
 
     // Apply the migrated working copy as a patch. The cast is safe — every
     // key in `saved` came from PERSIST_KEYS_PET (typed fields).

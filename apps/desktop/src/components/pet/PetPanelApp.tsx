@@ -20,7 +20,13 @@ import { resolveAndPersistPanelSize, resizePetPanelKeepingPosition } from './pet
 import { AiPanel } from '@/components/ai/AiPanel';
 import { PetPanelCompactBody } from './PetPanelCompactBody';
 import { PetPanelSearchResults, emitOpenExtensionTool } from './PetPanelSearchResults';
-import { moveTileSelection, usePetPanelRecentTools } from './petPanelRecents';
+import {
+  clampTileSelection,
+  moveTileGridSelection,
+  usePetPanelPinnedTools,
+  usePetPanelRecentTools,
+  type TileSelection,
+} from './petPanelRecents';
 import {
   isPetPathModeQuery,
   PetPathSearchResults,
@@ -92,16 +98,20 @@ const PANEL_CLOSE_ANIMATION_MS = 120;
  *  (90ms out, 140ms back in). */
 const PANEL_BODY_FADE_OUT_MS = 90;
 
+/** Grid cursor start (and reset) value: first row, first column. */
+const TILE_SELECTION_START: TileSelection = { row: 0, col: 0 };
+
 /**
  * PetPanelApp — mounted only in the `pet-panel` Tauri window (see main.tsx
  * `#/pet-panel` route switch). Hosts the unified search box (files /
  * commands / extensions) above a body that has two modes:
  *
  *  - COMPACT (the default, every time the panel is shown): a uTools-style
- *    home — a big borderless search field, 「最近使用」with ONE row of icon
- *    tiles (7 columns), 「全部扩展 ›」and a footer carrying the keyboard hints
- *    plus the 「💬 AI 对话」entry that expands the SAME window into chat. The
- *    panel opens at `PET_PANEL_COMPACT_HEIGHT`; the chat height
+ *    home — a big borderless search field, 「最近使用」with ONE row of up to 7
+ *    icon tiles + 「全部扩展 ›」, then 「已固定」with ONE row of up to 7 pinned
+ *    tiles (hover a tile to reveal its pin), and a footer carrying the
+ *    keyboard hints plus the 「💬 AI 对话」entry that expands the SAME window
+ *    into chat. The panel opens at `PET_PANEL_COMPACT_HEIGHT`; the chat height
  *    (`petPanelHeight`) is only applied on expand and never written by
  *    compact mode (see `setChatExpanded` / the persist-poll guard).
  *  - CHAT: the embedded `AiPanel` at the saved chat size, collapsed back via
@@ -122,8 +132,10 @@ const PANEL_BODY_FADE_OUT_MS = 90;
  *  - The pet's left-click handler (PetApp.tsx) toggles this window via
  *    `pet_panel_show` / `pet_panel_hide`; this component only owns the
  *    in-panel dismiss paths.
- *  - Grid keyboard (compact body, empty query): ←↑→↓ move the tile
- *    selection, ↵ opens the selected tool; Esc keeps its precedence above.
+ *  - Grid keyboard (compact body, empty query): ←→ move inside the current
+ *    tile row, ↑↓ switch between the 最近使用 and 已固定 rows (empty rows are
+ *    skipped), ↵ opens the selected tool; Esc keeps its precedence above.
+ *    With the query non-empty these keys belong to the results list.
  *  - Header title bar is the drag handle (left-button `onPointerDown` →
  *    `getCurrentWindow().startDragging()`); the window-control buttons
  *    inside it stop propagation so they never trigger a drag.
@@ -135,8 +147,8 @@ const PANEL_BODY_FADE_OUT_MS = 90;
  * The window itself is declared in `tauri.conf.json` with `visible:false`,
  * `alwaysOnTop:true`, `skipTaskbar:true`, `decorations:false`,
  * `transparent:false` (panel is opaque), `resizable:true`,
- * `minWidth:520`, `minHeight:256` (must fit the compact launcher — see
- * `PET_PANEL_COMPACT_HEIGHT`). Its capability file is
+ * `minWidth:520`, `minHeight:365` (must fit the compact launcher's two tile
+ * rows — see `PET_PANEL_COMPACT_HEIGHT`). Its capability file is
  * `capabilities/pet-panel.json` (grants `allow-start-dragging`,
  * `allow-outer-position`, etc.). The body background override lives in
  * `pet.css` (scoped via `is-pet-panel-window` on `<html>`).
@@ -197,14 +209,34 @@ export function PetPanelApp() {
   // Drives `.pet-panel-body.is-switching` — the compact ⇄ chat cross-fade that
   // masks the (non-animatable) native window resize.
   const [isBodySwitching, setBodySwitching] = useState(false);
-  // Grid cursor of the compact launcher (index into `recentTools`). Reset on
-  // every show and whenever the query is cleared, so the panel always opens /
-  // returns with the first tile selected (PRD R3).
-  const [selectedToolIndex, setSelectedToolIndex] = useState(0);
+  // Grid cursor of the compact launcher. `row` is the SECTION index (0 =
+  // 最近使用, 1 = 已固定) and `col` is the tile column inside that section — a
+  // two-row model, because the launcher has two tile rows (PRD
+  // 12-11-pet-panel-pinned-extensions). Reset to (0,0) on every show and
+  // whenever the query is cleared, so the panel always opens / returns with
+  // the first tile of 最近使用 selected. Empty sections are skipped by the
+  // movement math and by `clampTileSelection` (which `cursor` below reads), so
+  // the raw state may briefly point at an empty row without breaking Enter.
+  const [tileSelection, setTileSelection] = useState<TileSelection>(TILE_SELECTION_START);
   const recentTools = usePetPanelRecentTools();
+  const pinnedTools = usePetPanelPinnedTools();
+  // Tile counts per section, in display order — the input to the shared nav
+  // math. This is plain derived data (never a store selector), so the fresh
+  // array identity is fine.
+  const tileRowCounts = [recentTools.length, pinnedTools.length];
+  const cursor = clampTileSelection(tileRowCounts, tileSelection);
+  // Selected column inside each section (-1 = the cursor is in the other row).
+  const recentsSelectedIndex = cursor.row === 0 ? cursor.col : -1;
+  const pinnedSelectedIndex = cursor.row === 1 ? cursor.col : -1;
+  // The 已固定 row holds at most PINNED_EXTENSIONS_MAX tiles, so at the cap the
+  // pin entry point is hidden on unpinned tiles (a visible dead control would
+  // need a tooltip to explain itself). Unpinning always stays available.
+  // `PetPanelCompactBody` derives the cap from the same pinned list it uses for
+  // the per-tile pin state, so there is exactly one source of truth.
   const { t } = useTranslation();
   const setPetPanelPosition = usePetStore((s) => s.setPetPanelPosition);
   const setPetPanelSize = usePetStore((s) => s.setPetPanelSize);
+  const togglePinnedExtension = usePetStore((s) => s.togglePinnedExtension);
   // Imperative keyboard controls for the search results (Arrow/Enter).
   const searchResultsRef = useRef<PetPathSearchResultsHandle>(null);
   // Search input element — focused when the panel is summoned via the
@@ -434,14 +466,15 @@ export function PetPanelApp() {
   // bare-`/` extension browse mode is covered by the first step — clearing the
   // query is what returns to the tiles.
   //
-  // Arrow keys / Enter belong to the TILE GRID only while the launcher is on
+  // Arrow keys / Enter belong to the TILE GRIDS only while the launcher is on
   // screen with an EMPTY query. With a non-empty query the search input's own
   // onKeyDown drives the results list (↑/↓/↵ → results handle), so this
-  // branch must not steal those keys. The grid is row-major, so ←/→ are ±1
-  // and ↑/↓ are ±7 (`PET_PANEL_RECENT_COLUMNS`) — on the single-row launcher
-  // ↑/↓ are therefore no-ops rather than wrapping to an unrelated tile. IME
-  // composition is never intercepted (Enter must commit pinyin first), and
-  // modifier combos (⌘/Ctrl/Alt) are left to the app.
+  // branch must not steal those keys. The grid is two rows (最近使用 / 已固定):
+  // ←/→ clamp inside the current row, ↑/↓ move to the nearest NON-EMPTY row
+  // (an empty section is never a cursor stop, so it cannot swallow a ↑ from
+  // the row below it). IME composition is never intercepted (Enter must
+  // commit pinyin first), and modifier combos (⌘/Ctrl/Alt) are left to the
+  // app.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -461,7 +494,11 @@ export function PetPanelApp() {
       if (searchQuery.trim() !== '') return;
       if (e.isComposing) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (recentTools.length === 0) return;
+      if (recentTools.length + pinnedTools.length === 0) return;
+      // Tile counts per section, in display order — built here (not at
+      // component scope) so the effect's dependency list never has to hold a
+      // fresh array identity.
+      const rows = [recentTools.length, pinnedTools.length];
       // Bind the key first: `e.key` is a mutable property, so its narrowing is
       // lost inside the state-updater closure; a `const` keeps it.
       const arrow = e.key;
@@ -472,19 +509,18 @@ export function PetPanelApp() {
         arrow === 'ArrowDown'
       ) {
         e.preventDefault();
-        setSelectedToolIndex((index) =>
-          moveTileSelection(index, arrow, recentTools.length),
-        );
+        setTileSelection((sel) => moveTileGridSelection(rows, sel, arrow));
       } else if (arrow === 'Enter') {
         // A focused control inside the panel (Tab → 「全部扩展」 / 💬 AI 对话 /
-        // a tile) keeps its NATIVE Enter activation: the browser synthesizes
-        // the click on the same keydown, and swallowing it here would open
-        // whatever tile happens to be selected instead of the control the
-        // user is on. With the caret in the search field (the normal state)
-        // there is no button target, so ↵ opens the selected tile.
+        // a tile / a tile's PIN) keeps its NATIVE Enter activation: the
+        // browser synthesizes the click on the same keydown, and swallowing it
+        // here would open whatever tile happens to be selected instead of the
+        // control the user is on. This is also what makes ↵ on a pin toggle
+        // the pin instead of opening the tool.
         const target = e.target;
         if (target instanceof Element && target.closest('button')) return;
-        const tool = recentTools[selectedToolIndex];
+        const cur = clampTileSelection(rows, tileSelection);
+        const tool = [recentTools, pinnedTools][cur.row]?.[cur.col];
         if (!tool) return;
         e.preventDefault();
         openRecentTool(tool.id);
@@ -494,8 +530,9 @@ export function PetPanelApp() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [
     searchQuery,
-    selectedToolIndex,
+    tileSelection,
     recentTools,
+    pinnedTools,
     openRecentTool,
     setChatExpanded,
     hidePanelAnimated,
@@ -506,16 +543,18 @@ export function PetPanelApp() {
   // query is cleared (a finished search / Esc out of 「全部扩展」 returns to
   // the grid, not to a tile the user cannot see was selected).
   useEffect(() => {
-    if (searchQuery.trim() === '') setSelectedToolIndex(0);
+    if (searchQuery.trim() === '') setTileSelection(TILE_SELECTION_START);
   }, [searchQuery]);
 
-  // Keep the cursor in range when the recents list shrinks under it (a
-  // tool uninstalled / disabled while the panel is open).
+  // Keep the cursor in range when either row shrinks under it — a tool
+  // uninstalled / disabled while the panel is open, or a section emptying out
+  // entirely (then the cursor moves to the remaining row instead of pointing
+  // at nothing).
   useEffect(() => {
-    setSelectedToolIndex((index) =>
-      Math.min(index, Math.max(0, recentTools.length - 1)),
+    setTileSelection((sel) =>
+      clampTileSelection([recentTools.length, pinnedTools.length], sel),
     );
-  }, [recentTools.length]);
+  }, [recentTools.length, pinnedTools.length]);
 
   // 「全部扩展 ›」 — reuse the search box's bare-`/` extension browse mode
   // (PetPanelSearchResults' `isExtMode`) instead of building a second list
@@ -699,7 +738,7 @@ export function PetPanelApp() {
           setIsClosing(false);
           setBodySwitching(false);
           // Fresh show → the grid cursor starts on the newest tool.
-          setSelectedToolIndex(0);
+          setTileSelection(TILE_SELECTION_START);
           // Re-arm the blur-auto-hide gate (see block comment above).
           panelFocusedRef.current = true;
           setVisible(true);
@@ -1319,10 +1358,11 @@ export function PetPanelApp() {
         // a transitional frame): the open gesture resizes the window to the
         // compact frame BEFORE `pet://panel-fade-in` clears the expanded ref,
         // so a poll tick landing inside that window would still read
-        // `chatExpanded === true` with a ~170px frame and poison the saved
-        // chat height. `resolvePanelSize` floors a saved chat height at
-        // `PET_PANEL_MIN_HEIGHT` anyway, so refusing to record one below it
-        // loses nothing.
+        // `chatExpanded === true` with the `PET_PANEL_COMPACT_HEIGHT` frame and
+        // poison the saved chat height. `PET_PANEL_MIN_HEIGHT` is deliberately
+        // ABOVE the compact frame (see its doc in petPosition.ts) precisely so
+        // this floor can make that distinction — the two ranges must never
+        // overlap, or a compact frame passes as a chat height.
         const chatExpanded = isChatExpandedRef.current;
         const isChatHeight = chatExpanded && h >= PET_PANEL_MIN_HEIGHT;
         if (w !== lastW || (isChatHeight && h !== lastH)) {
@@ -1525,9 +1565,12 @@ export function PetPanelApp() {
           <AiPanel embedded />
         ) : (
           <PetPanelCompactBody
-            tools={recentTools}
-            selectedIndex={selectedToolIndex}
+            recents={recentTools}
+            pinned={pinnedTools}
+            recentsSelectedIndex={recentsSelectedIndex}
+            pinnedSelectedIndex={pinnedSelectedIndex}
             onOpenTool={openRecentTool}
+            onTogglePin={togglePinnedExtension}
             onShowAllExtensions={showAllExtensions}
             onExpandChat={() => void setChatExpanded(true)}
           />
