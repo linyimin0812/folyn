@@ -27,6 +27,7 @@ const {
   requestNewItemMock,
   toggleFocusModeMock,
   modeTab,
+  appearanceState,
 } = vi.hoisted(() => ({
   toggleThemeMock: vi.fn(),
   setCurrentPageMock: vi.fn(),
@@ -38,6 +39,13 @@ const {
   requestNewItemMock: vi.fn(),
   toggleFocusModeMock: vi.fn(),
   modeTab: { id: 'vault:note.md', fileType: 'markdown' },
+  // Mutable appearance flags — a test flips one to prove `enabled()` follows it.
+  appearanceState: {
+    enableActivityPanel: true,
+    enableSessionsPanel: true,
+    enableKnowledgePanel: true,
+    enableTranslationPanel: true,
+  },
 }));
 
 vi.mock('@/store/navStore', () => ({
@@ -54,6 +62,7 @@ vi.mock('@/store/appearanceStore', () => ({
       toggleTheme: toggleThemeMock,
       enableWikiPanel: true,
       showAiPanel: true,
+      ...appearanceState,
     }),
   },
 }));
@@ -123,6 +132,12 @@ beforeEach(() => {
   exportHtmlMock.mockClear();
   requestNewItemMock.mockClear();
   toggleFocusModeMock.mockClear();
+  Object.assign(appearanceState, {
+    enableActivityPanel: true,
+    enableSessionsPanel: true,
+    enableKnowledgePanel: true,
+    enableTranslationPanel: true,
+  });
 });
 
 describe('commandRegistry — basic registration', () => {
@@ -210,6 +225,9 @@ describe('commandRegistry — registerBuiltinCommands', () => {
       'panel.files',
       'panel.settings',
       'panel.translation',
+      'panel.activity',
+      'panel.sessions',
+      'panel.knowledge',
       'mode.preview',
       'mode.live',
       'mode.edit',
@@ -266,6 +284,56 @@ describe('commandRegistry — registerBuiltinCommands', () => {
     registerBuiltinCommands();
     await runCommand('panel.settings');
     expect(setCurrentPageMock).toHaveBeenCalledWith('settings');
+  });
+
+  it('panel.activity navigates to the activity page', async () => {
+    registerBuiltinCommands();
+    await runCommand('panel.activity');
+    expect(setCurrentPageMock).toHaveBeenCalledWith('activity');
+  });
+
+  it('panel.sessions goes to the editor surface with the sessions panel', async () => {
+    registerBuiltinCommands();
+    await runCommand('panel.sessions');
+    expect(setCurrentPageMock).toHaveBeenCalledWith('editor');
+    expect(setActivePanelMock).toHaveBeenCalledWith('sessions');
+  });
+
+  it('panel.knowledge goes to the editor surface with the knowledge panel', async () => {
+    registerBuiltinCommands();
+    await runCommand('panel.knowledge');
+    expect(setCurrentPageMock).toHaveBeenCalledWith('editor');
+    expect(setActivePanelMock).toHaveBeenCalledWith('knowledge');
+  });
+
+  it('the new panel commands follow their appearance flags', () => {
+    registerBuiltinCommands();
+    const flagById: Record<string, keyof typeof appearanceState> = {
+      'panel.activity': 'enableActivityPanel',
+      'panel.sessions': 'enableSessionsPanel',
+      'panel.knowledge': 'enableKnowledgePanel',
+    };
+    for (const [id, flag] of Object.entries(flagById)) {
+      appearanceState[flag] = true;
+      expect(getCommand(id)?.enabled?.()).toBe(true);
+      appearanceState[flag] = false;
+      expect(getCommand(id)?.enabled?.()).toBe(false);
+    }
+  });
+
+  // Contract: every built-in panel in EXTENSIONS is reachable from the pet
+  // panel's search. `PetPanelSearchResults` resolves a built-in to the
+  // `panel.<name>` command and only falls back to `emitOpenExtensionTool`
+  // (and ultimately the Settings → Extensions page) when that command is
+  // missing. A built-in def without a matching command therefore shows up as
+  // "clicked the panel, landed on the extensions settings page".
+  it('every BUILTIN_PANEL_DEFS entry has a panel.<name> command', async () => {
+    const { BUILTIN_PANEL_DEFS } = await import('@/store/extensionStore');
+    registerBuiltinCommands();
+    const missing = BUILTIN_PANEL_DEFS.filter(
+      (def) => getCommand(`panel.${def.id.slice('builtin:'.length)}`) === undefined,
+    ).map((def) => def.id);
+    expect(missing).toEqual([]);
   });
 
   // The inbox command (PRD 09-19-inbox-command-popup): the pet panel's

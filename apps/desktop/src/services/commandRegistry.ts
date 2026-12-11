@@ -267,6 +267,30 @@ export function registerBuiltinCommands(): void {
       enabled: () => appearance().enableTranslationPanel,
       run: () => nav().setCurrentPage('translation'),
     },
+    {
+      id: 'panel.activity',
+      title: 'Go to Activity',
+      category: 'panel-mode',
+      keywords: ['timeline', 'history'],
+      enabled: () => appearance().enableActivityPanel,
+      run: () => nav().setCurrentPage('activity'),
+    },
+    {
+      id: 'panel.sessions',
+      title: 'Go to Sessions',
+      category: 'panel-mode',
+      keywords: ['chat', 'conversation', 'history'],
+      enabled: () => appearance().enableSessionsPanel,
+      run: () => gotoPanel('sessions'),
+    },
+    {
+      id: 'panel.knowledge',
+      title: 'Go to Knowledge',
+      category: 'panel-mode',
+      keywords: ['wiki', 'graph', 'notes'],
+      enabled: () => appearance().enableKnowledgePanel,
+      run: () => gotoPanel('knowledge'),
+    },
 
     // ── Editor view modes ──
     viewModeCommand('preview', 'Preview Only', 'Reading'),

@@ -25,8 +25,8 @@
  *
  * Both sections are EXACTLY ONE row of `PET_PANEL_TILE_COLUMNS` (7) tiles: the
  * compact body's height is a constant (`PET_PANEL_COMPACT_HEIGHT`), so a
- * second row would push the footer out of the frame. Everything older than
- * the 7 recents stays reachable through 「全部扩展 ›」 (the bare-`/` browse
+ * second row would push the last section out of the frame. Everything older
+ * than the 7 recents stays reachable through 「全部扩展 ›」 (the bare-`/` browse
  * mode), and everything beyond the 7 pins is refused by the store's
  * `PINNED_EXTENSIONS_MAX`.
  *
