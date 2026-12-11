@@ -141,7 +141,7 @@ describe('PetPanelApp', () => {
 
       // Hidden-window frame changes must not replace the user's choice.
       visible = false;
-      physicalSize = { width: 280, height: 332 };
+      physicalSize = { width: 560, height: PET_PANEL_COMPACT_HEIGHT };
       await act(async () => { await persist(); });
       expect(usePetStore.getState().petPanelWidth).toBe(500);
     } finally {
@@ -164,14 +164,20 @@ describe('PetPanelApp', () => {
     // command into the extension-tool popup, and Chat is the only chat body.
     expect(container.querySelector('.pet-panel-tabs')).toBeNull();
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
-    // Section head + `全部扩展 ›` + footer keyboard hints. The old footer
-    // 「💬 AI 对话」 button is GONE — AI chat is an ordinary tool tile now.
+    // Section head + `全部扩展 ›` + the keyboard hints ON the 最近使用 head.
+    // The hints used to sit in a separate footer row (PRD 12-11 R7 moved them
+    // up: the footer cost 39px for one 11px line).
     expect(container.querySelector('.pet-panel-section-title')!.textContent).toBe('最近使用');
     expect(container.querySelector('.pet-panel-section-more')!.textContent).toContain('全部扩展');
-    expect(container.querySelector('.pet-panel-keys-hint')!.textContent).toContain('选择');
-    // The footer carries the hint line ONLY: the old 「💬 AI 对话」 button is
-    // gone (AI chat is a pinned tool tile now).
-    expect(container.querySelector('.pet-panel-compact-foot button')).toBeNull();
+    const hint = container.querySelector('.pet-panel-keys-hint')!;
+    expect(hint.textContent).toContain('选择');
+    // The hint lives INSIDE the 最近使用 section head, as a sibling of the
+    // title inside the head's left group — not in any footer.
+    expect(hint.closest('.pet-panel-section-head')).toBeTruthy();
+    expect(hint.closest('.pet-panel-section-head-left')).toBeTruthy();
+    expect(hint.previousElementSibling?.classList.contains('pet-panel-section-title')).toBe(true);
+    // No footer container at all any more (it held only the hint).
+    expect(container.querySelector('.pet-panel-compact-foot')).toBeNull();
     // No recents → the hint sits in the SAME 94px grid row (no dead space).
     expect(container.querySelector('.pet-panel-compact-hint')!.textContent).toContain(
       '最近使用的扩展会出现在这里',
@@ -828,10 +834,11 @@ describe('PetPanelApp', () => {
 
 // ── compact launcher tile grids (PRD 12-11-pet-panel-utools-look +
 //    12-11-pet-panel-pinned-extensions) ──
-// The compact launcher is a uTools-style home: a 「最近使用」section head with
-// 「全部扩展 ›」, ONE row of up to 7 icon tiles (34px icon + 12px label), a
-// 「已固定」section head and ONE row of up to 7 pinned tiles, and a footer with
-// the keyboard hints. Tiles re-open a tool through the same
+// The compact launcher is a uTools-style home: a 「最近使用」section head carrying
+// the keyboard hints and 「全部扩展 ›」, ONE row of up to 7 icon tiles (34px icon
+// + 12px label), then a 「已固定」section head and ONE row of up to 7 pinned
+// tiles — no footer row (PRD 12-11 R7 moved the hints onto the section head).
+// Tiles re-open a tool through the same
 // open-extension-tool path as a picked search row; the grid cursor is the
 // panel's own keyboard model (is-selected), independent of DOM focus.
 // The pin is a SIBLING of the tile button inside `.pet-panel-tile-wrap` (HTML

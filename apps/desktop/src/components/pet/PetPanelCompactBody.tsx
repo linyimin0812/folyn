@@ -4,12 +4,15 @@
  * 12-11-pet-panel-pinned-extensions).
  *
  *   ┌ 搜索行（大号无填充输入框 + 放大镜）───────────────────────┐
- *   │ 最近使用                                          全部扩展 › │
+ *   │ 最近使用  ↑↓←→ 选择 · ↵ 打开 · Esc 关闭            全部扩展 › │
  *   │ [tile] [tile] [tile] ...                     ← 7-column grid │
  *   │ 已固定                                                        │
  *   │ [tile] [tile] [tile] ...  (空 → 一行提示)      ← 7-column grid │
- *   │ ↑↓←→ 选择 · ↵ 打开 · Esc 关闭                                  │
  *   └──────────────────────────────────────────────────────────────┘
+ *
+ * The keyboard hints live on the 最近使用 section head, NOT in a footer:
+ * a separate bottom row cost 39px of height for one 11px line (PRD 12-11
+ * R7), and the panel's height is content-fit.
  *
  * AI chat is NOT an entry here any more: it is an ordinary built-in tool tile
  * (`builtin:ai-chat`, pinned by default) that opens the extension-tool popup
@@ -34,7 +37,7 @@
  * grids keep a `min-height` equal to one tile row: with no recents / no pins
  * the grid is replaced by a one-line hint, and without that floor the window
  * would be ~72px taller than its content per empty section (visible dead space
- * under the footer) — and the empty 已固定 hint itself would make the window
+ * under the last row) — and the empty 已固定 hint itself would make the window
  * jump between the empty and populated states.
  *
  * The 已固定 section head is ALWAYS rendered, even with zero pins: the empty
@@ -103,7 +106,13 @@ export function PetPanelCompactBody({
   return (
     <div className="pet-panel-compact">
       <div className="pet-panel-section-head">
-        <span className="pet-panel-section-title">{t('pet:search.recents')}</span>
+        <div className="pet-panel-section-head-left">
+          <span className="pet-panel-section-title">{t('pet:search.recents')}</span>
+          {/* The keyboard hints sit on the head's left group instead of a
+           * separate footer row (PRD 12-11 R7): it saves the 39px the footer
+           * used to cost and reads as the grid's own legend. */}
+          <span className="pet-panel-keys-hint">{t('pet:panel.keysHint')}</span>
+        </div>
         <button
           type="button"
           className="pet-panel-section-more"
@@ -173,10 +182,6 @@ export function PetPanelCompactBody({
           <p className="pet-panel-compact-hint">{t('pet:search.pinnedEmpty')}</p>
         </div>
       )}
-
-      <div className="pet-panel-compact-foot">
-        <span className="pet-panel-keys-hint">{t('pet:panel.keysHint')}</span>
-      </div>
     </div>
   );
 }

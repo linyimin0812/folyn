@@ -350,21 +350,24 @@ html.is-pet-panel-window body {
   flex-shrink: 0;
   /* The header's `onPointerDown` (PetPanelApp.tsx) → startDragging. There is
    * NO title-bar row: the only child is the search row, and its own padding
-   * (10px top, 18px sides, 12px bottom) is the drag strip. The field inside
+   * (10px top, 18px sides, 6px bottom) is the drag strip. The field inside
    * calls `suppressDrag`, and the input keeps its I-beam text cursor. */
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* Search row — uTools' big borderless field. 10/12 vertical padding + a 30px
- * field height = 52px header: the row sits flush at the top of the card (the
+/* Search row — uTools' big borderless field. 10/6 vertical padding + a 30px
+ * field height = 46px header: the row sits flush at the top of the card (the
  * 24px empty title bar it used to sit under is gone — PRD 12-11 R5). The
- * row's own padding IS the window's drag region now. */
+ * row's own padding IS the window's drag region now. The bottom padding was
+ * 12px until PRD 12-11 R7 — together with the compact body's top inset and
+ * the section head's own padding it left ~34px between the input's baseline
+ * and 「最近使用」; 6px brings that down to ~16px. */
 .pet-panel-search-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 18px 12px;
+  padding: 10px 18px 6px;
   cursor: grab;
 }
 .pet-panel-search-row:active {
@@ -421,8 +424,10 @@ html.is-pet-panel-window body {
   flex-direction: column;
   gap: 10px;
   /* Keep the 12px top spacing the body padding used to provide (body's top
-     padding was removed so the chat header can sit flush under the tabs). */
-  padding-top: 12px;
+     padding was removed so the chat header can sit flush under the tabs).
+     The bottom 12px now lives here too: the body carries no bottom padding
+     any more (the compact launcher brings its own 10px inset, PRD 12-11 R7). */
+  padding: 12px 0;
 }
 .pet-panel-search-group {
   display: flex;
@@ -541,10 +546,12 @@ html.is-pet-panel-window body {
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  /* No top padding: the launcher body starts flush under the search row's
-     border and brings its own top inset (`.pet-panel-compact`); the search
-     results bring their own spacing. */
-  padding: 0 12px 12px;
+  /* No vertical padding: the launcher body starts flush under the search row
+     and brings its own top AND bottom inset (`.pet-panel-compact`); the
+     search results bring their own spacing. A bottom padding here would be
+     dead space stacked on the launcher's own 10px bottom inset and would
+     push the content past `PET_PANEL_COMPACT_HEIGHT` (PRD 12-11 R7). */
+  padding: 0 12px;
   gap: 10px;
   overflow: auto;
   min-height: 0;
@@ -560,47 +567,70 @@ html.is-pet-panel-window body {
 }
 
 /* ── Compact launcher body (the panel's only state, PRD 12-11) ──
- * uTools-style home: TWO sections (最近使用 with 「全部扩展 ›」, then 已固定),
- * each a 7-column grid of icon tiles, and a footer with the keyboard hints.
- * Everything carries an EXPLICIT height/line-height so
- * `PET_PANEL_COMPACT_HEIGHT`'s budget stays exact. Measured on the real
- * markup (headless Chrome, 720px wide):
+ * uTools-style home: TWO sections (最近使用 with 「全部扩展 ›」 and the keyboard
+ * hints, then 已固定), each a 7-column grid of icon tiles. Everything carries
+ * an EXPLICIT height/line-height so `PET_PANEL_COMPACT_HEIGHT`'s budget stays
+ * exact. The budget is the block arithmetic (`petPosition.ts` carries the
+ * same sum and is the only record of it):
  *
- *   52 search row = 52 header        (no title bar — the search row's own
- *                                     padding is the drag strip, PRD 12-11 R5)
- *   + 14 compact top + 37 section head + 72 tile row (最近使用)
- *   + 36 section head + 72 tile row (已固定) + 39 footer
- *   = 322 content bottom (the footer's bottom edge, measured from the card's
- *     top) + the same ~10px bottom breathing room as before the title bar was
- *     removed = 332 → PET_PANEL_COMPACT_HEIGHT.
+ *   46 search row = 46 header         (10 + 30 field + 6; no title bar — the
+ *                                      search row's own padding is the drag
+ *                                      strip, PRD 12-11 R5)
+ *   + 2 compact top inset
+ *   + 37 section head + 72 tile row   (最近使用)
+ *   + 36 section head + 72 tile row   (已固定)
+ *   + 10 compact bottom inset         (was a 39px footer; the hints moved onto
+ *                                      the 最近使用 section head, PRD 12-11 R7)
+ *   = 275 → PET_PANEL_COMPACT_HEIGHT
  *
- * The blocks stack from the top and the height is sized to the content. Do
- * NOT pin the footer with `margin-top: auto`: that turns every surplus pixel
- * into a visible hole between the grid and the footer (the old launcher's
- * "mostly empty" complaint). */
+ * The blocks stack from the top and the height is sized to the content. There
+ * is NO bottom-pinned footer: `margin-top: auto` on one would turn every
+ * surplus pixel into a visible hole between the grid and the footer (the old
+ * launcher's "mostly empty" complaint). */
 .pet-panel-compact {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding-top: 14px;
+  /* 2px top: the section head's own 8px padding already supplies most of the
+   * gap under the 46px search row (the old 14px inset made that gap ~16px
+   * too tall). 10px bottom: replaces what the deleted footer used to give
+   * the last grid row. */
+  padding: 2px 0 10px;
+}
+/* Left group of a section head: title + (最近使用 only) the keyboard hints.
+ * `justify-content: space-between` on the head still parks 「全部扩展 ›」 at the
+ * right edge; `min-width: 0` lets the hint truncate instead of wrapping when
+ * the window is dragged down to `PET_PANEL_MIN_WIDTH`. */
+.pet-panel-section-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
 }
 .pet-panel-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   /* 6px horizontal (body 12 + 6 = 18) lines the title up with the search
-   * magnifier, and the 「全部扩展 ›」 pill's edge up with the `/ 路径` pill. */
+   * magnifier, and the 「全部扩展 ›」 pill's edge up with the card's 18px
+   * gutter. 8 + 18 line-height + 10 = 36px (37 with a rounding-up baseline),
+   * which is what the PET_PANEL_COMPACT_HEIGHT budget books. The keys hint
+   * inside the left group is 15px line-height, i.e. SHORTER than the head's
+   * 18px line box, so it cannot grow the head. */
   padding: 8px 6px 10px;
   line-height: 18px;
 }
 .pet-panel-section-title {
+  flex-shrink: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--t1, #1f2330);
 }
 .pet-panel-section-more {
   appearance: none;
+  /* Never squeezed by a long hint: the hint truncates, this pill does not. */
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -789,18 +819,15 @@ html.is-pet-panel-window body {
   color: var(--t3, #9aa1b2);
   text-align: center;
 }
-.pet-panel-compact-foot {
-  display: flex;
-  align-items: center;
-  /* 15 + 15 + 9 = 39 — the keyboard-hint line is now the footer's tallest
-   * child (the 「💬 AI 对话」 button is gone: AI chat is a pinned tool tile),
-   * so the bottom padding absorbs the difference and the 332px height budget
-   * stays exactly as measured. */
-  padding: 15px 12px 9px;
-  line-height: 15px;
-}
 .pet-panel-keys-hint {
+  /* Sits on the 最近使用 section head (PRD 12-11 R7), right after the title.
+   * 15px line-height is SHORTER than the head's 18px line box, so the hint
+   * cannot grow the head (still 36/37px — see the head's comment); `min-width:
+   * 0` + ellipsis truncate it instead of wrapping or pushing 「全部扩展 ›」 off
+   * the card when the window is dragged down to `PET_PANEL_MIN_WIDTH`. */
+  min-width: 0;
   font-size: 11px;
+  line-height: 15px;
   color: var(--t3, #9aa1b2);
   white-space: nowrap;
   overflow: hidden;

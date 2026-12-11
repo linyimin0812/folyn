@@ -86,9 +86,10 @@ const TILE_SELECTION_START: TileSelection = { row: 0, col: 0 };
  * `#/pet-panel` route switch). Hosts the unified search box (files /
  * commands / extensions) above a body with exactly ONE state — the
  * uTools-style launcher home: a big borderless search field, 「最近使用」with
- * ONE row of up to 7 icon tiles + 「全部扩展 ›」, then 「已固定」with ONE row of
- * up to 7 pinned tiles (hover a tile to reveal its pin), and a footer with the
- * keyboard hints. The window's height is always `PET_PANEL_COMPACT_HEIGHT`.
+ * ONE row of up to 7 icon tiles + 「全部扩展 ›」 and the keyboard hints on the
+ * section head, then 「已固定」with ONE row of up to 7 pinned tiles (hover a
+ * tile to reveal its pin). The window's height is always
+ * `PET_PANEL_COMPACT_HEIGHT` (275 — content-fit, no footer row).
  *
  * Chat is NOT a body state: AI 对话 is an ordinary built-in tool
  * (`builtin:ai-chat`, pinned in 已固定 by default) that opens the standalone
@@ -124,7 +125,7 @@ const TILE_SELECTION_START: TileSelection = { row: 0, col: 0 };
  * The window itself is declared in `tauri.conf.json` with `visible:false`,
  * `alwaysOnTop:true`, `skipTaskbar:true`, `decorations:false`,
  * `transparent:false` (panel is opaque), `resizable:true`,
- * `minWidth:520`, `minHeight:332` (must fit the launcher's two tile rows — see
+ * `minWidth:520`, `minHeight:275` (must fit the launcher's two tile rows — see
  * `PET_PANEL_COMPACT_HEIGHT`). Its capability file is
  * `capabilities/pet-panel.json` (grants `allow-start-dragging`,
  * `allow-outer-position`, etc.). The body background override lives in
