@@ -322,11 +322,13 @@ pub enum ToolFullscreenMode {
     Simple,
 }
 
-/// Geometry/level/presentation state captured when the extension tool popup
-/// enters its own (TRUE) fullscreen mode — the frame it had, the window level
-/// it had (Dock), and the app-global `NSApp.presentationOptions` bits.
-/// Restored verbatim on exit so no elevated level can leak onto other apps.
-/// macOS-only: other platforms use tao's `set_fullscreen`.
+/// Geometry/level/collection-behaviour state captured when the extension tool
+/// popup enters its own (TRUE) fullscreen mode — the frame it had, the window
+/// level it had (Dock), and the live collection behaviour (273 =
+/// CanJoinAllSpaces | Stationary | FullScreenAuxiliary). Restored verbatim on
+/// exit so no elevated level can leak onto other apps and the popup goes back
+/// to floating over every Space. macOS-only: other platforms use tao's
+/// `set_fullscreen`.
 #[cfg(target_os = "macos")]
 #[derive(Clone, Copy)]
 pub struct ExtensionToolSavedFullscreen {
@@ -335,8 +337,11 @@ pub struct ExtensionToolSavedFullscreen {
     pub frame: (f64, f64, f64, f64),
     /// `NSWindow.level` before the raise (Dock = 20).
     pub level: isize,
-    /// `NSApp.presentationOptions` before we set AutoHide{Dock,MenuBar}.
-    pub presentation_options: usize,
+    /// `NSWindow.collectionBehavior` raw bits before the fullscreen change
+    /// (normally 273 — the floating-over-every-Space recipe). Fullscreen
+    /// drops `Stationary` so Mission Control manages the window; exit restores
+    /// this value verbatim.
+    pub collection_behavior: usize,
 }
 
 /// Per-tool fullscreen memory for extension tool windows (multi-instance).
@@ -728,9 +733,10 @@ fn extension_tool_lower_below_dialog_if_any(app: &tauri::AppHandle, label: &str)
     if modal {
         #[cfg(target_os = "macos")]
         {
-            // A true-fullscreen popup sits ABOVE the menu bar (ScreenSaver
-            // level) — far above any app-modal dialog (file picker / RPC
-            // sheet). Leave fullscreen first or the dialog is unreachable.
+            // A true-fullscreen popup sits ABOVE the menu bar (level 25,
+            // just above the 24-level menu bar) — above any app-modal dialog
+            // (file picker / RPC sheet). Leave fullscreen first or the dialog
+            // is unreachable.
             exit_extension_tool_fullscreen(app, label);
             crate::pet_panel_macos::lower_extension_tool_panel_level(&w);
         }
@@ -786,7 +792,7 @@ pub async fn hide_extension_tool_window(app: tauri::AppHandle, label: String) ->
     if extension_tool_lower_below_dialog_if_any(&app, &label) {
         return Ok(());
     }
-    // A ScreenSaver-level (true-fullscreen) popup must never outlive its own
+    // An above-menu-bar (true-fullscreen) popup must never outlive its own
     // visibility — it would cover other apps' menu bars. The frontend exits
     // fullscreen before hiding; this is the safety net for OS-initiated
     // hides (blur auto-hide) and for any renderer that forgot to.
@@ -889,13 +895,25 @@ fn extension_tool_saved_state(
 ///   `AutoHideMenuBar` only applies while Folyn is the ACTIVE app (this
 ///   panel is nonactivating).
 ///
-/// So we own the frame + level ourselves:
-/// - enter: save frame/level/presentationOptions, frame = the CURRENT
+/// So we own the frame + level + collection behaviour ourselves:
+/// - enter: save frame/level/collectionBehaviour, frame = the CURRENT
 ///   screen's `frame` (a panel on a secondary display fills that display),
-///   level = `kCGScreenSaverWindowLevelKey` (above the menu bar), and
-///   AutoHide{Dock,MenuBar} as belt-and-braces;
-/// - exit: restore all three (the level MUST go back — a ScreenSaver-level
-///   popup would float over every other app's menu bar).
+///   level = `above_menu_bar_window_level()` (25 — just above the 24-level
+///   menu bar, so it covers menu bar + Dock while staying INSIDE normal
+///   window management), and the collection behaviour loses `Stationary`
+///   (273 → 258: MoveToActiveSpace | FullScreenAuxiliary) so Mission Control
+///   scales/collapses the window like any other app window. With `Stationary`
+///   (and especially at ScreenSaver level 1000) four-finger-up shrank every
+///   other window while this one stayed full-size floating above the overview
+///   — the reported "it bounces back" bug;
+/// - exit: restore all three (the level MUST go back — an above-menu-bar
+///   popup would float over every other app's menu bar, and `Stationary` is
+///   what makes the popup float over every Space when windowed).
+///
+/// `NSApp.presentationOptions` are deliberately NOT touched: level 25 already
+/// covers the menu bar + Dock, so `AutoHide{Dock,MenuBar}` would be redundant
+/// — and those bits are APP-GLOBAL (they affect every Folyn window) and can
+/// interfere with Mission Control's own state machine.
 ///
 /// Idempotent: the saved triple is written only on a real enter transition
 /// (saved `Some` → enter is a no-op) and consumed only on a real exit.
@@ -908,7 +926,7 @@ fn extension_tool_fullscreen_on_main(
     use std::panic::AssertUnwindSafe;
     use tauri_nspanel::objc2::exception::catch;
     use tauri_nspanel::objc2::MainThreadMarker;
-    use tauri_nspanel::objc2_app_kit::{NSApplication, NSApplicationPresentationOptions, NSWindow};
+    use tauri_nspanel::objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
     use tauri_nspanel::{NSPoint, NSRect, NSSize};
 
     let state = extension_tool_saved_state(app);
@@ -934,12 +952,11 @@ fn extension_tool_fullscreen_on_main(
     // `catch` intercepts Obj-C exceptions at the Obj-C layer (independent of
     // the Rust panic strategy) — same discipline as pet_panel_macos.
     let result = catch(AssertUnwindSafe(|| -> Result<(), String> {
-        let Some(mtm) = MainThreadMarker::new() else {
+        if MainThreadMarker::new().is_none() {
             return Err("extension-tool fullscreen must run on the main thread".to_string());
-        };
-        // SAFETY: main thread (marker above), live window from the handle.
+        }
+        // SAFETY: main thread (checked above), live window from the handle.
         let ns = unsafe { &*ns_ptr };
-        let ns_app = NSApplication::sharedApplication(mtm);
 
         if enabled {
             if saved.is_some() {
@@ -961,20 +978,25 @@ fn extension_tool_fullscreen_on_main(
                     current.size.height,
                 ),
                 level: ns.level(),
-                presentation_options: ns_app.presentationOptions().0,
+                collection_behavior: ns.collectionBehavior().0,
             };
             // Write the saved state BEFORE mutating: if a later call throws,
             // the exit path still has something to restore to.
             if let Some(state) = state.as_ref() {
                 state.set_saved_fullscreen(Some(previous));
             }
-            ns.setLevel(crate::pet_panel_macos::screen_saver_window_level());
-            ns.setFrame_display(target, true);
-            ns_app.setPresentationOptions(
-                NSApplicationPresentationOptions(previous.presentation_options)
-                    | NSApplicationPresentationOptions::AutoHideDock
-                    | NSApplicationPresentationOptions::AutoHideMenuBar,
+            ns.setLevel(crate::pet_panel_macos::above_menu_bar_window_level());
+            // Drop `Stationary` (16) for the duration of fullscreen:
+            // Stationary + an elevated level makes macOS exclude the window
+            // from Mission Control's window scaling, so the overview shrank
+            // everything except this popup. `MoveToActiveSpace |
+            // FullScreenAuxiliary` keeps it on the active Space and over
+            // fullscreen apps without opting out of window management.
+            ns.setCollectionBehavior(
+                NSWindowCollectionBehavior::MoveToActiveSpace
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary,
             );
+            ns.setFrame_display(target, true);
             return Ok(());
         }
 
@@ -991,14 +1013,13 @@ fn extension_tool_fullscreen_on_main(
                 height: previous.frame.3,
             },
         };
-        // The two APP-GLOBAL / menu-bar-covering bits come first: if the
-        // frame restore throws afterwards, neither an elevated window level
-        // nor the AutoHide{Dock,MenuBar} presentation options (app-global —
-        // they affect every Folyn window) may be left behind.
+        // The elevated window level and the temporary collection behaviour
+        // come first: if the frame restore throws afterwards, neither a
+        // menu-bar-covering level nor the fullscreen behaviour may be left
+        // behind. The level MUST be back before anything else so no other
+        // app's menu bar is covered for a moment longer than necessary.
         ns.setLevel(previous.level);
-        ns_app.setPresentationOptions(NSApplicationPresentationOptions(
-            previous.presentation_options,
-        ));
+        ns.setCollectionBehavior(NSWindowCollectionBehavior(previous.collection_behavior));
         ns.setFrame_display(frame, true);
         if let Some(state) = state.as_ref() {
             state.set_saved_fullscreen(None);
@@ -1015,8 +1036,9 @@ fn extension_tool_fullscreen_on_main(
 
 /// Kick the popup out of its own fullscreen mode if it is in it. Used by the
 /// hide path (defensive safety net — the frontend exits fullscreen first,
-/// but an OS-initiated hide must never leave a ScreenSaver-level window
-/// behind: it would cover other apps' menu bars).
+/// but an OS-initiated hide must never leave an above-menu-bar / Stationary-
+/// less window behind: it would cover other apps' menu bars and stop
+/// following Spaces).
 #[cfg(target_os = "macos")]
 pub fn exit_extension_tool_fullscreen(app: &tauri::AppHandle, label: &str) {
     // Already on the main thread (window-event handlers): run inline — a
@@ -1027,7 +1049,7 @@ pub fn exit_extension_tool_fullscreen(app: &tauri::AppHandle, label: &str) {
     }
     // Do NOT pre-check the fullscreen flag off-main: an `enter` request may
     // already be queued on the main thread, and missing it here would hide
-    // a ScreenSaver-level window without restoring frame/level/options.
+    // a menu-bar-covering window without restoring frame/level/behaviour.
     // The flag is read (and the restore performed) strictly on the main
     // thread by `extension_tool_fullscreen_on_main`.
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1049,8 +1071,8 @@ pub fn exit_extension_tool_fullscreen(app: &tauri::AppHandle, label: &str) {
 /// Unlike tao's `toggleMaximize` (which falls back to the MAIN screen's work
 /// area on a borderless window) and `set_simple_fullscreen` (whose window
 /// level cannot cover the menu bar), this fills the CURRENT display's whole
-/// `NSScreen.frame` and raises the level above the menu bar; exiting restores
-/// the exact frame/level/presentationOptions captured on entry.
+/// `NSScreen.frame` and raises the level just above the menu bar; exiting
+/// restores the exact frame/level/collectionBehaviour captured on entry.
 ///
 /// Idempotent — repeating the same value is a no-op. No new ACL capability:
 /// custom commands bypass the ACL (only `core:*` plugin commands are gated).

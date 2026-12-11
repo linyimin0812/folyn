@@ -387,21 +387,41 @@ empirically proven to float over every app/Space:
   is at main-menu level (≈24), so it physically cannot cover it (and its
   `AutoHideMenuBar` only applies while Folyn is the ACTIVE app — this panel
   is nonactivating). The command instead saves
-  `(frame, level, NSApp.presentationOptions)`, sets the frame to the CURRENT
+  `(frame, level, collectionBehavior)`, sets the frame to the CURRENT
   screen's `NSScreen.frame` (`ns_window.screen()`, so a panel on a secondary
   display fills that display), raises the level to
-  `kCGScreenSaverWindowLevelKey` (`pet_panel_macos::screen_saver_window_level`)
-  and ORs in `AutoHideDock | AutoHideMenuBar`. Idempotent: the saved triple
+  **`kCGStatusWindowLevelKey` (25 — `pet_panel_macos::above_menu_bar_window_level`)**,
+  and temporarily drops `Stationary` from the collection behaviour
+  (`MoveToActiveSpace | FullScreenAuxiliary` = 258 instead of the startup
+  `CanJoinAllSpaces | Stationary | FullScreenAuxiliary` = 273), restoring it
+  on exit. Both choices are load-bearing for Mission Control (2026-12-11
+  report: four-finger-up shrank every window but this popup stayed full-size
+  floating above the overview, looking like it "bounced back"). `Stationary`
+  plus an elevated level makes macOS exclude the window from MC's window
+  scaling; `kCGScreenSaverWindowLevelKey` (1000) is far outside normal window
+  management and made that exclusion total. Level 25 covers exactly what
+  fullscreen needs — menu bar is `kCGMainMenuWindowLevel` 24, Dock is 20 —
+  while staying inside normal window management, so MC scales/collapses the
+  window like any other app window and clicking it in the overview returns
+  to the still-fullscreen popup. Presentation options are deliberately NOT
+  touched: `AutoHideDock | AutoHideMenuBar` are redundant once the level
+  covers both, they are APP-GLOBAL side effects (they would affect every
+  Folyn window), and they can interfere with MC's own state machine — that
+  is why `ExtensionToolSavedFullscreen` has no `presentation_options` field.
+  Idempotent: the saved triple
   is written only on a real enter (already-fullscreen enter is a no-op) and
   consumed only on a real exit — a double save would restore the fullscreen
   frame as the "windowed" frame. Every exit path must restore it (elevated
-  level + app-global AutoHide* leaking = the popup covers every other app's
-  menu bar, Dock/menu bar auto-hide for the whole app): the toggle button,
+  level + a Stationary-less behaviour leaking = the popup covers every other
+  app's menu bar and stops following Spaces, i.e. its core windowed
+  behaviour): the toggle button,
   Esc (two-step: leave fullscreen, THEN hide), iframe/React tool switch
   (new payload), the pinned-blur path, `close()`,
   `hide_extension_tool_window` (safety net for OS-initiated hides),
   `extension_tool_lower_below_dialog_if_any` (a dialog would be unreachable
-  under a ScreenSaver-level window) and the lib.rs CloseRequested branch.
+  under an above-menu-bar window) and the lib.rs CloseRequested branch.
+  Exit restores level → collection behaviour → frame, level first so no
+  other app's menu bar stays covered a moment longer than necessary.
   macOS only: AppKit is main-thread-only, the command dispatches via
   `run_on_main_thread` and wraps the calls in `objc2::exception::catch`
   (never abort); `exit_extension_tool_fullscreen` runs INLINE when it is
@@ -409,7 +429,9 @@ empirically proven to float over every app/Space:
   self-deadlock) and is synchronous for the same reason as
   `extension_tool_restore_level`. Windows/Linux just call
   `window.set_fullscreen(enabled)` (no level problem). No class swap, no new
-  ACL capability (custom invoke).
+  ACL capability (custom invoke). Do NOT "upgrade" this to
+  `screen_saver_window_level()` — that helper is for the dynamic tool
+  windows' floating tier, not for screen-filling.
 
 Why the architecture is static-only (the day-long crash ledger, all
 2026-09-18, all on dynamically created windows):

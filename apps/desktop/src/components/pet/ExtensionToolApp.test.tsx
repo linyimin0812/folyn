@@ -243,9 +243,9 @@ describe('ExtensionToolApp', () => {
       });
     });
 
-    // Hiding while fullscreen must restore the windowed frame/level first —
-    // otherwise the next show is a fullscreen panel and the elevated
-    // (ScreenSaver) level would cover other apps' menu bars.
+    // Hiding while fullscreen must restore the windowed frame/level/behaviour
+    // first — otherwise the next show is a fullscreen panel and the elevated
+    // (above-menu-bar) level would cover other apps' menu bars.
     it('exits fullscreen before hiding the popup', async () => {
       seedThirdParty();
       const { container } = render(<ExtensionToolApp />);

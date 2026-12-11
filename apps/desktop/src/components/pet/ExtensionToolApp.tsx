@@ -235,7 +235,7 @@ export function ExtensionToolApp() {
   const close = useCallback(async () => {
     if (!isTauri()) return;
     // Leave true fullscreen first so the next open is a normal window and
-    // no elevated (ScreenSaver-level) window survives the hide.
+    // no elevated (above-menu-bar) window survives the hide.
     await exitFullscreen();
     await invoke('hide_extension_tool_window', { label: PANEL_LABEL }).catch(
       (err: unknown) => {
@@ -274,7 +274,7 @@ export function ExtensionToolApp() {
             void close();
           } else {
             // Pinned: no auto-hide, but the same dialog must not be covered
-            // — leave true fullscreen (a ScreenSaver-level window would sit
+            // — leave true fullscreen (an above-menu-bar window would sit
             // above the dialog) and drop below it while it runs (restore on
             // tauri://focus).
             void exitFullscreen();

@@ -544,7 +544,7 @@ pub fn run() {
                     // singleton window.
                     api.prevent_close();
                     // Defensive: leave the popup's own (true) fullscreen
-                    // before hiding — a ScreenSaver-level panel would
+                    // before hiding — an above-menu-bar panel would
                     // otherwise keep covering other apps' menu bars.
                     #[cfg(target_os = "macos")]
                     commands::exit_extension_tool_fullscreen(app, label);

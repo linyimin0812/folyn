@@ -115,13 +115,15 @@ pub fn backend_is_nspanel() -> bool {
     }
 }
 
-/// `CGWindowLevelForKey(kCGScreenSaverWindowLevelKey)` — the window level
-/// ABOVE the macOS menu bar (main-menu level ≈ 24). A window pinned at the
-/// Dock level (20) physically cannot cover the menu bar; raising it to this
-/// level is what makes a "fill the whole screen" fullscreen mode possible
-/// on a nonactivating panel. Used by `convert_window_to_floating_panel`
-/// (dynamic tool windows) and `extension_tool_set_fullscreen` (the
-/// extension tool popup's true fullscreen).
+/// `CGWindowLevelForKey(kCGScreenSaverWindowLevelKey)` (1000) — the window
+/// level ABOVE the macOS menu bar (main-menu level ≈ 24). Used by
+/// `convert_window_to_floating_panel` (dynamic tool windows) to float over
+/// every app/fullscreen Space.
+///
+/// NOT for "fill the whole screen" fullscreen: 1000 is far outside normal
+/// window management, and combined with the `Stationary` collection bit it
+/// makes the window invisible to Mission Control (see
+/// `above_menu_bar_window_level`).
 pub fn screen_saver_window_level() -> isize {
     extern "C" {
         fn CGWindowLevelForKey(key: i32) -> i32;
@@ -130,6 +132,27 @@ pub fn screen_saver_window_level() -> isize {
     // 64-bit `setLevel:` takes NSInteger — the `as isize` cast widens the
     // i32 CG level (same cast as `reapply_pet_topmost` in `pet_window_mgmt`).
     unsafe { CGWindowLevelForKey(KCG_SCREENSAVER_WINDOW_LEVEL_KEY) as isize }
+}
+
+/// `CGWindowLevelForKey(kCGStatusWindowLevelKey)` (25) — the LOWEST level
+/// that still covers the macOS menu bar (`kCGMainMenuWindowLevel` 24) and the
+/// Dock (20). Used by `extension_tool_set_fullscreen` for the extension tool
+/// popup's true fullscreen.
+///
+/// Why not ScreenSaver level (1000): that tier sits outside normal window
+/// management, and this panel's `Stationary` collection bit excludes it from
+/// Mission Control's window scaling — four-finger-up shrank every other
+/// window while the popup stayed full-size floating above the overview
+/// (looked like it "bounced back"). Level 25 covers exactly what fullscreen
+/// needs (menu bar + Dock) and nothing more, so macOS keeps managing the
+/// window like a normal app window.
+pub fn above_menu_bar_window_level() -> isize {
+    extern "C" {
+        fn CGWindowLevelForKey(key: i32) -> i32;
+    }
+    const KCG_STATUS_WINDOW_LEVEL_KEY: i32 = 9;
+    // Same NSInteger widening as `screen_saver_window_level`.
+    unsafe { CGWindowLevelForKey(KCG_STATUS_WINDOW_LEVEL_KEY) as isize }
 }
 
 /// Raise a dynamically-created Tauri window to the global floating tier so
