@@ -24,13 +24,13 @@
  *     theme, and `bare` drops its 20px box chrome (which would render as a
  *     small chip inside the 34px slot).
  *  2. `tool.fallback` — builtin tool popups with no extension row
- *     (`builtin:inbox`) get the same glyph the old recents chip used.
+ *     (`builtin:inbox`, `builtin:ai-chat`) get a static lucide glyph.
  *  3. no icon at all → a first-letter block. The background hue is hashed from
  *     the id so a given tool always gets the same colour across restarts (a
  *     random or index-based hue would reshuffle the grid on every MRU change).
  */
 
-import { Inbox, Pin } from 'lucide-react';
+import { Inbox, MessageSquare, Pin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ExtensionIcon } from '@/components/settings/ExtensionsSettings';
 import type { PetPanelTool } from './petPanelRecents';
@@ -41,9 +41,10 @@ interface PetPanelToolTileProps {
   selected: boolean;
   /** Open the tool's popup (same path as a picked search result). */
   onOpen: (id: string) => void;
-  /** This tool is currently pinned: the pin renders filled + always visible
-   *  (a pin you only see on hover reads as "not pinned"), and clicking it
-   *  unpins. */
+  /** This tool is currently pinned: clicking the pin unpins it. The pinned
+   *  state is carried by the pin's accent colour (and the filled glyph) — like
+   *  an unpinned tile's pin it only appears on wrapper hover / focus-within
+   *  (PRD 12-11 R6: no always-on pin, the pins stay out of the way). */
   pinned: boolean;
   /** Render the pin at all. The 已固定 row is capped at one full row, so once
    *  it is full the pin is HIDDEN on unpinned tiles rather than shown
@@ -112,6 +113,8 @@ export function PetPanelToolTile({
             />
           ) : tool.fallback === 'inbox' ? (
             <Inbox size={18} />
+          ) : tool.fallback === 'ai-chat' ? (
+            <MessageSquare size={18} />
           ) : (
             <span className="pet-panel-tile-letter">{initial}</span>
           )}

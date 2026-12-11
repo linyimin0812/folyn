@@ -9,11 +9,12 @@
  *  - a pet-panel-style chrome: borderless window with a rounded body, a
  *    draggable title bar (pointerdown → `extension_tool_start_drag`), and
  *    the pet-panel window controls (pin / maximize / close);
- *  - for `builtin:translation` (PRD 09-18-translation-popup-refactor) and
- *    `builtin:inbox` (PRD 09-19-inbox-command-popup): React content instead
- *    of an iframe — `TranslationToolHost` / `InboxToolHost` mirror the
- *    stores these realms need (providers, settings, locale, theme) and
- *    render the embedded panels. The builtin payloads still flow
+ *  - for `builtin:translation` (PRD 09-18-translation-popup-refactor),
+ *    `builtin:inbox` (PRD 09-19-inbox-command-popup) and `builtin:ai-chat`
+ *    (PRD 12-11-pet-chat-tool-popup): React content instead of an iframe —
+ *    `TranslationToolHost` / `InboxToolHost` / `PetChatToolHost` mirror the
+ *    stores these realms need (providers, file tree, sessions, settings,
+ *    locale, theme) and render the embedded panels. The builtin payloads still flow
  *    through the same `extension-tool://open` event / get_last_extension_tool
  *    fallback; all chrome + window behaviors stay shared below;
  *  - otherwise an `<iframe sandbox="allow-scripts">` loading the extension's
@@ -63,6 +64,7 @@ import { isTauri } from '@/utils/platform';
 import { extensionAssetUrl } from '@/services/extension-host/extensionUrl';
 import { TranslationToolHost } from '@/components/translation/TranslationToolHost';
 import { InboxToolHost } from './InboxToolHost';
+import { PetChatToolHost } from './PetChatToolHost';
 
 /** Payload of the `extension-tool://open` event (Rust → this window). */
 interface ExtensionToolOpenPayload {
@@ -89,10 +91,15 @@ const OPEN_GRACE_MS = 300;
 
 /** Built-in tool ids whose payload renders React content inside this popup
  *  instead of the origin-isolated sandbox iframe — the translation popup
- *  (PRD 09-18-translation-popup-refactor) and the inbox popup (PRD
- *  09-19-inbox-command-popup). Third-party extension ids are kebab-case
+ *  (PRD 09-18-translation-popup-refactor), the inbox popup (PRD
+ *  09-19-inbox-command-popup) and the AI chat popup (PRD
+ *  12-11-pet-chat-tool-popup). Third-party extension ids are kebab-case
  *  (no colons), so they can never collide with the `builtin:` prefix. */
-const BUILTIN_TOOL_IDS = new Set(['builtin:translation', 'builtin:inbox']);
+const BUILTIN_TOOL_IDS = new Set([
+  'builtin:translation',
+  'builtin:inbox',
+  'builtin:ai-chat',
+]);
 
 function isBuiltinToolId(extensionId: string): boolean {
   return BUILTIN_TOOL_IDS.has(extensionId);
@@ -116,9 +123,11 @@ export function ExtensionToolApp() {
   }, []);
   // Pin (置顶): when pinned, blur (clicking another app) does NOT hide the
   // popup. Unpinned by default — clicking another app dismisses it; the pin
-  // button keeps it up (e.g. diff-viewer side-by-side use). Mirrors
-  // PetPanelApp's isPinned/isPinnedRef pair (ref read inside the blur
-  // listener — the closure must see fresh state without re-subscribing).
+  // button keeps it up (e.g. diff-viewer side-by-side use). Kept as a
+  // state/ref pair so the mount-once blur listener reads fresh state without
+  // re-subscribing. (The pet PANEL dropped its own pin/maximize controls in
+  // PRD 12-11 R6 — this extension-tool popup is a separate window and keeps
+  // them.)
   const [isPinned, setIsPinned] = useState(false);
   const isPinnedRef = useRef(false);
   // Drives the maximize button icon (Square = maximize, Copy = restore).
@@ -384,6 +393,8 @@ export function ExtensionToolApp() {
         <TranslationToolHost />
       ) : tool?.extensionId === 'builtin:inbox' ? (
         <InboxToolHost />
+      ) : tool?.extensionId === 'builtin:ai-chat' ? (
+        <PetChatToolHost />
       ) : iframeSrc ? (
         <iframe
           key={`${iframeSrc}#${tool?.fingerprint ?? ''}`}

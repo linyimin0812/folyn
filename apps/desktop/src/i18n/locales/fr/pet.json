@@ -42,7 +42,6 @@
   },
   "search": {
     "placeholder": "Rechercher fichiers, commandes, extensions",
-    "pathHint": "/ chemin",
     "recents": "Utilisés récemment",
     "recentsEmpty": "Les extensions utilisées apparaîtront ici",
     "pinned": "Épinglés",
@@ -59,6 +58,7 @@
     "translationMain": "Traduction (app principale)",
     "translationPopup": "Traduction (fenêtre)",
     "recentsInbox": "Boîte de réception",
+    "recentsAiChat": "Chat IA",
     "pathFile": "Fichier",
     "pathFolder": "Dossier",
     "pathMissing": "Le chemin n'existe pas",
@@ -66,16 +66,7 @@
     "pathCompletions": "Complétion de chemin"
   },
   "panel": {
-    "aiChat": "Chat IA",
     "keysHint": "↑↓←→ sélectionner · ↵ ouvrir · Esc fermer"
-  },
-  "window": {
-    "collapse": "Réduire",
-    "fullscreen": "Plein écran",
-    "restore": "Restaurer",
-    "close": "Fermer",
-    "pin": "Épingler",
-    "unpin": "Désépingler"
   },
   "inbox": {
     "empty": "Aucune notification",

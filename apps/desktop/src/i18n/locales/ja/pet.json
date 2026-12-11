@@ -42,7 +42,6 @@
   },
   "search": {
     "placeholder": "ファイル、コマンド、拡張機能を検索",
-    "pathHint": "/ パス",
     "recents": "最近使用",
     "recentsEmpty": "使用した拡張機能がここに表示されます",
     "pinned": "ピン留め",
@@ -59,6 +58,7 @@
     "translationMain": "翻訳（メインアプリ）",
     "translationPopup": "翻訳（ポップアップ）",
     "recentsInbox": "受信箱",
+    "recentsAiChat": "AI チャット",
     "pathFile": "ファイル",
     "pathFolder": "フォルダー",
     "pathMissing": "パスが存在しません",
@@ -66,16 +66,7 @@
     "pathCompletions": "パス補完"
   },
   "panel": {
-    "aiChat": "AI チャット",
     "keysHint": "↑↓←→ 選択 · ↵ 開く · Esc 閉じる"
-  },
-  "window": {
-    "collapse": "折りたたむ",
-    "fullscreen": "全画面表示",
-    "restore": "復元",
-    "close": "閉じる",
-    "pin": "ピン留め",
-    "unpin": "ピン留めを解除"
   },
   "inbox": {
     "empty": "通知はありません",

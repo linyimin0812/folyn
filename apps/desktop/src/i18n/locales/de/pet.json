@@ -42,7 +42,6 @@
   },
   "search": {
     "placeholder": "Dateien, Befehle, Extensions suchen",
-    "pathHint": "/ Pfad",
     "recents": "Zuletzt verwendet",
     "recentsEmpty": "Verwendete Extensions erscheinen hier",
     "pinned": "Angepinnt",
@@ -59,6 +58,7 @@
     "translationMain": "Übersetzung (Haupt-App)",
     "translationPopup": "Übersetzung (Popup)",
     "recentsInbox": "Posteingang",
+    "recentsAiChat": "KI-Chat",
     "pathFile": "Datei",
     "pathFolder": "Ordner",
     "pathMissing": "Pfad existiert nicht",
@@ -66,16 +66,7 @@
     "pathCompletions": "Pfadvervollständigung"
   },
   "panel": {
-    "aiChat": "KI-Chat",
     "keysHint": "↑↓←→ auswählen · ↵ öffnen · Esc schließen"
-  },
-  "window": {
-    "collapse": "Einklappen",
-    "fullscreen": "Vollbild",
-    "restore": "Wiederherstellen",
-    "close": "Schließen",
-    "pin": "Anheften",
-    "unpin": "Lösen"
   },
   "inbox": {
     "empty": "Keine Benachrichtigungen",

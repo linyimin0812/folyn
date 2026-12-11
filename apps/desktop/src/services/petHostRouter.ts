@@ -19,7 +19,6 @@ import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useAiStore } from '@/store/aiStore';
-import { showPetPanelForChat } from '@/components/pet/petPanelWindow';
 import * as editorIoService from './editorIoService';
 
 /** Focus the main editor window (show + setFocus). Swallows errors so a
@@ -240,6 +239,26 @@ export async function routePetMenuAction(
           await runCommand('action.open-inbox');
           break;
         }
+        // AI chat is a builtin TOOL with no on-disk extension either (PRD
+        // 12-11-pet-chat-tool-popup): the pet-panel launcher's pinned tile
+        // emits `open-extension-tool builtin:ai-chat` and the popup renders
+        // PetChatToolHost instead of an iframe. NOT recorded as recently used
+        // — it is a default-pinned tile, and the recents row would then show
+        // the same tool twice.
+        if (extensionId === 'builtin:ai-chat') {
+          try {
+            const { invoke } = await import('@tauri-apps/api/core');
+            await invoke('open_extension_tool_window', {
+              extensionId: 'builtin:ai-chat',
+              toolId: 'chat',
+              entry: 'builtin',
+              title: 'AI Chat',
+            });
+          } catch (err) {
+            console.warn('[pet-host] open builtin AI chat tool failed:', err);
+          }
+          break;
+        }
         const { getCommands, runCommand } = await import('@/services/commandRegistry');
         const toolCmd = getCommands().find((c) =>
           c.id.startsWith(`extension.openTool.${extensionId}.`),
@@ -287,15 +306,20 @@ export async function routePetBubbleAction(
   }
   switch (target.kind) {
     case 'chat':
+      // A notification bubble targeting a pet-chat session: switch the session
+      // in-store, then open the AI chat TOOL popup — the chat is no longer a
+      // pet-panel body mode (PRD 12-11-pet-chat-tool-popup), so this is the
+      // same path the 已固定 tile takes. No focusMain: the popup surfaces
+      // itself without activating Folyn.
       useAiStore.getState().switchSession(target.id);
       try {
-        // Not a bare `pet_panel_show`: that skips the show-fade event (the
-        // panel would stay on its opacity:0 show-gate) and leaves the body on
-        // the compact launcher instead of the chat this notification points
-        // at — every show resets to compact (PRD
-        // 12-10-pet-popup-default-page R4). The helper shows, replays the
-        // show event, then expands into chat.
-        await showPetPanelForChat();
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('open_extension_tool_window', {
+          extensionId: 'builtin:ai-chat',
+          toolId: 'chat',
+          entry: 'builtin',
+          title: 'AI Chat',
+        });
       } catch {
         // Non-fatal — session still switched in-store.
       }

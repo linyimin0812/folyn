@@ -247,60 +247,29 @@ export function clampPetPosition(
  * size). Used by `computePanelPosition` and `clampPanelPosition` so the
  * panel stays fully on-screen.
  *
- * `PET_PANEL_WIDTH` is the width of BOTH body modes: the compact launcher's
- * 7-column icon grid and the embedded chat share one window, so the two
- * cannot have different widths. 720 is the uTools-home width the grid was
- * designed against (7 × 34px icons + gaps + gutters); the chat simply gets a
- * wider panel than it used to. `PET_PANEL_HEIGHT` is the CHAT (default)
- * height — the compact launcher has its own constant below.
+ * `PET_PANEL_WIDTH` is the DEFAULT width of the launcher's 7-column icon
+ * grid: 720 is the uTools-home width the grid was designed against
+ * (7 × 34px icons + gaps + gutters). The width is the only user-variable
+ * panel dimension — the window is resizable and the saved width persists;
+ * the height is always `PET_PANEL_COMPACT_HEIGHT`.
  */
 export const PET_PANEL_WIDTH = 720;
-export const PET_PANEL_HEIGHT = 620;
 
-/**
- * Monotonically-increasing version of the default panel size. Bump this
- * whenever `PET_PANEL_WIDTH` / `PET_PANEL_HEIGHT` change — the open gesture
- * and mount-restore ignore any saved `petPanelWidth/Height` whose persisted
- * `petPanelSizeVersion` doesn't match, so a default-size bump auto-applies
- * on next open instead of being shadowed by the old default saved from a
- * previous install. The new default + new version are then persisted, so
- * subsequent opens are stable until the next bump.
- *
- * `0` is reserved for "unset / pre-versioning" — any existing user whose
- * persisted value predates this field defaults to `0` and therefore
- * mismatches the current constant, triggering a one-time migration to the
- * new default on next open.
- *
- * History: `1` = 440×620 (the old launcher / chat width). `2` = 720×620 —
- * the compact launcher became a 7-column icon-tile grid and the width is
- * shared with the chat mode, so every saved width (including a user-resized
- * chat width) is a stale layout and must be reset to the new default.
- */
-export const PET_PANEL_SIZE_VERSION = 2;
-
-/** Minimum CHAT panel width (matches `tauri.conf.json` `minWidth`).
+/** Minimum panel width (matches `tauri.conf.json` `minWidth`).
  *  520 is the readability floor of the 7-column tile grid: below it the
  *  34px icons + 12px labels start colliding (and the search placeholder
- *  truncates).
- *
- *  `minHeight` in `tauri.conf.json` is the compact height (360) — the window
- *  must be able to shrink to `PET_PANEL_COMPACT_HEIGHT`, so the chat minimum
- *  can't be the window's minimum. `PET_PANEL_MIN_HEIGHT` only floors a
- *  user-saved chat height, and it MUST stay **above** the compact frame: the
- *  persist poll uses it to tell a chat frame from the compact launcher (see
- *  PetPanelApp), so the two ranges must never overlap. */
+ *  truncates). `minHeight` in `tauri.conf.json` is the compact height (360)
+ *  — the window's only height. */
 export const PET_PANEL_MIN_WIDTH = 520;
-export const PET_PANEL_MIN_HEIGHT = 400;
 
 /**
- * Height of the panel's default COMPACT state — the uTools-style home (PRD
+ * Height of the panel's ONE AND ONLY body state — the uTools-style home (PRD
  * 12-11): big borderless search field, 「最近使用」section head with
  * 「全部扩展 ›」, one 7-column row of icon tiles, 「已固定」section head, one
  * 7-column row of pinned tiles (a one-line hint while there are no pins), and
- * a footer with the keyboard hints. The panel opens at this height and only
- * reaches the saved chat height (`petPanelHeight`) when the user expands it,
- * so this constant is never persisted — see the persist-poll guard in
- * PetPanelApp (compact height must not clobber the chat size).
+ * a footer with the keyboard hints. Chat is NOT a body state any more — it
+ * opens the `extension-tool-panel` popup as `builtin:ai-chat` — so this is a
+ * layout constant and never persisted (only the width is).
  *
  * Budget, MEASURED on the real markup (headless Chrome at 720px wide, logical
  * points — every block in `pet.css` carries an explicit line-height so the sum
@@ -375,10 +344,10 @@ export const PET_PANEL_GAP = 2;
  * work area). The caller must pass the actual size — default constants for
  * first-ever open, the saved logical size for subsequent opens — so a
  * user-resized panel's corner still tracks the pet. Passing the hardcoded
- * `PET_PANEL_WIDTH`/`PET_PANEL_HEIGHT` here when the panel has been resized
- * larger would place the corner at the wrong spot (the corner drifts off the
- * pet). This mirrors the `clampPanelPosition` contract which already takes
- * the actual panel size for the same reason.
+ * `PET_PANEL_WIDTH`/`PET_PANEL_COMPACT_HEIGHT` here when the panel has been
+ * resized wider would place the corner at the wrong spot (the corner drifts
+ * off the pet). This mirrors the `clampPanelPosition` contract which already
+ * takes the actual panel size for the same reason.
  */
 export function computePanelPosition(
   petPos: PetPosition,
@@ -432,9 +401,9 @@ export function computePanelPosition(
  *
  * `panelSize` is in LOGICAL points (matches the work area). The caller is
  * responsible for the unit boundary: pass the same logical size you computed
- * via `resolvePanelSize` (which also runs in logical space). If the work area is
- * smaller than the panel (degenerate case) the panel is placed at the work
- * area's top-left.
+ * from `resolvePanelWidth` (which also runs in logical space) plus
+ * `PET_PANEL_COMPACT_HEIGHT`. If the work area is smaller than the panel
+ * (degenerate case) the panel is placed at the work area's top-left.
  */
 export function clampPanelPosition(
   saved: PetPosition,
@@ -448,28 +417,14 @@ export function clampPanelPosition(
   return { x, y };
 }
 
-/** Panel size payload (logical points). Mirrors the Rust `PetPanelSize` struct
- *  returned by `pet_panel_get_size` (which returns PHYSICAL px) — the caller
- *  divides by `scale_factor` before constructing/reading this type so the math
- *  here stays in logical space, directly comparable to the logical work area. */
-export interface PetPanelSize {
-  width: number;
-  height: number;
-}
-
-/** Resolve the default or user-selected logical size. Screen dimensions
- * affect placement only; moving between monitors must not resize the panel. */
-export function resolvePanelSize(
-  saved: PetPanelSize,
-  savedVersion: number,
-): PetPanelSize {
-  if (saved.width > 0 && saved.height > 0 && savedVersion === PET_PANEL_SIZE_VERSION) {
-    return {
-      width: Math.max(saved.width, PET_PANEL_MIN_WIDTH),
-      height: Math.max(saved.height, PET_PANEL_MIN_HEIGHT),
-    };
-  }
-  return { width: PET_PANEL_WIDTH, height: PET_PANEL_HEIGHT };
+/** Resolve the panel WIDTH (logical points) from the persisted value.
+ *  Screen dimensions affect placement only; moving between monitors must not
+ *  resize the panel. `-1` = unset (first ever open / a legacy blob that carried
+ *  no width) → the default width; a saved width below the window's `minWidth`
+ *  is floored so the 7-column grid never collides with itself. */
+export function resolvePanelWidth(savedWidth: number): number {
+  if (!Number.isFinite(savedWidth) || savedWidth <= 0) return PET_PANEL_WIDTH;
+  return Math.max(Math.round(savedWidth), PET_PANEL_MIN_WIDTH);
 }
 
 // ────────────────────────────────────────────────────────────────────────────

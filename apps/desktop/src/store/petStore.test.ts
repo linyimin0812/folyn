@@ -15,8 +15,6 @@ beforeEach(() => {
     petPanelX: -1,
     petPanelY: -1,
     petPanelWidth: -1,
-    petPanelHeight: -1,
-    petPanelSizeVersion: 0,
     petPosVersion: 1,
     petIconSource: 'builtin',
     petIconPath: '',
@@ -50,15 +48,9 @@ describe('usePetStore setters', () => {
     expect(usePetStore.getState().petPositionY).toBe(340);
   });
 
-  it('setPetPanelSize updates W/H', () => {
-    usePetStore.getState().setPetPanelSize(420, 600);
+  it('setPetPanelWidth updates the width (the only persisted panel dimension)', () => {
+    usePetStore.getState().setPetPanelWidth(420);
     expect(usePetStore.getState().petPanelWidth).toBe(420);
-    expect(usePetStore.getState().petPanelHeight).toBe(600);
-  });
-
-  it('setPetPanelSizeVersion updates', () => {
-    usePetStore.getState().setPetPanelSizeVersion(7);
-    expect(usePetStore.getState().petPanelSizeVersion).toBe(7);
   });
 
   it('setPetIcon builtin clears path', () => {
@@ -212,8 +204,6 @@ describe('usePetStore.hydrate', () => {
       petPanelX: 10,
       petPanelY: 20,
       petPanelWidth: 440,
-      petPanelHeight: 620,
-      petPanelSizeVersion: 1,
       petIconSource: 'custom',
       petIconPath: '/abs/pet.png',
       petSize: '150',
@@ -225,8 +215,6 @@ describe('usePetStore.hydrate', () => {
     expect(s.petPanelX).toBe(10);
     expect(s.petPanelY).toBe(20);
     expect(s.petPanelWidth).toBe(440);
-    expect(s.petPanelHeight).toBe(620);
-    expect(s.petPanelSizeVersion).toBe(1);
     // petModeEnabled is deliberately not persisted — it is absent from the
     // blob above and stays at whatever the store already holds.
     expect(s.petIconSource).toBe('custom');
@@ -395,6 +383,28 @@ describe('usePetStore.togglePinnedExtension', () => {
   it('hydrate defaults a non-array to [] instead of throwing', () => {
     usePetStore.setState({ pinnedExtensionIds: ['carousel'] });
     usePetStore.getState().hydrate({ pinnedExtensionIds: 'nope' });
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual([]);
+  });
+
+  it('ships `builtin:ai-chat` in 已固定 by default', async () => {
+    // The store module default (read before hydrate ever runs) is the pinned
+    // AI chat tile. Re-importing to read the pure default would re-create the
+    // store, so assert via the initial value captured at module load.
+    const { usePetStore: store } = await import('./petStore');
+    expect(store.getInitialState().pinnedExtensionIds).toEqual(['builtin:ai-chat']);
+  });
+
+  it('hydrate without the key keeps the default pinned tile', () => {
+    usePetStore.setState({ pinnedExtensionIds: ['builtin:ai-chat'] });
+    usePetStore.getState().hydrate({ petPosVersion: 1 });
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['builtin:ai-chat']);
+  });
+
+  it('hydrate honours an explicitly empty pinned array (user unpinned everything)', () => {
+    // A user who unpinned the default AI chat tile persists `[]`. Hydrate must
+    // NOT re-seed the default on the next launch.
+    usePetStore.setState({ pinnedExtensionIds: ['builtin:ai-chat'] });
+    usePetStore.getState().hydrate({ pinnedExtensionIds: [] });
     expect(usePetStore.getState().pinnedExtensionIds).toEqual([]);
   });
 });

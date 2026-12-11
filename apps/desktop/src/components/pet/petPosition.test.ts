@@ -5,7 +5,7 @@ import {
   computePanelPosition,
   computeCenteredPanelPosition,
   clampPanelPosition,
-  resolvePanelSize,
+  resolvePanelWidth,
   computeBubblePosition,
   computeCornerToastPosition,
   PET_WINDOW_SIZE,
@@ -14,11 +14,9 @@ import {
   PET_BOTTOM_MARGIN,
   PET_MIN_TOP,
   PET_PANEL_WIDTH,
-  PET_PANEL_HEIGHT,
+  PET_PANEL_COMPACT_HEIGHT,
   PET_PANEL_MIN_WIDTH,
-  PET_PANEL_MIN_HEIGHT,
   PET_PANEL_GAP,
-  PET_PANEL_SIZE_VERSION,
   PET_BUBBLE_WIDTH,
   PET_BUBBLE_HEIGHT,
   PET_BUBBLE_GAP,
@@ -146,10 +144,9 @@ describe('computePanelPosition', () => {
 
   // Work area: x=0, y=25, width=1440, height=875. Center = (720, 462.5).
   const workArea: PetWorkArea = { x: 0, y: 25, width: 1440, height: 875 };
-  // Default panel size — preserves the pre-existing assertions that were
-  // written against the hardcoded PET_PANEL_WIDTH/HEIGHT constants.
-  const defaultSize = { width: PET_PANEL_WIDTH, height: PET_PANEL_HEIGHT };
-  // The visible mascot icon (88×88) is centered inside the 120×120 pet
+  // The panel's only frame: default width × the launcher's fixed height.
+  const defaultSize = { width: PET_PANEL_WIDTH, height: PET_PANEL_COMPACT_HEIGHT };
+  // The visible mascot icon is centered inside the pet window
   // window — inset = 16px on each side. The panel corner attaches to the
   // ICON's corner, not the window's corner, so the panel visually touches
   // the mascot instead of leaving a 16px+gap gap.
@@ -171,11 +168,11 @@ describe('computePanelPosition', () => {
     const icon = iconBox(petPos);
     const pos = computePanelPosition(petPos, workArea, defaultSize);
     expect(pos.x).toBe(icon.left - PET_PANEL_GAP - PET_PANEL_WIDTH);
-    expect(pos.y).toBe(icon.top - PET_PANEL_GAP - PET_PANEL_HEIGHT);
+    expect(pos.y).toBe(icon.top - PET_PANEL_GAP - PET_PANEL_COMPACT_HEIGHT);
     // No overlap with icon: panel right <= icon left - gap, panel bottom <=
     // icon top - gap.
     expect(pos.x + PET_PANEL_WIDTH).toBeLessThanOrEqual(icon.left - PET_PANEL_GAP);
-    expect(pos.y + PET_PANEL_HEIGHT).toBeLessThanOrEqual(icon.top - PET_PANEL_GAP);
+    expect(pos.y + PET_PANEL_COMPACT_HEIGHT).toBeLessThanOrEqual(icon.top - PET_PANEL_GAP);
   });
 
   it('pet in bottom-left quadrant: panel bottom-left corner at icon top-right corner plus gap', () => {
@@ -187,9 +184,9 @@ describe('computePanelPosition', () => {
     const icon = iconBox(petPos);
     const pos = computePanelPosition(petPos, workArea, defaultSize);
     expect(pos.x).toBe(icon.right + PET_PANEL_GAP);
-    expect(pos.y).toBe(icon.top - PET_PANEL_GAP - PET_PANEL_HEIGHT);
+    expect(pos.y).toBe(icon.top - PET_PANEL_GAP - PET_PANEL_COMPACT_HEIGHT);
     expect(pos.x).toBeGreaterThanOrEqual(icon.right + PET_PANEL_GAP);
-    expect(pos.y + PET_PANEL_HEIGHT).toBeLessThanOrEqual(icon.top - PET_PANEL_GAP);
+    expect(pos.y + PET_PANEL_COMPACT_HEIGHT).toBeLessThanOrEqual(icon.top - PET_PANEL_GAP);
   });
 
   it('pet in top-right quadrant: panel top-right corner at icon bottom-left corner minus gap', () => {
@@ -255,7 +252,7 @@ describe('computePanelPosition', () => {
     expect(pos.y).toBe(0);
     expect(pos.x).toBeGreaterThanOrEqual(0);
     expect(pos.x + PET_PANEL_WIDTH).toBeLessThanOrEqual(area.width);
-    expect(pos.y + PET_PANEL_HEIGHT).toBeLessThanOrEqual(area.height);
+    expect(pos.y + PET_PANEL_COMPACT_HEIGHT).toBeLessThanOrEqual(area.height);
   });
 
   it('never overlaps the icon when extending up-left on a normal work area', () => {
@@ -265,7 +262,7 @@ describe('computePanelPosition', () => {
     const icon = iconBox(petPos);
     const pos = computePanelPosition(petPos, workArea, defaultSize);
     expect(pos.x + PET_PANEL_WIDTH).toBeLessThanOrEqual(icon.left - PET_PANEL_GAP);
-    expect(pos.y + PET_PANEL_HEIGHT).toBeLessThanOrEqual(icon.top - PET_PANEL_GAP);
+    expect(pos.y + PET_PANEL_COMPACT_HEIGHT).toBeLessThanOrEqual(icon.top - PET_PANEL_GAP);
   });
 
   it('clamps by the ACTUAL panel size when resized larger (regression)', () => {
@@ -292,9 +289,8 @@ describe('computePanelPosition', () => {
 
 describe('clampPanelPosition', () => {
   const workArea: PetWorkArea = { x: 0, y: 25, width: 1440, height: 875 };
-  // Default panel size — preserves the pre-existing assertions that were
-  // written against the hardcoded PET_PANEL_WIDTH/HEIGHT constants.
-  const defaultSize = { width: PET_PANEL_WIDTH, height: PET_PANEL_HEIGHT };
+  // The panel's only frame: default width × the launcher's fixed height.
+  const defaultSize = { width: PET_PANEL_WIDTH, height: PET_PANEL_COMPACT_HEIGHT };
 
   it('returns the saved position unchanged when already on-screen', () => {
     const pos = clampPanelPosition({ x: 100, y: 30 }, workArea, defaultSize);
@@ -308,7 +304,7 @@ describe('clampPanelPosition', () => {
 
   it('clamps a position off the bottom edge', () => {
     const pos = clampPanelPosition({ x: 100, y: 99999 }, workArea, defaultSize);
-    expect(pos.y).toBe(workArea.y + workArea.height - PET_PANEL_HEIGHT);
+    expect(pos.y).toBe(workArea.y + workArea.height - PET_PANEL_COMPACT_HEIGHT);
   });
 
   it('clamps a position off the top/left edges', () => {
@@ -357,72 +353,36 @@ describe('clampPanelPosition', () => {
   });
 });
 
-describe('resolvePanelSize', () => {
-
-  it('returns the user-selected size when the version matches', () => {
-    // User dimensions stay in logical points regardless of monitor scale.
-    // The width must stay above PET_PANEL_MIN_WIDTH (520 — the 7-column grid's
-    // readability floor) or the minimum branch below would floor it.
-    const size = resolvePanelSize(
-      { width: 600, height: 520 },
-      PET_PANEL_SIZE_VERSION,
-    );
-    expect(size).toEqual({ width: 600, height: 520 });
+describe('resolvePanelWidth', () => {
+  it('returns the user-selected width unchanged', () => {
+    expect(resolvePanelWidth(600)).toBe(600);
   });
 
-  it('returns the default when the saved version mismatches (e.g. default-size bump)', () => {
-    // Simulates an existing user whose persisted size is the OLD default
-    // (380×520) saved with version 0 — the default has since bumped to
-    // 440×620 (version 1). The saved size must be IGNORED so the new
-    // default applies on next open instead of being shadowed.
-    const size = resolvePanelSize(
-      { width: 380, height: 520 },
-      0, // pre-versioning / mismatched
-    );
-    expect(size).toEqual({ width: PET_PANEL_WIDTH, height: PET_PANEL_HEIGHT });
+  it('returns the default width when the saved width is unset (-1)', () => {
+    // `petPanelWidth` defaults to -1 (first ever open, or a legacy blob that
+    // predates width persistence).
+    expect(resolvePanelWidth(-1)).toBe(PET_PANEL_WIDTH);
+    expect(resolvePanelWidth(0)).toBe(PET_PANEL_WIDTH);
   });
 
-  it('returns the default on first-ever open (saved.width <= 0)', () => {
-    // `petPanelWidth/Height` default to -1 (unset). Even with a matching
-    // version (an impossible state in practice — version is 0 on first
-    // open — but the helper guards defensively), a non-positive saved
-    // dimension falls through to the default branch.
-    const size = resolvePanelSize(
-      { width: -1, height: -1 },
-      PET_PANEL_SIZE_VERSION,
-    );
-    expect(size).toEqual({ width: PET_PANEL_WIDTH, height: PET_PANEL_HEIGHT });
+  it('falls back to the default for a non-finite saved width', () => {
+    expect(resolvePanelWidth(Number.NaN)).toBe(PET_PANEL_WIDTH);
+    expect(resolvePanelWidth(Number.POSITIVE_INFINITY)).toBe(PET_PANEL_WIDTH);
   });
 
-  it('preserves the user size even when it exceeds the current screen', () => {
+  it('preserves a user width even when it exceeds the current screen', () => {
     // No monitor-dependent maximum: screen bounds only affect position.
-    const size = resolvePanelSize(
-      { width: 2000, height: 1500 },
-      PET_PANEL_SIZE_VERSION,
-    );
-    expect(size).toEqual({ width: 2000, height: 1500 });
+    expect(resolvePanelWidth(2000)).toBe(2000);
   });
 
-  it('ignores the saved size even if it fits the work area when the version mismatches', () => {
-    // Regression guard: a saved size that happens to fit the work area must
-    // STILL be ignored when the version mismatches — the version-gate is
-    // authoritative, not the size's validity. Otherwise a default-bump
-    // would silently no-op for users whose saved size happened to fit.
-    const size = resolvePanelSize(
-      { width: 500, height: 700 }, // fits 1440×875
-      0, // mismatched version
-    );
-    expect(size).toEqual({ width: PET_PANEL_WIDTH, height: PET_PANEL_HEIGHT });
+  it('floors a saved width below PET_PANEL_MIN_WIDTH', () => {
+    // Matches the native window's minimum resize width (520 — the 7-column
+    // grid's readability floor).
+    expect(resolvePanelWidth(100)).toBe(PET_PANEL_MIN_WIDTH);
   });
 
-  it('enforces minimums on a saved size that drops below PET_PANEL_MIN_*', () => {
-    // Match the native window's minimum resize dimensions.
-    const size = resolvePanelSize(
-      { width: 100, height: 100 },
-      PET_PANEL_SIZE_VERSION,
-    );
-    expect(size.width).toBe(PET_PANEL_MIN_WIDTH);
-    expect(size.height).toBe(PET_PANEL_MIN_HEIGHT);
+  it('rounds a fractional width', () => {
+    expect(resolvePanelWidth(733.6)).toBe(734);
   });
 });
 

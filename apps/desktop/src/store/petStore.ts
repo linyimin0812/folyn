@@ -64,8 +64,6 @@ export const PERSIST_KEYS_PET = [
   'petPanelX',
   'petPanelY',
   'petPanelWidth',
-  'petPanelHeight',
-  'petPanelSizeVersion',
   'petPosVersion',
   'petIconSource',
   'petIconPath',
@@ -91,9 +89,11 @@ export interface PetState {
   petPositionY: number;
   petPanelX: number;
   petPanelY: number;
+  /** Saved panel width (logical points), `-1` = unset. The ONLY user-variable
+   *  panel dimension: the height is always `PET_PANEL_COMPACT_HEIGHT` (the
+   *  panel has a single body state — chat opens the `extension-tool-panel`
+   *  popup instead). Written by the panel's persist poll. */
   petPanelWidth: number;
-  petPanelHeight: number;
-  petPanelSizeVersion: number;
   petPosVersion: number;
   petIconSource: PetIconSource;
   petIconPath: string;
@@ -146,14 +146,20 @@ export interface PetState {
    *  A pinned id may resolve to nothing (uninstalled / disabled / unknown).
    *  Those are filtered at RENDER time only — the id stays in the list, so
    *  reinstalling / re-enabling the extension puts it back in its original
-   *  slot instead of silently dropping the pin. */
+   *  slot instead of silently dropping the pin.
+   *
+   *  Defaults to `['builtin:ai-chat']`: AI chat is an ordinary builtin tool
+   *  (it opens the `extension-tool-panel` popup), so the launcher ships with
+   *  it already pinned. `hydrate` only overrides the field when the blob
+   *  ACTUALLY carries the key, so (a) an existing user whose blob predates
+   *  this default keeps it, and (b) a user who unpinned it persists `[]` and
+   *  is never given it back. */
   pinnedExtensionIds: string[];
 
   setPetModeEnabled: (enabled: boolean) => void;
   setPetPosition: (x: number, y: number) => void;
   setPetPanelPosition: (x: number, y: number) => void;
-  setPetPanelSize: (width: number, height: number) => void;
-  setPetPanelSizeVersion: (version: number) => void;
+  setPetPanelWidth: (width: number) => void;
   setPetIcon: (source: PetIconSource, path?: string) => void;
   addPetIcon: (path: string) => void;
   removePetIcon: (path: string) => void;
@@ -232,8 +238,6 @@ export const usePetStore = create<PetState>((set, get) => ({
   petPanelX: -1,
   petPanelY: -1,
   petPanelWidth: -1,
-  petPanelHeight: -1,
-  petPanelSizeVersion: 0,
   petPosVersion: 1,
   petIconSource: 'builtin',
   petIconPath: '',
@@ -250,7 +254,10 @@ export const usePetStore = create<PetState>((set, get) => ({
   bubbleAppWhitelist: [],
   inboxItems: [],
   recentExtensionIds: [],
-  pinnedExtensionIds: [],
+  // Default pinned tile: AI chat, the builtin tool popup (PRD 12-11). Kept as
+  // a literal (not a derive-from-`BUILTIN_TOOL_FALLBACKS` helper) so the
+  // default is visible where the state lives.
+  pinnedExtensionIds: ['builtin:ai-chat'],
 
   setPetModeEnabled: (enabled) => { set({ petModeEnabled: enabled }); persist(); },
 
@@ -258,9 +265,7 @@ export const usePetStore = create<PetState>((set, get) => ({
 
   setPetPanelPosition: (x, y) => { set({ petPanelX: x, petPanelY: y }); persist(); },
 
-  setPetPanelSize: (width, height) => { set({ petPanelWidth: width, petPanelHeight: height }); persist(); },
-
-  setPetPanelSizeVersion: (version) => { set({ petPanelSizeVersion: version }); persist(); },
+  setPetPanelWidth: (width) => { set({ petPanelWidth: width }); persist(); },
 
   setPetIcon: (source, path) => {
     // When switching to `'builtin'`, clear the path (no file to track). When
@@ -472,8 +477,8 @@ export const usePetStore = create<PetState>((set, get) => ({
     // launches are stable. 0 = pre-versioning / unset, so any existing user
     // migrates on next launch.
     if (saved.petSizeVersion !== PET_SIZE_VERSION) {
-      // Only discard pet window position (not panel — panel has its own
-      // petPanelSizeVersion gate). Mirrors the legacy path.
+      // Only discard the pet WINDOW position, not the panel position — the
+      // panel's own clamp on open handles a monitor/size change.
       saved.petPositionX = -1;
       saved.petPositionY = -1;
       saved.petSizeVersion = PET_SIZE_VERSION;
@@ -597,10 +602,17 @@ export const usePetStore = create<PetState>((set, get) => ({
       saved.recentExtensionIds,
       RECENT_EXTENSIONS_MAX,
     );
-    saved.pinnedExtensionIds = coerceExtensionIdList(
-      saved.pinnedExtensionIds,
-      PINNED_EXTENSIONS_MAX,
-    );
+    // `saved` only carries keys the blob ACTUALLY had. Coercing an ABSENT
+    // `pinnedExtensionIds` would overwrite the store DEFAULT
+    // (`['builtin:ai-chat']`) with `[]`, and the default would never survive a
+    // launch — so only a key the blob carried is coerced. An explicit `[]` (the
+    // user unpinned everything) IS honoured and never re-seeded.
+    if ('pinnedExtensionIds' in saved) {
+      saved.pinnedExtensionIds = coerceExtensionIdList(
+        saved.pinnedExtensionIds,
+        PINNED_EXTENSIONS_MAX,
+      );
+    }
 
     // Apply the migrated working copy as a patch. The cast is safe — every
     // key in `saved` came from PERSIST_KEYS_PET (typed fields).

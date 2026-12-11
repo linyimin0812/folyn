@@ -199,6 +199,40 @@ describe('routePetMenuAction', () => {
     for (const d of disposables) d.dispose();
   });
 
+  it('open-extension-tool for builtin:ai-chat invokes open_extension_tool_window without recording a recent', async () => {
+    // AI chat is a builtin TOOL with no on-disk extension (PRD
+    // 12-11-pet-chat-tool-popup). It is a DEFAULT-PINNED tile, so the open must
+    // NOT touch the MRU list — otherwise the same tool would appear twice in
+    // the launcher (已固定 + 最近使用).
+    const { registerCommand } = await import('@/services/commandRegistry');
+    const decoy = vi.fn(async () => undefined);
+    const disposable = registerCommand({
+      id: 'extension.openTool.builtin:ai-chat.chat',
+      title: 'Open: Decoy',
+      category: 'action',
+      run: decoy,
+    });
+    usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: ['builtin:ai-chat'] });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'builtin:ai-chat',
+    );
+    expect(invokeMock).toHaveBeenCalledWith('open_extension_tool_window', {
+      extensionId: 'builtin:ai-chat',
+      toolId: 'chat',
+      entry: 'builtin',
+      title: 'AI Chat',
+    });
+    expect(decoy).not.toHaveBeenCalled();
+    expect(showMock).not.toHaveBeenCalled();
+    expect(usePetStore.getState().recentExtensionIds).toEqual([]);
+    disposable.dispose();
+  });
+
   it('open-extension-tool for builtin:inbox runs the action.open-inbox command (no command lookup fallback)', async () => {
     // The inbox popup is a builtin tool with no on-disk extension and no
     // extension.openTool.* command — the router routes to the registered
@@ -253,17 +287,29 @@ describe('routePetBubbleAction', () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
-  it('chat target switches the pet-panel session and invokes pet_panel_show', async () => {
-    useAiStore.setState({ sessions: [{ id: 's1', messages: [] }] as never, activeSessionId: 's1' });
+  it('chat target switches the session and opens the AI chat TOOL popup', async () => {
+    useAiStore.setState({
+      sessions: [
+        { id: 's0', messages: [] },
+        { id: 's1', messages: [] },
+      ] as never,
+      activeSessionId: 's0',
+    });
     await routePetBubbleAction({ type: 'navigate', target: { kind: 'chat', id: 's1' } });
-    expect(invokeMock).toHaveBeenCalledWith('pet_panel_show');
-    // Every show resets the panel to the compact launcher, so the jump must
-    // also request the chat body — in this order (the fade-in handler is what
-    // performs the compact reset, and it must not land after the expand).
-    expect(emitMock.mock.calls).toEqual([
-      ['pet://panel-fade-in'],
-      ['pet://panel-expand-chat'],
-    ]);
+    // Chat is no longer a pet-panel body mode (PRD 12-11-pet-chat-tool-popup):
+    // the jump opens the builtin:ai-chat popup — the same path the 已固定 tile
+    // takes — and never shows/expands the panel.
+    expect(useAiStore.getState().activeSessionId).toBe('s1');
+    expect(invokeMock).toHaveBeenCalledWith('open_extension_tool_window', {
+      extensionId: 'builtin:ai-chat',
+      toolId: 'chat',
+      entry: 'builtin',
+      title: 'AI Chat',
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_show');
+    expect(emitMock.mock.calls).toEqual([]);
+    // The popup surfaces itself — no app switch.
+    expect(showMock).not.toHaveBeenCalled();
   });
 
   it('file target opens the file in the editor and focuses main', async () => {

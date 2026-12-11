@@ -18,8 +18,9 @@
  *    `extension.openTool.*` command is unregistered while inactive, so the
  *    tile would open nothing (the "clickable but unopenable" bug).
  *  - Some builtin tool popups have no extension row at all (`builtin:inbox`
- *    is a tool popup, not an on-disk extension) → static name fallback + a
- *    `fallback` discriminator so the tile can paint its glyph.
+ *    and `builtin:ai-chat` are tool popups, not on-disk extensions) → static
+ *    name fallback + a `fallback` discriminator so the tile can paint its
+ *    glyph.
  *  - Anything else without a row uses the raw id as its label.
  *
  * Both sections are EXACTLY ONE row of `PET_PANEL_TILE_COLUMNS` (7) tiles: the
@@ -54,7 +55,7 @@ export interface PetPanelTool {
   icon?: string;
   iconDark?: string;
   /** Static glyph for a builtin tool popup that has no extension row. */
-  fallback?: 'inbox';
+  fallback?: 'inbox' | 'ai-chat';
 }
 
 /** Builtin tool popups with no extension row: name key + tile glyph. */
@@ -63,6 +64,10 @@ const BUILTIN_TOOL_FALLBACKS: Record<
   { nameKey: string; glyph: NonNullable<PetPanelTool['fallback']> }
 > = {
   'builtin:inbox': { nameKey: 'pet:search.recentsInbox', glyph: 'inbox' },
+  // AI chat is an ordinary builtin TOOL since PRD 12-11-pet-chat-tool-popup:
+  // its tile opens the `extension-tool-panel` popup as `builtin:ai-chat`, and
+  // it ships pinned in 已固定 (`petStore.pinnedExtensionIds` default).
+  'builtin:ai-chat': { nameKey: 'pet:search.recentsAiChat', glyph: 'ai-chat' },
 };
 
 /**

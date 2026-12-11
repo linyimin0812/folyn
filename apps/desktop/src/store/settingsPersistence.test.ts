@@ -51,8 +51,8 @@ function resetAllDefaults() {
   }, false);
   usePetStore.setState({
     petModeEnabled: false, petPositionX: -1, petPositionY: -1,
-    petPanelX: -1, petPanelY: -1, petPanelWidth: -1, petPanelHeight: -1,
-    petPanelSizeVersion: 0, petPosVersion: 1, petIconSource: 'builtin',
+    petPanelX: -1, petPanelY: -1, petPanelWidth: -1,
+    petPosVersion: 1, petIconSource: 'builtin',
     petIconPath: '', petSizeVersion: 0, petSize: '100', notificationForm: 'bubble',
   }, false);
 }
@@ -147,6 +147,8 @@ describe('settingsPersistence fan-out from legacy settings:all blob', () => {
       petPanelX: 10,
       petPanelY: 20,
       petPanelWidth: 440,
+      // Legacy keys from the removed two-height panel (chat body in the panel):
+      // they must be IGNORED, not migrated.
       petPanelHeight: 620,
       petPanelSizeVersion: 1,
       petPosVersion: 1,
@@ -193,6 +195,11 @@ describe('settingsPersistence fan-out from legacy settings:all blob', () => {
     // on launch) — a legacy blob carrying it is ignored, not restored.
     expect(usePetStore.getState().petModeEnabled).toBe(false);
     expect(usePetStore.getState().petPositionX).toBe(250);
+    // The persisted width survives; the removed chat-height/version keys are
+    // simply dropped from the slice.
+    expect(usePetStore.getState().petPanelWidth).toBe(440);
+    expect('petPanelHeight' in usePetStore.getState()).toBe(false);
+    expect('petPanelSizeVersion' in usePetStore.getState()).toBe(false);
     expect(usePetStore.getState().petIconSource).toBe('custom');
     expect(usePetStore.getState().petSize).toBe('150');
     expect(usePetStore.getState().notificationForm).toBe('corner');

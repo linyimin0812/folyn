@@ -42,7 +42,6 @@
   },
   "search": {
     "placeholder": "搜索文件、命令、扩展",
-    "pathHint": "/ 路径",
     "recents": "最近使用",
     "recentsEmpty": "最近使用的扩展会出现在这里",
     "pinned": "已固定",
@@ -59,6 +58,7 @@
     "translationMain": "翻译（主应用）",
     "translationPopup": "翻译（弹窗）",
     "recentsInbox": "收件箱",
+    "recentsAiChat": "AI 对话",
     "pathFile": "文件",
     "pathFolder": "文件夹",
     "pathMissing": "路径不存在",
@@ -66,16 +66,7 @@
     "pathCompletions": "路径补全"
   },
   "panel": {
-    "aiChat": "AI 对话",
     "keysHint": "↑↓←→ 选择 · ↵ 打开 · Esc 关闭"
-  },
-  "window": {
-    "collapse": "收起",
-    "fullscreen": "全屏",
-    "restore": "恢复",
-    "close": "关闭",
-    "pin": "置顶",
-    "unpin": "取消置顶"
   },
   "inbox": {
     "empty": "暂无通知",

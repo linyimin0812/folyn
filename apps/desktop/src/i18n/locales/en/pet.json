@@ -42,7 +42,6 @@
   },
   "search": {
     "placeholder": "Search files, commands, extensions",
-    "pathHint": "/ path",
     "recents": "Recently used",
     "recentsEmpty": "Extensions you use will show up here",
     "pinned": "Pinned",
@@ -59,6 +58,7 @@
     "translationMain": "Translation (main app)",
     "translationPopup": "Translation (popup)",
     "recentsInbox": "Inbox",
+    "recentsAiChat": "AI chat",
     "pathFile": "File",
     "pathFolder": "Folder",
     "pathMissing": "Path does not exist",
@@ -66,16 +66,7 @@
     "pathCompletions": "Path completions"
   },
   "panel": {
-    "aiChat": "AI chat",
     "keysHint": "↑↓←→ select · ↵ open · Esc close"
-  },
-  "window": {
-    "collapse": "Collapse",
-    "fullscreen": "Enter full screen",
-    "restore": "Restore",
-    "close": "Close",
-    "pin": "Pin to keep open",
-    "unpin": "Unpin"
   },
   "inbox": {
     "empty": "No notifications",

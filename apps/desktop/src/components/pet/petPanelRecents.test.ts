@@ -51,6 +51,15 @@ describe('resolveToolTiles', () => {
     expect(tools[0].name).toBe('t:pet:search.recentsInbox');
   });
 
+  it('resolves the AI chat tool popup through the same fallback (name key + glyph)', () => {
+    // AI chat is an ordinary builtin TOOL since PRD 12-11-pet-chat-tool-popup
+    // and ships pinned by default — it has no extension row, so the tile must
+    // resolve its label + glyph statically exactly like the Inbox.
+    const tools = resolveToolTiles(['builtin:ai-chat'], [], t);
+    expect(tools[0].fallback).toBe('ai-chat');
+    expect(tools[0].name).toBe('t:pet:search.recentsAiChat');
+  });
+
   it('skips disabled third-party rows (their open command is unregistered)', () => {
     const rows = [row('carousel', 'Carousel', { enabled: false }), row('other', 'Other')];
     const tools = resolveToolTiles(['carousel', 'other'], rows, t);

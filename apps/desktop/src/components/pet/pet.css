@@ -357,17 +357,16 @@ html.is-pet-panel-window body {
   -webkit-user-select: none;
 }
 
-/* Title bar — the panel's drag region, hosting the top-right window
- * controls (pin / fullscreen / close). Bubbles its pointerdown to
- * the header's `headerPointerDown` → startDragging (a single call — the
- * title bar has no onPointerDown of its own); the controls row inside
- * calls `suppressDrag` so the buttons never start a drag. Mirrors a
- * normal OS window/popup title bar. */
+/* Title bar — a 24px transparent drag strip. Bubbles its pointerdown to
+ * the header's `headerPointerDown` → startDragging; the actions row inside
+ * (the conditional 收起 button) calls `suppressDrag` so it never starts a
+ * drag. There are NO window controls — uTools-style, the panel is one clean
+ * card (PRD 12-11 R6); it dismisses via Esc / blur / shortcut toggle. */
 .pet-panel-titlebar {
   /* 24px, invisible: uTools has no title bar, but the panel still needs a
-   * drag region and a home for the window controls. Keeping the row in flow
-   * (rather than overlaying it) means the controls never cover the search
-   * field, and the compact-height budget below stays deterministic. */
+   * drag region. Keeping the row in flow (rather than overlaying it) means
+   * the drag strip never covers the search field, and the compact-height
+   * budget below stays deterministic. */
   height: 24px;
   flex-shrink: 0;
   display: flex;
@@ -429,75 +428,12 @@ html.is-pet-panel-window body {
   background: transparent;
   color: var(--t1, #1f2330);
   font-family: inherit;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 30px;
   outline: none;
 }
 .pet-panel-search-input::placeholder {
   color: var(--t3, #9aa1b2);
-}
-/* 11px "/ 路径" affordance — the search box's own path-mode hint. */
-.pet-panel-search-hint {
-  flex-shrink: 0;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--t3, #9aa1b2);
-  border: 1px solid var(--brd, #e3e8f1);
-  border-radius: 5px;
-  padding: 0 6px;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-/* Top-right window controls: pin / fullscreen / close. They belong to the
- * window, not to the launcher, so they stay invisible until the panel is
- * hovered (or keyboard-focused) — the resting panel reads as a clean card.
- * 22px hit areas, transparent until hovered. */
-.pet-panel-window-controls {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.pet-panel-root:hover .pet-panel-window-controls,
-.pet-panel-window-controls:focus-within {
-  opacity: 1;
-}
-.pet-panel-ctrl {
-  appearance: none;
-  background: transparent;
-  border: none;
-  color: var(--t2, #5a6275);
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-.pet-panel-ctrl:hover {
-  background: var(--hov, #eef0f5);
-  color: var(--t1, #1f2330);
-}
-/* Pinned control — a filled accent background signals the panel stays open
- * on outside click (the Pin icon also flips to PinOff). */
-.pet-panel-ctrl.is-active {
-  background: var(--accglow, rgba(58, 110, 240, 0.14));
-  color: var(--acc, #3a6ef0);
-}
-.pet-panel-ctrl.is-active:hover {
-  background: var(--accglow, rgba(58, 110, 240, 0.22));
-}
-/* The close control gets a subtle red wash on hover to match macOS's red
- * traffic-light affordance without bringing in the full red/yellow/green
- * dots (the panel uses line-icon controls for a lighter look). */
-.pet-panel-ctrl.pet-panel-ctrl-close:hover {
-  background: rgba(220, 70, 70, 0.12);
-  color: #d6463c;
 }
 
 /* Unified search results (files / commands / plugins). */
@@ -626,46 +562,34 @@ html.is-pet-panel-window body {
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  /* No top padding: the embedded AiPanel chat header starts flush under the
-     tabs border so its session dropdown / + / delete icons sit vertically
-     centered between the two header lines (tabs border above, AiPanel header
-     border below). Search results + Inbox keep their own top spacing. */
+  /* No top padding: the launcher body starts flush under the search row's
+     border and brings its own top inset (`.pet-panel-compact`); the search
+     results bring their own spacing. */
   padding: 0 12px 12px;
   gap: 10px;
   overflow: auto;
   min-height: 0;
-  /* Compact ⇄ chat cannot be animated at the WINDOW level (the native resize
-   * is instant), so the body content crossfades instead: PetPanelApp adds
-   * `.is-switching` (90ms fade-out), resizes, then removes it (140ms fade-in).
-   * The jump still happens — it is simply hidden behind a nearly transparent
-   * body. */
-  transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
-  /* ponytail: chat message content must be selectable so users can copy
-     assistant/user text. Header stays non-select (drag handle) via its own
-     rule; root no longer sets user-select. */
+  /* ponytail: result rows / file names in the body stay selectable (users
+     copy paths out of the search results). Header stays non-select (drag
+     handle) via its own rule; root no longer sets user-select. */
   user-select: text;
   -webkit-user-select: text;
 }
-.pet-panel-body.is-switching {
-  opacity: 0;
-  transition-duration: 90ms;
-}
-
 .pet-panel-placeholder {
   color: var(--t3, #8a92a3);
   font-size: 13px;
 }
 
-/* ── Compact launcher body (the panel's default state, PRD 12-11) ──
+/* ── Compact launcher body (the panel's only state, PRD 12-11) ──
  * uTools-style home: TWO sections (最近使用 with 「全部扩展 ›」, then 已固定),
- * each a 7-column grid of icon tiles, and a footer with the keyboard hints +
- * the 「💬 AI 对话」 entry. Everything carries an EXPLICIT height/line-height
- * so `PET_PANEL_COMPACT_HEIGHT`'s budget stays exact. Measured on the real
+ * each a 7-column grid of icon tiles, and a footer with the keyboard hints.
+ * Everything carries an EXPLICIT height/line-height so
+ * `PET_PANEL_COMPACT_HEIGHT`'s budget stays exact. Measured on the real
  * markup (headless Chrome, 720px wide):
  *
  *   24 title bar + 56 search row = 80 header
  *   + 14 compact top + 37 section head + 72 tile row (最近使用)
- *   + 37 section head + 72 tile row (已固定) + 39 footer = 271 body
+ *   + 37 section head + 72 tile row (已固定) + 39 footer
  *   + 12 body bottom padding + 2 round-up
  *   = 365 → PET_PANEL_COMPACT_HEIGHT
  *
@@ -796,10 +720,10 @@ html.is-pet-panel-window body {
   outline-offset: -2px;
 }
 /* Pin affordance (PRD 12-11-pet-panel-pinned-extensions). Hidden until the
- * wrapper is hovered / focused, so a grid of 7 tiles stays clean; once pinned
- * it is ALWAYS visible and accent-filled (a pin you can only see on hover
- * reads as "not pinned"). 120ms opacity only — no motion, so
- * `prefers-reduced-motion` needs no additional rule. */
+ * wrapper is hovered / focused, so a grid of 7 tiles stays clean — INCLUDING
+ * an already-pinned tile's pin (PRD 12-11 R6: the user wants the pin revealed
+ * on hover only; the accent colour alone marks the pinned state). 120ms
+ * opacity only — no motion, so `prefers-reduced-motion` needs no extra rule. */
 .pet-panel-tile-pin {
   appearance: none;
   position: absolute;
@@ -837,7 +761,9 @@ html.is-pet-panel-window body {
   outline-offset: -1px;
 }
 .pet-panel-tile-pin.is-pinned {
-  opacity: 1;
+  /* No opacity override: a pinned pin hides with the rest until hover /
+   * focus-within (PRD 12-11 R6). Only the accent colour is persistent, so the
+   * pin reads as "currently pinned" the moment it appears. */
   color: var(--acc, #3a6ef0);
 }
 .pet-panel-tile-icon {
@@ -885,11 +811,11 @@ html.is-pet-panel-window body {
 .pet-panel-compact-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  /* 15 + 20 + 4 = 39 — the last block of the budget (the chat toggle is the
-   * tallest child at 20px, not the 15px hint line). */
-  padding: 15px 12px 4px;
+  /* 15 + 15 + 9 = 39 — the keyboard-hint line is now the footer's tallest
+   * child (the 「💬 AI 对话」 button is gone: AI chat is a pinned tool tile),
+   * so the bottom padding absorbs the difference and the 360px height budget
+   * stays exactly as measured. */
+  padding: 15px 12px 9px;
   line-height: 15px;
 }
 .pet-panel-keys-hint {
@@ -899,37 +825,6 @@ html.is-pet-panel-window body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pet-panel-chat-toggle {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border: none;
-  border-radius: 6px;
-  /* Same surface as the body — the footer is a row, not a second card. */
-  background: transparent;
-  color: var(--t2, #5a6275);
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 16px;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
-}
-.pet-panel-chat-toggle:hover {
-  background: var(--hov, #eef0f5);
-  color: var(--t1, #1f2330);
-}
-.pet-panel-chat-toggle:focus-visible {
-  outline: 2px solid var(--acc, #3a6ef0);
-  outline-offset: -1px;
-}
-.pet-panel-chat-toggle-glyph {
-  font-size: 12px;
-  line-height: 1;
-}
-
 /* ── Inbox popup (extension-tool-panel window) ──
  * Scrollable list of received-notification snapshots. Each row is a button
  * that re-fires the original payload's jump. Toolbar holds a count + Clear. */

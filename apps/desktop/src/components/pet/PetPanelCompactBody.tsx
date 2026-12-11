@@ -3,20 +3,25 @@
  * (PRD 12-11-pet-panel-utools-look, extended by
  * 12-11-pet-panel-pinned-extensions).
  *
- *   ┌ 搜索行（大号无填充输入框 + 放大镜 + 「/ 路径」提示）─────────┐
+ *   ┌ 搜索行（大号无填充输入框 + 放大镜）───────────────────────┐
  *   │ 最近使用                                          全部扩展 › │
  *   │ [tile] [tile] [tile] ...                     ← 7-column grid │
  *   │ 已固定                                                        │
  *   │ [tile] [tile] [tile] ...  (空 → 一行提示)      ← 7-column grid │
- *   │ ↑↓←→ 选择 · ↵ 打开 · Esc 关闭                   💬 AI 对话    │
+ *   │ ↑↓←→ 选择 · ↵ 打开 · Esc 关闭                                  │
  *   └──────────────────────────────────────────────────────────────┘
+ *
+ * AI chat is NOT an entry here any more: it is an ordinary built-in tool tile
+ * (`builtin:ai-chat`, pinned by default) that opens the extension-tool popup
+ * like every other tool (PRD 12-11-pet-chat-tool-popup).
  *
  * Each tile re-opens an EXTENSION through the same path as a picked search
  * result (`emitOpenExtensionTool` → `pet://menu-action open-extension-tool` in
  * the main window), so the panel body needs no knowledge of the open
  * mechanics — it just calls `onOpen`. The pin affordance is a sibling button
  * on the tile wrapper (see `PetPanelToolTile`) — the body only forwards
- * `onTogglePin`.
+ * `onTogglePin`. Pins (pinned or not) appear on tile hover only; the pinned
+ * state is the pin's accent colour (PRD 12-11 R6).
  *
  * The 「全部扩展 ›」 affordance does NOT get its own view: the search box
  * already has a bare-`/` extension browse mode (`PetPanelSearchResults`'s
@@ -36,8 +41,8 @@
  * hint under it is what teaches the hover-to-pin affordance (Decision 2 in the
  * PRD), so it must be discoverable before the first pin exists.
  *
- * Presentational only: `PetPanelApp` owns the tile resolution, the grid cursor,
- * the keyboard, the expanded-chat flag and the window resize.
+ * Presentational only: `PetPanelApp` owns the tile resolution, the grid cursor
+ * and the keyboard.
  */
 
 import { useEffect } from 'react';
@@ -63,8 +68,6 @@ interface PetPanelCompactBodyProps {
   onTogglePin: (id: string) => void;
   /** Enter the full extension list (sets the search query to `/`). */
   onShowAllExtensions: () => void;
-  /** Expand this same window into the embedded chat. */
-  onExpandChat: () => void;
 }
 
 export function PetPanelCompactBody({
@@ -75,7 +78,6 @@ export function PetPanelCompactBody({
   onOpenTool,
   onTogglePin,
   onShowAllExtensions,
-  onExpandChat,
 }: PetPanelCompactBodyProps) {
   const { t } = useTranslation();
   const refreshRows = useExtensionStore((s) => s.refresh);
@@ -85,7 +87,8 @@ export function PetPanelCompactBody({
   const pinnedIds = usePetStore((s) => s.pinnedExtensionIds);
   // The pin is hidden (not shown disabled) once the 已固定 row is full — the
   // row is a layout constant, so an 8th pin could not render anyway. Unpinning
-  // stays available: pinned tiles keep their (always-visible) pin.
+  // stays available: pinned tiles keep their pin (revealed on hover, like
+  // every other pin).
   const pinCapReached = pinnedIds.length >= PINNED_EXTENSIONS_MAX;
 
   // Refresh rows once on mount — mirrors PetPanelSearchResults. The panel
@@ -173,17 +176,6 @@ export function PetPanelCompactBody({
 
       <div className="pet-panel-compact-foot">
         <span className="pet-panel-keys-hint">{t('pet:panel.keysHint')}</span>
-        <button
-          type="button"
-          className="pet-panel-chat-toggle"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={onExpandChat}
-        >
-          <span className="pet-panel-chat-toggle-glyph" aria-hidden="true">
-            💬
-          </span>
-          {t('pet:panel.aiChat')}
-        </button>
       </div>
     </div>
   );
