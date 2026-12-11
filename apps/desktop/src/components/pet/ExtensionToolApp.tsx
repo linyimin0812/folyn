@@ -64,7 +64,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Pin, PinOff, Maximize2, Minimize2 } from 'lucide-react';
+import { X, Pin, PinOff, Square, Copy } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '@/utils/platform';
 import { extensionAssetUrl } from '@/services/extension-host/extensionUrl';
@@ -437,7 +437,7 @@ export function ExtensionToolApp() {
             aria-pressed={isFullscreen}
             onClick={() => void toggleFullscreen()}
           >
-            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {isFullscreen ? <Copy size={13} /> : <Square size={13} />}
           </button>
           <button
             type="button"

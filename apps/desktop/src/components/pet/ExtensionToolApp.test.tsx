@@ -189,7 +189,7 @@ describe('ExtensionToolApp', () => {
       const enter = fullscreenButton(container);
       expect(enter.getAttribute('aria-label')).toBe('全屏');
       expect(enter.getAttribute('aria-pressed')).toBe('false');
-      expect(container.querySelector('.lucide-maximize-2')).toBeTruthy();
+      expect(container.querySelector('.lucide-square')).toBeTruthy();
 
       await act(async () => {
         fireEvent.click(enter);
@@ -201,7 +201,7 @@ describe('ExtensionToolApp', () => {
       const exit = fullscreenButton(container);
       expect(exit.getAttribute('aria-label')).toBe('退出全屏');
       expect(exit.getAttribute('aria-pressed')).toBe('true');
-      expect(container.querySelector('.lucide-minimize-2')).toBeTruthy();
+      expect(container.querySelector('.lucide-copy')).toBeTruthy();
 
       await act(async () => {
         fireEvent.click(exit);
