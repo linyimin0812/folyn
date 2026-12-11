@@ -19,6 +19,7 @@ import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useAiStore } from '@/store/aiStore';
+import { useExtensionPageStore } from '@/store/extensionPageStore';
 import * as editorIoService from './editorIoService';
 
 /** Focus the main editor window (show + setFocus). Swallows errors so a
@@ -201,8 +202,8 @@ export async function routePetMenuAction(
       // activating Folyn (singleton: reuses an existing window of the same
       // tool instead of creating a duplicate). Calling focusMain here would
       // switch the user into the Folyn app — the very app-switch this path
-      // must avoid. Extensions without a window tool fall back to the
-      // Extensions settings tab (the previous behavior).
+      // must avoid. Extensions without a window tool fall back to their
+      // contributed page (if any), then to the Extensions settings tab.
       if (extensionId) {
         // ponytail: the built-in translation popup is NOT an on-disk
         // extension — there is no `extension.openTool.*` command for it. Invoke
@@ -265,6 +266,23 @@ export async function routePetMenuAction(
         );
         if (toolCmd) {
           await runCommand(toolCmd.id);
+          break;
+        }
+        // Third party extensions can also contribute a PAGE instead of a
+        // window tool (registered in `extensionPageStore` with a nav id of
+        // `ext:<extensionId>.<pageId>`). Such an extension is searchable but
+        // has no `extension.openTool.*` command, so its only openable surface
+        // is that page. Looked up AFTER the tool command: a window tool is the
+        // more direct "open this extension", a page is the fallback surface.
+        // `pages` only appends (register preserves relative order), so
+        // `find` returns the first page the extension registered — a stable
+        // choice when it contributes several.
+        const page = useExtensionPageStore
+          .getState()
+          .pages.find((p) => p.id.startsWith(`ext:${extensionId}.`));
+        if (page) {
+          useNavStore.getState().setCurrentPage(page.id);
+          await focusMain();
           break;
         }
       }

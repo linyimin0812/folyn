@@ -9,6 +9,7 @@ import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useAiStore } from '@/store/aiStore';
+import { useExtensionPageStore } from '@/store/extensionPageStore';
 import * as editorIoService from '@/services/editorIoService';
 import { routePetMenuAction, routePetBubbleAction } from './petHostRouter';
 import type { PetBubbleActionEvent } from '@/components/pet/PetBubbleApp';
@@ -31,6 +32,7 @@ beforeEach(() => {
   showMock.mockClear();
   setFocusMock.mockClear();
   invokeMock.mockResolvedValue(undefined);
+  useExtensionPageStore.setState({ pages: [] });
 });
 
 describe('routePetMenuAction', () => {
@@ -153,6 +155,81 @@ describe('routePetMenuAction', () => {
       undefined,
       undefined,
       'no-tool-extension',
+    );
+    expect(useNavStore.getState().currentPage).toBe('settings');
+    expect(useNavStore.getState().settingsTab).toBe('extensions');
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('open-extension-tool navigates to a contributed page when the extension has no window tool', async () => {
+    // A third-party extension may contribute a PAGE (extensionPageStore, nav
+    // id `ext:<extensionId>.<pageId>`) instead of a window tool. It is
+    // searchable but has no `extension.openTool.*` command, so the page is its
+    // only openable surface — not the Extensions settings tab.
+    useExtensionPageStore.setState({
+      pages: [
+        { id: 'ext:demo-ext.report', title: 'Demo report', icon: null, component: () => null, order: 70 },
+      ],
+    });
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'demo-ext',
+    );
+    expect(useNavStore.getState().currentPage).toBe('ext:demo-ext.report');
+    // The settings fallback must NOT have run.
+    expect(useNavStore.getState().settingsTab).toBe('appearance');
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('open-extension-tool prefers a window-tool command over a contributed page', async () => {
+    useExtensionPageStore.setState({
+      pages: [
+        { id: 'ext:both-ext.page', title: 'Page', icon: null, component: () => null, order: 1 },
+      ],
+    });
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    const { registerCommand } = await import('@/services/commandRegistry');
+    const run = vi.fn(async () => undefined);
+    const disposable = registerCommand({
+      id: 'extension.openTool.both-ext.tool',
+      title: 'Open: Both',
+      category: 'action',
+      run,
+    });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'both-ext',
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+    // No page navigation and no settings fallback.
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    expect(showMock).not.toHaveBeenCalled();
+    disposable.dispose();
+  });
+
+  it('open-extension-tool falls back to Extensions settings when the extension has neither tool nor page', async () => {
+    useExtensionPageStore.setState({
+      pages: [
+        { id: 'ext:other-ext.page', title: 'Other', icon: null, component: () => null, order: 1 },
+      ],
+    });
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'bare-ext',
     );
     expect(useNavStore.getState().currentPage).toBe('settings');
     expect(useNavStore.getState().settingsTab).toBe('extensions');
@@ -345,4 +422,6 @@ describe('routePetBubbleAction', () => {
     expect(invokeMock).not.toHaveBeenCalled();
     spy.mockRestore();
   });
+
+
 });
