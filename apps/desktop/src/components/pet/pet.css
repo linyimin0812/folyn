@@ -1647,21 +1647,32 @@ html.is-extension-tool-window .ext-tool-root {
   color: var(--t1, #1f2330);
   /* Slight radius (user: "设置一点弧度"): 6px — small enough that the
    * corner-triangle transparency/shadow issues that plagued the 12px
-   * version stay invisible at this scale. Edge separation belongs to the
-   * native window shadow; the shadow SHAPE never survived the
-   * prewarm+convert chain on this window, which is the only reason this
-   * border exists at all.
-   * Final alphas: this border is a hairline that crisps the shadowed edge,
-   * nothing more — it does not carry the "this is a popup" job. Two earlier
-   * rounds (user: "Border 锐化明显一点，能明显区分出是一个弹窗", then
-   * "Border 细一点") had pushed it to 1px + rgba(31,35,48,.5) (light) /
-   * rgba(226,232,248,.38) (dark) — roughly 7× the pet panel's own
-   * rgba(20,28,52,.07) ring, i.e. a visibly drawn outline. Rejected as too
-   * heavy: do NOT sharpen these back to 0.5 / 0.38. If an edge ever reads as
-   * invisible, the shadow is what needs looking at, not this alpha.
-   * Dark override below. */
+   * version stay invisible at this scale. Depth belongs to the native
+   * window shadow; the shadow SHAPE never survived the prewarm+convert
+   * chain on this window, which is the only reason this border exists at
+   * all. So: the shadow does the depth, this border only crisps the edge.
+   *
+   * Why the edge is OPAQUE. Two rounds settled what this line must NOT be:
+   * earlier nudges (user: "Border 锐化明显一点，能明显区分出是一个弹窗", then
+   * "Border 细一点") pushed it to 1px + rgba(31,35,48,.5) (light) /
+   * rgba(226,232,248,.38) (dark) — a visibly drawn outline, ~7× the pet
+   * panel's own ring. Lowering the ALPHA alone (0.14 / 0.12) then made it
+   * read as a hazy smudge instead of a line, and that was never an alpha
+   * problem: this window is transparent + natively shadowed, so a
+   * translucent 1px edge at the window's outer boundary composites with the
+   * SHADOW's gradient behind it rather than with the panel colour — the
+   * line mixes with the shadow and diffuses. An opaque, low-contrast edge
+   * composites only against the panel and stays a crisp 1px line at the same
+   * subtlety. Hence color-mix: light = panel + 14% text colour, dark = dark
+   * panel + 14% light text — OPAQUE in both, so ONE rule covers the two
+   * themes and no [data-theme="dark"] border override is needed (color-mix
+   * adapts on its own; do not reintroduce one).
+   *
+   * To tune the edge, change the 14% (softer = smaller, firmer = larger) —
+   * NOT an rgba alpha, which would put the shadow back into the line and
+   * bring the haze back. */
   border-radius: 6px;
-  border: 1px solid rgba(31, 35, 48, 0.14);
+  border: 1px solid color-mix(in srgb, var(--t1, #1f2330) 14%, var(--panel, #ffffff));
   overflow: hidden;
   font-family: var(--ui-font, system-ui, sans-serif);
   font-size: 14px;
@@ -1669,14 +1680,6 @@ html.is-extension-tool-window .ext-tool-root {
    * hugging the shell edge (read as "粗灰 Border" once the corners went
    * square). The native NSWindow shadow (shadow:true + invalidateShadow on
    * surface) provides the drop shadow — same as the pet panel. */
-}
-
-/* Dark appearance: black-alpha borders vanish on the near-black panel
- * (#0f1219) — switch to a light hairline so the popup edge reads in both
- * appearances (same data-theme keying as the pet-menu dark block; set by
- * useTheme() in the builtin tool hosts). */
-html.is-extension-tool-window[data-theme="dark"] .ext-tool-root {
-  border-color: rgba(226, 232, 248, 0.12);
 }
 
 /* True fullscreen: the frame fills the whole screen, so the popup's radius /
