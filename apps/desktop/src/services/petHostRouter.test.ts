@@ -11,6 +11,7 @@ import { useAppearanceStore } from '@/store/appearanceStore';
 import { useAiStore } from '@/store/aiStore';
 import { useExtensionPageStore } from '@/store/extensionPageStore';
 import * as editorIoService from '@/services/editorIoService';
+import { clearCommands } from '@/services/commandRegistry';
 import { routePetMenuAction, routePetBubbleAction } from './petHostRouter';
 import type { PetBubbleActionEvent } from '@/components/pet/PetBubbleApp';
 
@@ -33,6 +34,13 @@ beforeEach(() => {
   setFocusMock.mockClear();
   invokeMock.mockResolvedValue(undefined);
   useExtensionPageStore.setState({ pages: [] });
+  // The MRU list is a persisted slice — left over from a previous case it
+  // would make the "records a recent" assertions pass for the wrong reason
+  // (and the negative ones fail).
+  usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: [] });
+  // Drop any command a previous case registered so a stale `panel.*` /
+  // `extension.openTool.*` id cannot leak into the next lookup.
+  clearCommands();
 });
 
 describe('routePetMenuAction', () => {
@@ -214,6 +222,80 @@ describe('routePetMenuAction', () => {
     expect(useNavStore.getState().currentPage).toBe('editor');
     expect(showMock).not.toHaveBeenCalled();
     disposable.dispose();
+  });
+
+  it('open-extension-tool records a recent extension when it lands on a contributed page', async () => {
+    // R13: page-contributed extensions open in the MAIN window (no popup), so
+    // nothing else in the chain records them. The router must record the
+    // EXTENSION id here — that is what the 最近使用 tile resolves and re-opens.
+    useExtensionPageStore.setState({
+      pages: [
+        { id: 'ext:demo-ext.report', title: 'Demo report', icon: null, component: () => null, order: 70 },
+      ],
+    });
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'demo-ext',
+    );
+    expect(useNavStore.getState().currentPage).toBe('ext:demo-ext.report');
+    expect(usePetStore.getState().recentExtensionIds).toEqual(['demo-ext']);
+    expect(useNavStore.getState().settingsTab).toBe('appearance');
+    expect(showMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('open-extension-tool opens a builtin panel through its panel.<name> command and records it', async () => {
+    // R13: builtin panels (activity / sessions / knowledge) are opened by a
+    // `panel.<name>` command in the main window. Before this channel existed a
+    // recorded builtin panel fell through to the Extensions settings tab.
+    const { registerCommand } = await import('@/services/commandRegistry');
+    const run = vi.fn(async () => {
+      const { useNavStore } = await import('@/store/navStore');
+      useNavStore.getState().setCurrentPage('activity');
+    });
+    const disposable = registerCommand({
+      id: 'panel.activity',
+      title: 'Activity',
+      category: 'panel-mode',
+      run,
+    });
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'builtin:activity',
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(useNavStore.getState().currentPage).toBe('activity');
+    expect(usePetStore.getState().recentExtensionIds).toEqual(['builtin:activity']);
+    // A panel lives in the main window, so it must surface it.
+    expect(showMock).toHaveBeenCalledTimes(1);
+    disposable.dispose();
+  });
+
+  it('open-extension-tool with no command and no page does not record a recent', async () => {
+    // The Extensions settings fallback is "nothing openable here" — it must
+    // never pollute the MRU, or the tile would just bounce back to settings.
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'demo-bare',
+    );
+    expect(useNavStore.getState().currentPage).toBe('settings');
+    expect(useNavStore.getState().settingsTab).toBe('extensions');
+    expect(usePetStore.getState().recentExtensionIds).toEqual([]);
+    expect(showMock).toHaveBeenCalledTimes(1);
   });
 
   it('open-extension-tool falls back to Extensions settings when the extension has neither tool nor page', async () => {

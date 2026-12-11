@@ -203,7 +203,10 @@ export async function routePetMenuAction(
       // tool instead of creating a duplicate). Calling focusMain here would
       // switch the user into the Folyn app — the very app-switch this path
       // must avoid. Extensions without a window tool fall back to their
-      // contributed page (if any), then to the Extensions settings tab.
+      // contributed page (if any), then to the Extensions settings tab. A
+      // builtin PANEL id (`builtin:activity` …) is resolved BEFORE those two:
+      // it is neither an on-disk tool nor a page, it is a `panel.<name>`
+      // command of the main window.
       if (extensionId) {
         // ponytail: the built-in translation popup is NOT an on-disk
         // extension — there is no `extension.openTool.*` command for it. Invoke
@@ -260,6 +263,31 @@ export async function routePetMenuAction(
           }
           break;
         }
+        // Builtin PANELS (activity / sessions / knowledge — the built-in
+        // extensions in `extensionStore.BUILTIN_PANEL_DEFS`) are on-disk-less
+        // entities like the three special cases above, but unlike them they are
+        // opened by a plain `panel.<name>` command in the MAIN window (the same
+        // command `PetPanelSearchResults` emits via `run-command`). Without this
+        // channel a builtin panel sitting in `recentExtensionIds` would fall
+        // through to the Extensions settings tab when its tile is clicked — so
+        // the channel has to exist BEFORE the panel can ever be recorded as
+        // recently used (a missing channel is the R8 bug). The `focusMain()`
+        // matches the `run-command` case: a panel lives in the main window, so
+        // it must surface. Only `builtin:` ids are considered — a normal
+        // extension has no `panel.<id>` command and falls through untouched.
+        if (extensionId.startsWith('builtin:')) {
+          const panelCmdId = `panel.${extensionId.replace(/^builtin:/, '')}`;
+          const { getCommand, runCommand } = await import('@/services/commandRegistry');
+          if (getCommand(panelCmdId)) {
+            await runCommand(panelCmdId);
+            // Record the builtin id (not the panel command) so the 最近使用 tile
+            // resolves through the same petPanelRecents path as every other
+            // entry and re-enters this very branch on click.
+            usePetStore.getState().recordRecentExtension(extensionId);
+            await focusMain();
+            break;
+          }
+        }
         const { getCommands, runCommand } = await import('@/services/commandRegistry');
         const toolCmd = getCommands().find((c) =>
           c.id.startsWith(`extension.openTool.${extensionId}.`),
@@ -282,6 +310,11 @@ export async function routePetMenuAction(
           .pages.find((p) => p.id.startsWith(`ext:${extensionId}.`));
         if (page) {
           useNavStore.getState().setCurrentPage(page.id);
+          // Record the EXTENSION id, not the page nav id: the 最近使用 tile
+          // resolves an extension's icon/name from `extensionStore.rows` and
+          // re-enters this case with the extension id, exactly like the window
+          // tool and builtin entries do.
+          usePetStore.getState().recordRecentExtension(extensionId);
           await focusMain();
           break;
         }
