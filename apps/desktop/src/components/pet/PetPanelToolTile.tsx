@@ -2,7 +2,7 @@
  * PetPanelToolTile — one icon tile of the pet-panel's compact launcher grid
  * (PRD 12-11-pet-panel-utools-look).
  *
- * Layout mirrors uTools' home: a 46px icon slot above a 12.5px label, both
+ * Layout mirrors uTools' home: a 34px icon slot above a 12px label, both
  * inside a 12px-radius tile. The tile is a real `<button>` so it is
  * keyboard-reachable by Tab / screen readers, but the panel's keyboard model
  * is the grid selection owned by `PetPanelApp` (`is-selected`), not DOM focus.
@@ -12,7 +12,7 @@
  *     → `ExtensionIcon` in `bare` mode: the settings component already knows
  *     how to data-URI an inline SVG and substitute `currentColor` for the
  *     theme, and `bare` drops its 20px box chrome (which would render as a
- *     small chip inside the 46px slot).
+ *     small chip inside the 34px slot).
  *  2. `tool.fallback` — builtin tool popups with no extension row
  *     (`builtin:inbox`) get the same glyph the old recents chip used.
  *  3. no icon at all → a first-letter block. The background hue is hashed from
@@ -74,11 +74,11 @@ export function PetPanelToolTile({ tool, selected, onOpen }: PetPanelToolTilePro
             icon={tool.icon}
             iconDark={tool.iconDark}
             name={tool.name}
-            size={46}
+            size={34}
             bare
           />
         ) : tool.fallback === 'inbox' ? (
-          <Inbox size={24} />
+          <Inbox size={18} />
         ) : (
           <span className="pet-panel-tile-letter">{initial}</span>
         )}

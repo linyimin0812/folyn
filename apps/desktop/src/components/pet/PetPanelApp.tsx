@@ -135,7 +135,7 @@ const PANEL_BODY_FADE_OUT_MS = 90;
  * The window itself is declared in `tauri.conf.json` with `visible:false`,
  * `alwaysOnTop:true`, `skipTaskbar:true`, `decorations:false`,
  * `transparent:false` (panel is opaque), `resizable:true`,
- * `minWidth:520`, `minHeight:272` (must fit the compact launcher — see
+ * `minWidth:520`, `minHeight:256` (must fit the compact launcher — see
  * `PET_PANEL_COMPACT_HEIGHT`). Its capability file is
  * `capabilities/pet-panel.json` (grants `allow-start-dragging`,
  * `allow-outer-position`, etc.). The body background override lives in

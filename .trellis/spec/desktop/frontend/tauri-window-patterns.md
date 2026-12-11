@@ -640,7 +640,7 @@ area rect and the scale factor.
     "label": "pet-panel",
     "url": "/#/pet-panel",
     "width": 720, "height": 620,
-    "minWidth": 520, "minHeight": 272,
+    "minWidth": 520, "minHeight": 256,
     "resizable": true,
     "decorations": false,
     "transparent": true,
@@ -652,7 +652,7 @@ area rect and the scale factor.
     "dragDropEnabled": false
   }
   ```
-  `minHeight` MUST stay at or below `PET_PANEL_COMPACT_HEIGHT` (272) — the panel opens
+  `minHeight` MUST stay at or below `PET_PANEL_COMPACT_HEIGHT` (256) — the panel opens
   in its compact launcher state, and a larger window minimum makes the OS refuse the
   compact frame (see "Mode-dependent panel height" below).
 - Frontend route switch in `main.tsx` (extends the `#/pet` switch — one hash route per secondary
@@ -925,7 +925,7 @@ area rect and the scale factor.
 - **Mode-dependent panel height (compact launcher ⇄ chat)**: the panel opens on a
   COMPACT launcher (big borderless search field + one 7-column row of 最近使用 icon
   tiles + 「全部扩展 ›」 + a footer with the keyboard hints) at
-  `PET_PANEL_COMPACT_HEIGHT` (272 — content-fit, zero dead space), and expands the SAME
+  `PET_PANEL_COMPACT_HEIGHT` (256 — content-fit, zero dead space), and expands the SAME
   window into the embedded chat on demand (PRD 12-11-pet-panel-utools-look). Both modes
   share one width, so the two cannot be sized independently. Height is therefore a **user choice only in
   chat mode**; in compact mode it is a layout constant. Three rules follow, and all three
@@ -938,7 +938,7 @@ area rect and the scale factor.
      the chat is expanded, plus a floor (`h >= PET_PANEL_MIN_HEIGHT`) — the open gesture
      resizes the hidden window to the compact frame BEFORE `pet://panel-fade-in` clears the
      expanded flag, so a poll tick landing in that window still reads `expanded === true`
-     with a ~272px frame. Without the floor that tick permanently shrinks the saved chat
+     with a ~256px frame. Without the floor that tick permanently shrinks the saved chat
      height. Width is persisted in both modes. `isProgrammaticResizeRef` additionally
      brackets the expand/collapse resize, like `isMaximizedRef` brackets the zoomed frame.
   3. **Expanding clamps, it does not re-anchor.** `resizePetPanelKeepingPosition` reads the

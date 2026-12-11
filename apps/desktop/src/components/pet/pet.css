@@ -664,9 +664,9 @@ html.is-pet-panel-window body {
  * markup (headless Chrome, 720px wide):
  *
  *   24 title bar + 56 search row = 80 header
- *   + 14 compact top + 37 section head + 90 tile row + 39 footer = 180 body
- *   + 12 body bottom padding
- *   = 272 → PET_PANEL_COMPACT_HEIGHT
+ *   + 14 compact top + 37 section head + 72 tile row + 39 footer = 162 body
+ *   + 12 body bottom padding + 2 round-up
+ *   = 256 → PET_PANEL_COMPACT_HEIGHT
  *
  * The blocks stack from the top and the height is sized to the content. Do
  * NOT pin the footer with `margin-top: auto`: that turns every surplus pixel
@@ -721,16 +721,16 @@ html.is-pet-panel-window body {
   font-size: 14px;
   line-height: 1;
 }
-/* One row of up to 7 tiles. `min-height` equals the tile height so the
- * NO-RECENTS state (a single hint line in place of the grid) keeps the exact
- * same frame — otherwise the window would carry ~90px of dead space under
- * the footer on first launch. */
+/* One row of up to 7 tiles. `min-height` covers the tile height (71px + 1px
+ * round-up) so the NO-RECENTS state (a single hint line in place of the grid)
+ * keeps the exact same frame — otherwise the window would carry ~72px of dead
+ * space under the footer on first launch. */
 .pet-panel-tile-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 6px;
   padding: 0 2px;
-  min-height: 90px;
+  min-height: 72px;
   align-items: start;
 }
 .pet-panel-tile-grid.is-empty {
@@ -742,11 +742,11 @@ html.is-pet-panel-window body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  /* 10 + 46 + 8 + 17 + 9 = 90 — keep in sync with the grid's min-height and
-   * the PET_PANEL_COMPACT_HEIGHT budget. */
-  padding: 10px 6px 9px;
+  /* 8 + 34 + 6 + 16 + 7 = 71 — keep in sync with the grid's min-height (72)
+   * and the PET_PANEL_COMPACT_HEIGHT budget. */
+  padding: 8px 6px 7px;
   border: none;
   border-radius: 12px;
   background: transparent;
@@ -782,10 +782,10 @@ html.is-pet-panel-window body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
+  width: 34px;
+  height: 34px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 9px;
   overflow: hidden;
 }
 /* Fallback block (no icon declared / builtin tool with no extension row): the
@@ -794,7 +794,7 @@ html.is-pet-panel-window body {
   color: #fff;
 }
 .pet-panel-tile-letter {
-  font-size: 20px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -804,8 +804,8 @@ html.is-pet-panel-window body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
-  line-height: 17px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--t2, #5a6275);
 }
 .pet-panel-compact-hint {

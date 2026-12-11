@@ -23,7 +23,7 @@
  * line-height so the budget in that constant's comment stays exact. In
  * particular the tile GRID keeps a `min-height` equal to one tile row: with
  * no recents yet the body swaps the grid for a one-line hint, and without that
- * floor the window would be ~94px taller than its content (visible dead space
+ * floor the window would be ~72px taller than its content (visible dead space
  * under the footer).
  *
  * Presentational only: `PetPanelApp` owns the recents resolution, the grid

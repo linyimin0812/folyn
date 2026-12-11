@@ -80,12 +80,12 @@ function tierLabel(tier: ExtensionRow['entry']['tier']): string {
  *
  * `bare` drops the boxed chrome (rounded surf2 fill + border) and scales the
  * text-based fallbacks up for the requested size — used by the pet-panel's
- * 46px launcher tiles, which supply their own icon slot. */
+ * 34px launcher tiles, which supply their own icon slot. */
 export function ExtensionIcon({ icon, iconDark, name, size = 20, bare = false }: { icon: string | undefined; iconDark?: string; name: string; size?: number; bare?: boolean }) {
   // Subscribed so --t2 is re-resolved (and the data URI rebuilt) on theme change.
   const theme = useAppearanceStore((s) => s.theme);
   // `bare` drops the 20px box chrome (surf2 fill + border) for callers that
-  // supply their own container — the pet-panel's 46px launcher tiles
+  // supply their own container — the pet-panel's 34px launcher tiles
   // (PetPanelToolTile) paint a borderless, rounded icon slot, so the boxed
   // look would double up as a small chip inside it.
   const boxCls = bare

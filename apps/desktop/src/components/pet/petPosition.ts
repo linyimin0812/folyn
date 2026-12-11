@@ -250,7 +250,7 @@ export function clampPetPosition(
  * `PET_PANEL_WIDTH` is the width of BOTH body modes: the compact launcher's
  * 7-column icon grid and the embedded chat share one window, so the two
  * cannot have different widths. 720 is the uTools-home width the grid was
- * designed against (7 × 46px icons + gaps + gutters); the chat simply gets a
+ * designed against (7 × 34px icons + gaps + gutters); the chat simply gets a
  * wider panel than it used to. `PET_PANEL_HEIGHT` is the CHAT (default)
  * height — the compact launcher has its own constant below.
  */
@@ -280,10 +280,10 @@ export const PET_PANEL_SIZE_VERSION = 2;
 
 /** Minimum CHAT panel width (matches `tauri.conf.json` `minWidth`).
  *  520 is the readability floor of the 7-column tile grid: below it the
- *  46px icons + 12.5px labels start colliding (and the search placeholder
+ *  34px icons + 12px labels start colliding (and the search placeholder
  *  truncates).
  *
- *  `minHeight` in `tauri.conf.json` is the compact height (272) — the window
+ *  `minHeight` in `tauri.conf.json` is the compact height (256) — the window
  *  must be able to shrink to `PET_PANEL_COMPACT_HEIGHT`, so the chat minimum
  *  can't be the window's minimum. `PET_PANEL_MIN_HEIGHT` only floors a
  *  user-saved chat height. */
@@ -303,22 +303,22 @@ export const PET_PANEL_MIN_HEIGHT = 360;
  * points — every block in `pet.css` carries an explicit line-height so the sum
  * is deterministic):
  *   24 title bar + 56 search row = 80 header
- *   + 14 compact top inset + 37 section head + 90 tile row + 39 footer = 180
- *   + 12 body bottom padding
- *   = 272 of content, i.e. zero dead space.
+ *   + 14 compact top inset + 37 section head + 72 tile row + 39 footer = 162
+ *   + 12 body bottom padding + 2 round-up
+ *   = 256 of content, i.e. zero dead space.
  *
  * Two invariants keep it at zero:
- *  - the tile grid keeps `min-height: 90px` even with no recents (the hint
+ *  - the tile grid keeps `min-height: 72px` even with no recents (the hint
  *    line replaces the tiles inside the SAME row), so the first-launch state
  *    is not a shorter window with a void under the footer;
  *  - the footer is NOT pinned to the bottom (`margin-top: auto` there turns
  *    every unused pixel into a hole between the grid and the footer).
  * Keep this in sync with `pet.css` (`.pet-panel-compact` and up) and
- * `tauri.conf.json`'s `pet-panel.minHeight` (272 — the window must be able to
+ * `tauri.conf.json`'s `pet-panel.minHeight` (256 — the window must be able to
  * reach this height, and must never be allowed below it or the launcher
  * clips).
  */
-export const PET_PANEL_COMPACT_HEIGHT = 272;
+export const PET_PANEL_COMPACT_HEIGHT = 256;
 
 /** Gap between the pet window and the panel when the panel opens next to it. */
 export const PET_PANEL_GAP = 2;

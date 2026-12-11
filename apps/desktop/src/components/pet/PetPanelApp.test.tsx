@@ -113,7 +113,7 @@ describe('PetPanelApp', () => {
   });
   it('persists width in compact mode and height only while the chat is expanded', async () => {
     const intervalSpy = vi.spyOn(window, 'setInterval');
-    // 440x272 @2x — a user-resized compact frame (the saved CHAT height must
+    // 440x256 @2x — a user-resized compact frame (the saved CHAT height must
     // survive the launcher untouched).
     let physicalSize = { width: 880, height: 340 };
     let visible = true;
@@ -991,7 +991,7 @@ describe('PetPanelApp', () => {
 
 // ── 最近使用 tile grid (PRD 12-11-pet-panel-utools-look) ──
 // The compact launcher is a uTools-style home: a 「最近使用」section head with
-// 「全部扩展 ›」, ONE row of up to 7 icon tiles (46px icon + 12.5px label), and
+// 「全部扩展 ›」, ONE row of up to 7 icon tiles (34px icon + 12px label), and
 // a footer with the keyboard hints. Tiles re-open a tool through the same
 // open-extension-tool path as a picked search row; the grid cursor is the
 // panel's own keyboard model (is-selected), independent of DOM focus.
