@@ -1,6 +1,30 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen, emit, __internals as eventInternals } from '@tauri-apps/api/event';
+import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
+import { useAppearanceStore } from '@/store/appearanceStore';
+import { useTheme } from '@/hooks/useTheme';
+
+// Spy on the settings fan-out WITHOUT losing its behavior: the shell must call
+// `hydrateAllStores(event.payload)` + `markSettingsHydrated()` on every
+// `pet://settings-updated` broadcast (the theme ownership fix, PRD 12-11 R12).
+vi.mock('@/store/settingsPersistence', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/store/settingsPersistence')>();
+  return {
+    ...actual,
+    hydrateAllStores: vi.fn(actual.hydrateAllStores),
+    markSettingsHydrated: vi.fn(actual.markSettingsHydrated),
+  };
+});
+
+// Same treatment for the theme hook: it must be owned by the SHELL, so it runs
+// for both branches (builtin React content + the third-party iframe). The call
+// still goes through to the real hook.
+vi.mock('@/hooks/useTheme', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/useTheme')>();
+  return { ...actual, useTheme: vi.fn(actual.useTheme) };
+});
 
 // Mock the heavy builtin hosts (TranslationPanel / PetInbox + the
 // realm-mirror effects) so this test focuses purely on ExtensionToolApp's
@@ -44,6 +68,13 @@ function clearToolPayload() {
 
 beforeEach(() => {
   clearToolPayload();
+  // Known, non-dark theme so the mount-writes / broadcast-applies assertions
+  // below are meaningful.
+  useAppearanceStore.setState({ theme: 'light' });
+  document.documentElement.dataset.theme = 'light';
+  vi.mocked(hydrateAllStores).mockClear();
+  vi.mocked(markSettingsHydrated).mockClear();
+  vi.mocked(useTheme).mockClear();
 });
 
 afterEach(() => {
@@ -52,6 +83,104 @@ afterEach(() => {
 });
 
 describe('ExtensionToolApp', () => {
+  /** Resolve the shell's `pet://settings-updated` handler (registered on
+   *  mount) and feed it a snapshot the way the main window's broadcast does:
+   *  the handler takes the Tauri event shape, so it gets a synthetic
+   *  `{ payload }` object (the event mock's `emitTo` hands the raw payload to
+   *  listeners — same discipline as PetPanelApp.test.tsx / PetBubbleApp.test.tsx). */
+  async function pushSettingsSnapshot(blob: Record<string, unknown>) {
+    await waitFor(() =>
+      expect(eventInternals.getListeners('pet://settings-updated')).toBeDefined(),
+    );
+    const call = listen.mock.calls.find(
+      (c: unknown[]) => c[0] === 'pet://settings-updated',
+    );
+    const handler = call![1] as (e: { payload: Record<string, unknown> }) => void;
+    await act(async () => {
+      handler({ payload: blob });
+    });
+  }
+
+  function seedThirdParty() {
+    seedToolPayload({
+      extensionId: 'carousel',
+      toolId: 'main',
+      entry: 'index.html',
+      title: 'Carousel',
+    });
+  }
+
+  // ── Theme + settings ownership (PRD 12-11 R12) ──
+  // The popup's chrome styles resolve `var(--panel)` / `var(--brd)` from
+  // `<html data-theme>`, which only `useTheme()` writes. The shell owns it
+  // now, so it must also own the settings sync that makes appearanceStore
+  // track the main window — without it `useTheme()` never re-runs on a
+  // theme switch.
+  it('requests the settings snapshot after mounting', async () => {
+    seedThirdParty();
+    render(<ExtensionToolApp />);
+    // The main window's startup broadcast fires before this popup mounts, so
+    // the shell re-requests the current merged blob after registering.
+    await waitFor(() =>
+      expect(emit).toHaveBeenCalledWith('pet://settings-request', {}),
+    );
+  });
+
+  it('hydrates every store from the pet://settings-updated payload', async () => {
+    seedThirdParty();
+    render(<ExtensionToolApp />);
+    const blob = { theme: 'dark' };
+    await pushSettingsSnapshot(blob);
+    expect(hydrateAllStores).toHaveBeenCalledWith(blob);
+    expect(markSettingsHydrated).toHaveBeenCalled();
+  });
+
+  // The regression that motivated the fix: the theme hook lived in the three
+  // builtin hosts, which the IFRAME branch mounts NONE of — so no `data-theme`
+  // was ever written there and the chrome kept its default while the
+  // extension page rendered its own theme. The shell owns it now.
+  it('owns the theme hook on the iframe branch (no builtin host mounted)', () => {
+    seedThirdParty();
+    const { container } = render(<ExtensionToolApp />);
+    expect(container.querySelector('iframe')).toBeTruthy();
+    expect(container.querySelector('.inbox-tool-host')).toBeNull();
+    expect(useTheme).toHaveBeenCalled();
+    // …and the hook's mount write already hit this realm's document.
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
+
+  // Live switching: a theme change in this realm's store must repaint the
+  // document WITHOUT anyone re-broadcasting. Only the hook's subscription does
+  // that (the broadcast path also sets the attribute inside `hydrate`, so this
+  // asserts the hook itself is mounted and reactive).
+  it('repaints the chrome when the theme changes in this realm', async () => {
+    seedThirdParty();
+    render(<ExtensionToolApp />);
+    act(() => {
+      useAppearanceStore.setState({ theme: 'dark' });
+    });
+    await waitFor(() =>
+      expect(document.documentElement.dataset.theme).toBe('dark'),
+    );
+  });
+
+  it('repaints the chrome on the builtin branch too', async () => {
+    seedToolPayload({
+      extensionId: 'builtin:inbox',
+      toolId: 'inbox',
+      entry: 'builtin',
+      title: 'Inbox',
+    });
+    const { container } = render(<ExtensionToolApp />);
+    expect(container.querySelector('.inbox-tool-host')).toBeTruthy();
+    act(() => {
+      useAppearanceStore.setState({ theme: 'dark' });
+    });
+    await waitFor(() =>
+      expect(document.documentElement.dataset.theme).toBe('dark'),
+    );
+  });
+
   // Builtin payload (pet-panel search → petHostRouter →
   // open_extension_tool_window): React content, never the sandbox iframe.
   it('renders the builtin translation host (no iframe) for builtin:translation', () => {

@@ -17,7 +17,7 @@
  *    observer never crosses realms, and the translation input needs it;
  *  - `installExternalLinkInterceptor` — same realm argument for external
  *    links in the markdown-rendered translation result;
- *  - `useTheme` — syncs data-theme / code-highlight CSS to this realm's DOM;
+ *  - `useTheme` — owned by the shell (ExtensionToolApp), not here;
  *  - providers mirror — `pet://providers-updated` listen +
  *    `pet://providers-request` emit (the model selector + `extensionPair`
  *    need providerSettings + modelsByProvider from ~/.folyn/providers/);
@@ -48,7 +48,6 @@ import { useAiConfigStore } from '@/store/aiConfigStore';
 import { useModelRegistryStore } from '@/store/modelRegistryStore';
 import { useDisableAutoCapitalize } from '@/hooks/useDisableAutoCapitalize';
 import { installExternalLinkInterceptor } from '@/services/externalLinks';
-import { useTheme } from '@/hooks/useTheme';
 import { TranslationPanel } from '@/components/translation/TranslationPanel';
 import type { Locale } from '@/i18n';
 import type {
@@ -68,10 +67,10 @@ export function TranslationToolHost() {
   // result's markdown links need their own or they hijack the popup webview.
   useEffect(() => installExternalLinkInterceptor(), []);
 
-  // Theme sync (data-theme + code-highlight CSS) for this realm's DOM —
-  // without it the popup renders in whatever data-theme the shared CSS
-  // defaulted to, not the user's setting.
-  useTheme();
+  // NOTE: `useTheme()` is NOT called here — ExtensionToolApp (the shell of
+  // this window) owns `data-theme` / code-highlight CSS for both the builtin
+  // and iframe branches (PRD 12-11 R12). A second call would inject a second
+  // code-theme `<style>` for the same document.
 
   // ── Provider config sync ──
   // The TranslationPanel model selector (PairSelector) reads

@@ -13,8 +13,8 @@
  *    `builtin:inbox` (PRD 09-19-inbox-command-popup) and `builtin:ai-chat`
  *    (PRD 12-11-pet-chat-tool-popup): React content instead of an iframe —
  *    `TranslationToolHost` / `InboxToolHost` / `PetChatToolHost` mirror the
- *    stores these realms need (providers, file tree, sessions, settings,
- *    locale, theme) and render the embedded panels. The builtin payloads still flow
+ *    stores these realms need (providers, file tree, sessions, locale) and
+ *    render the embedded panels. The builtin payloads still flow
  *    through the same `extension-tool://open` event / get_last_extension_tool
  *    fallback; all chrome + window behaviors stay shared below;
  *  - otherwise an `<iframe sandbox="allow-scripts">` loading the extension's
@@ -60,6 +60,19 @@
  * mount re-asserts NSWindow opaque=NO + backgroundColor=clearColor +
  * WKWebView drawsBackground=NO — wry's create-time KVC on the
  * WKWebviewConfiguration doesn't stick.
+ *
+ * Theme + settings ownership (PRD 12-11 R12): both live HERE, in the shell,
+ * not in the builtin tool hosts. The chrome styles (`.ext-tool-titlebar`
+ * etc., pet.css) read `var(--panel)` / `var(--brd)`, which resolve from
+ * `<html data-theme>` — a value only `useTheme()` writes. With the call in
+ * the builtin hosts instead, the IFRAME branch had none: opening a builtin
+ * tool then switching to a third-party tool left the stale `data-theme`
+ * from the previous host while the extension page rendered its own light
+ * theme (dark header + light content), and a main-window theme switch never
+ * reached this window at all. Owning it in the shell covers both branches
+ * and overwrites any stale attribute on mount. Same reasoning for the
+ * `pet://settings-updated` sync: without it `appearanceStore.theme` never
+ * updates in this realm, so `useTheme()` would not re-run on a switch.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -67,6 +80,8 @@ import { useTranslation } from 'react-i18next';
 import { X, Pin, PinOff, Square, Copy } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '@/utils/platform';
+import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
+import { useTheme } from '@/hooks/useTheme';
 import { extensionAssetUrl } from '@/services/extension-host/extensionUrl';
 import { TranslationToolHost } from '@/components/translation/TranslationToolHost';
 import { InboxToolHost } from './InboxToolHost';
@@ -112,6 +127,12 @@ function isBuiltinToolId(extensionId: string): boolean {
 }
 
 export function ExtensionToolApp() {
+  // Theme ownership for this window: `data-theme` (+ the code-highlight
+  // `<style>`) is written here for BOTH branches — builtin React content and
+  // the sandboxed extension iframe. See the header comment for why this must
+  // not live in the builtin hosts.
+  useTheme();
+
   const [tool, setTool] = useState<ExtensionToolOpenPayload | null>(null);
   // ponytail: grace window after an open — the surface's polite app
   // activation, the iframe's onLoad focus re-assert, and the extension
@@ -174,6 +195,51 @@ export function ExtensionToolApp() {
   const isPinnedRef = useRef(false);
 
   const { t } = useTranslation();
+
+  // ── Cross-window settings sync ──
+  // This window is a separate JS realm with its own store instances, so
+  // `appearanceStore.theme` (and everything else the chrome/content reads)
+  // stays at its module-load default until the main window's
+  // `pet://settings-updated` broadcast arrives — and that broadcast alone is
+  // not enough: the startup one fires BEFORE this webview mounts (the popup
+  // opens on user action). Register the listener, then emit
+  // `pet://settings-request` and the main window's usePetHostBridge answers
+  // with the current merged blob. `hydrateAllStores` writes appearanceStore
+  // → `useTheme()` above re-runs → the chrome follows a live theme switch
+  // (the iframe branch included: the iframe keeps its own theme, but the
+  // window chrome stays consistent instead of going stale).
+  // `markSettingsHydrated` flips the persist gate so this window's own
+  // setters write through. Mirrors InboxToolHost / TranslationToolHost
+  // exactly (same channel, same discipline) — the builtin hosts keep their
+  // OTHER wiring but no longer duplicate this one.
+  useEffect(() => {
+    if (!isTauri()) return undefined;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const { listen, emit } = await import('@tauri-apps/api/event');
+        const un = await listen<Record<string, unknown>>(
+          'pet://settings-updated',
+          (event) => {
+            if (!event.payload) return;
+            hydrateAllStores(event.payload);
+            markSettingsHydrated();
+          },
+        );
+        if (disposed) un();
+        else unlisten = un;
+        // Skip the request if we already unmounted mid-await.
+        if (!disposed) await emit('pet://settings-request', {});
+      } catch (err) {
+        console.warn('[extension-tool] settings-updated listener failed:', err);
+      }
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) return undefined;

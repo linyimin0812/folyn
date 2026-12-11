@@ -13,7 +13,7 @@
  *
  * The window is a separate JS realm, so every store instance here starts empty
  * and must be mirrored from the main window:
- *  - `useTheme` — syncs data-theme / code-highlight CSS to this realm's DOM;
+ *  - `useTheme` — owned by the shell (ExtensionToolApp), not here;
  *  - `useDisableAutoCapitalize` — the chat textarea needs it (the main
  *    window's observer never crosses realms);
  *  - `installExternalLinkInterceptor` — links in AI markdown output must open
@@ -50,7 +50,6 @@ import { useVaultStore } from '@/store/vaultStore';
 import { startPetChatMirror } from '@/store/petChatSessions';
 import { useDisableAutoCapitalize } from '@/hooks/useDisableAutoCapitalize';
 import { installExternalLinkInterceptor } from '@/services/externalLinks';
-import { useTheme } from '@/hooks/useTheme';
 import { AiPanel } from '@/components/ai/AiPanel';
 import type { Locale } from '@/i18n';
 import type {
@@ -60,10 +59,10 @@ import type {
 import type { Model } from '@/services/modelRegistry/types';
 
 export function PetChatToolHost() {
-  // Theme sync (data-theme + code-highlight CSS) for this realm's DOM —
-  // without it the popup renders in whatever data-theme the shared CSS
-  // defaulted to, not the user's setting.
-  useTheme();
+  // NOTE: `useTheme()` is NOT called here — ExtensionToolApp (the shell of
+  // this window) owns `data-theme` / code-highlight CSS for both the builtin
+  // and iframe branches (PRD 12-11 R12). A second call would inject a second
+  // code-theme `<style>` for the same document.
 
   // The popup is a separate Tauri window (separate JS realm) — the main
   // window's global auto-capitalize-off observer never reaches this realm, so

@@ -14,7 +14,6 @@
  *
  * The window is a separate JS realm, so the store instance here starts
  * empty and must be mirrored from the main window:
- *  - `useTheme` — syncs data-theme to this realm's DOM;
  *  - settings hydration — `pet://settings-updated` listen →
  *    `hydrateAllStores` + `markSettingsHydrated`, plus a
  *    `pet://settings-request` emit on mount (the main window's
@@ -36,15 +35,14 @@
 import { useEffect } from 'react';
 import { isTauri } from '@/utils/platform';
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
-import { useTheme } from '@/hooks/useTheme';
 import { PetInbox } from './PetInbox';
 import type { Locale } from '@/i18n';
 
 export function InboxToolHost() {
-  // Theme sync (data-theme + code-highlight CSS) for this realm's DOM —
-  // without it the popup renders in whatever data-theme the shared CSS
-  // defaulted to, not the user's setting.
-  useTheme();
+  // NOTE: `useTheme()` is NOT called here — ExtensionToolApp (the shell of
+  // this window) owns `data-theme` for both the builtin and iframe branches
+  // (PRD 12-11 R12). A second call would inject a second code-theme `<style>`
+  // for the same document, and the iframe branch would still have none.
 
   // ── Cross-window settings hydration ──
   // The popup holds its own petStore instance (separate JS realm); without
