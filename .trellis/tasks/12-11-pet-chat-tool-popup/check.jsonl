@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Verify the new builtin tool follows the established extension-tool-panel contract and that the pet-panel window is left with one coherent height rule."}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "Confirm the removed persisted fields leave no dangling references and that a legacy blob hydrates cleanly."}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Check for dead code after the deletion sweep and confirm targeted tests ran."}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Review PetChatToolHost against the secondary-window import rules and the host-component conventions."}

@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Scenario 'Secondary Opaque Panel Window (pet-panel)': the two open paths, frame units (logical vs physical), applyPanelFrame ordering, and the 'Shortcut panel placement' bullet that currently documents the cursor-based placement this task reverses. The spec must be updated to match."}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Component conventions for the pet components touched by the open-path rename; keeps comment/naming style consistent."}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Definition of done for desktop frontend work: targeted Vitest runs, no whole-project build."}

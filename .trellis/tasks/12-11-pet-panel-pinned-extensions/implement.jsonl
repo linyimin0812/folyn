@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "petStore persist-slice contract: adding pinnedExtensionIds means PERSIST_KEYS_PET + hydrate coercion + schedulePersist on the setter. The fan-out loader must not be touched."}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Component conventions for the tile/wrap split and the new presentational props; also the props naming rules (on<Verb><Noun>)."}
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "pet-panel window metrics contract: the compact height is a constant paired with tauri.conf.json minHeight and the content-fit rule (no dead space, shared grid min-height so empty/populated states don't jump)."}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "New strings (已固定, the empty hint, pin/unpin titles) must be keys in all 6 locales."}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "DoD: targeted Vitest, no whole-project build, no orphan code after the nav-model change."}

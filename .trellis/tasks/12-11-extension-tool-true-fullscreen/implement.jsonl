@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Covers the extension-tool-panel architecture (static NSPanel conversion, Dock level, nonactivating, presentation options, the existing fullscreen ledger, and the 'never re-setClass' rule) — the constraints this fullscreen implementation must respect."}
+{"file": ".trellis/spec/desktop/backend/index.md", "reason": "Backend conventions for adding a tauri command (module placement, registration in lib.rs, error type) before writing extension_tool_set_fullscreen."}
+{"file": ".trellis/spec/desktop/backend/error-handling.md", "reason": "The new command must return the project error type and follow the existing Result conventions instead of ad-hoc strings."}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Component conventions for the ExtensionToolApp control change and its state."}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "New fullscreen/restore labels must be keys present in all 6 locales."}

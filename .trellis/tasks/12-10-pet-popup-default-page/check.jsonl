@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Definition of done for desktop frontend work: existing Vitest suites must pass, no whole-project build, and the test-writing expectations for touched components."}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Review the new PetPanelCompactBody component and the expanded/collapsed branch against component conventions (props, naming, file placement)."}
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Verify the resize path keeps the documented invariants: custom invoke commands instead of new ACL grants, frame re-assert ordering, and no native commands added without capability review."}
+{"file": ".trellis/spec/desktop/frontend/type-safety.md", "reason": "Check the new size/frame helpers and the expanded-state additions for type-safety violations (no any, explicit return types on exported helpers)."}

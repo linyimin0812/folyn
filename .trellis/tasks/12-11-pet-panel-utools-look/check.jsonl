@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Verify the window metrics change (width/minWidth/height) stays consistent with the compact frame contract and that the close animation does not break the hide paths or the show-gate reveal."}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Check the DoD: targeted tests, no typecheck shortcuts, no dead code left from the old chips row."}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "Confirm the size-version bump migration and that the compact height never lands in petPanelHeight."}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "Confirm every new string has a key present in all 6 locales (namespace parity test)."}

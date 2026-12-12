@@ -1,0 +1,5 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python3 .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Pet-panel cross-window architecture: broadcast+request mirror pattern (pet://file-tree-updated), ACL matrix, pet://bubble-action external-path routing — the new external-files mirror channel must follow this contract"}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "Zustand conventions: store shapes, subscribe patterns, broadcast lifecycle (startFileTreeBroadcast / startProvidersBroadcast precedents)"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "React component conventions for the new search-results group (named exports, selectors, i18n usage)"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "Adding pet:search.externalFiles key across 6 locales (zh/en/ja/es/de/fr)"}

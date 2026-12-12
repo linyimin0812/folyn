@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Verify the renamed open path still respects the frame/unit contracts and that the spec's placement bullet was rewritten rather than left contradicting the code."}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Confirm targeted test coverage ran and no obsolete helper was left behind."}
+{"file": ".trellis/spec/desktop/frontend/type-safety.md", "reason": "Check the new pure helper's signature/types and that the removed export has no dangling references."}

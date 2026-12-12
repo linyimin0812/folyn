@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Covers the extension-tool-panel builtin-tool branch (translation/inbox precedent), the 'replace the pet panel in place' placement, and the pet-panel window contract (which this task narrows to a single fixed height)."}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "petStore persist-slice contract while removing petPanelHeight/petPanelSizeVersion and keeping width persistence; hydrate must tolerate legacy blobs that still carry the removed keys."}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Component conventions for the new PetChatToolHost and the removal of the in-panel chat branch; also the secondary-window store-import rules that apply to a tool-popup host."}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "DoD: targeted Vitest, no whole-project build, and no orphan code left behind after deleting the two-height machinery."}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "Removing pet:panel.aiChat and adding the AI tool name key must keep all 6 locales in parity."}
