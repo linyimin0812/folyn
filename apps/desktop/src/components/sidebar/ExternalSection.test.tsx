@@ -153,13 +153,14 @@ describe('ExternalSection', () => {
     expect(other.className).not.toContain('bg-accdim');
   });
 
-  it('renders as a bg-surf band with border-y border-brd hairlines (visual isolation from the vault tree)', () => {
+  it('renders as a bg-surf band; the pinned hairlines live on the host scroll container', () => {
     seedStores();
     const { container } = render(<ExternalSection />);
     const root = container.firstChild as HTMLElement;
     expect(root.className).toContain('bg-surf');
-    expect(root.className).toContain('border-y');
-    expect(root.className).toContain('border-brd');
+    // The border lives on FilesPanel's non-scrolling wrapper so it stays put
+    // while the list scrolls; the section itself must not draw one.
+    expect(root.className).not.toContain('border-y');
     // Bottom breathing room so the last row doesn't touch the hairline.
     expect(root.className).toContain('pb-1');
     // Sticky header matches the band bg so rows scrolling inside the

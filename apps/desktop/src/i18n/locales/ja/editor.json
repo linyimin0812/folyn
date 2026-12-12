@@ -310,7 +310,9 @@
     "normal": "通常表示"
   },
   "outline": {
-    "toggle": "アウトライン"
+    "toggle": "アウトライン",
+    "nav": "アウトライン内ナビゲーション",
+    "empty": "見出しはまだありません"
   },
   "markdownPaste": {
     "convertTitle": "Markdownが検出されました",

@@ -4,7 +4,7 @@ import type { CliStreamEvent } from '@folyn/cli-adapter';
 /**
  * chat mode frontend bridge: invoke the Rust `chat_stream` command and
  * translate its `ChatChunk` stream into the same `CliStreamEvent` shape the
- * CLI adapter emits, so AiPanel / PetChat render chat with zero UI changes.
+ * CLI adapter emits, so AiPanel renders chat with zero UI changes.
  *
  * chat is multi-turn, tool-free, served by rig in the Rust backend (see
  * `apps/desktop/src-tauri/src/chat.rs`). History is persisted on disk by the

@@ -683,8 +683,8 @@ area rect and the scale factor.
 ### 1. Scope / Trigger
 - Trigger: adding a second top-level window that is **opaque** (not transparent), always-on-top,
   skipTaskbar, shown on demand from another window, and dismissed via close-button / Esc /
-  second-click toggle. The `pet-panel` quick-action window (launcher grid + embedded chat) opened
-  by left-clicking the desktop pet is the canonical case.
+  second-click toggle. The `pet-panel` quick-action window (launcher grid + unified search)
+  opened by left-clicking the desktop pet is the canonical case.
 - This is the **opaque counterpart** to the transparent `pet` window above: same structural
   `tauri.conf.json` declaration + per-window capability file + hash-route mount, but the body
   background is the editor theme (NOT transparent) and the window hosts real interactive content.
@@ -745,28 +745,26 @@ area rect and the scale factor.
   is `@tauri-apps/api/event` `emit('pet://menu-action', {action})` → requires
   `core:event:allow-emit`. Over-granting `core:window:allow-*` in `pet-panel.json` is harmless
   (provides future flexibility) but **not required** by the launcher code.
-- **Chat ACL reality (corrected)**: the embedded AI chat self-hosts a `CliAdapter` that spawns
-  the `claude` CLI via the Tauri **shell plugin** (`shell:allow-spawn` / `shell:allow-execute`
-  scoped to the `claude-cli` sidecar — same `/bin/sh` + `args: true` scope as the main window),
-  streams stdin (`shell:allow-stdin-write`), and stops the process (`shell:allow-kill`). Its
-  neutral `workingDir` lives under `appDataDir/pet-chat-tmp`, so the panel also needs an
-  **appData-scoped** fs grant: `fs:allow-mkdir`, `fs:allow-exists`, `fs:allow-read-file`,
-  `fs:allow-read-text-file`, `fs:allow-write-file`, `fs:allow-write-text-file`,
-  `fs:create-app-specific-dirs`, `fs:scope-appdata-recursive`. Do NOT grant
-  `fs:scope-home-recursive` or any vault scope — the chat is vault-free per the PRD. (Scope
-  note, PRD 11-28-open-external-path: the panel search's path mode resolves TYPED absolute
-  paths in-realm — `stat` for the ✓/✗ status row, `readDir` for completions — so
-  `capabilities/pet-panel.json` now carries `fs:allow-stat` + `fs:allow-read-dir` and
-  REPLACED `fs:scope-appdata-recursive` with an unrestricted `fs:scope "**"` (subsumes
-  appdata). The appdata-only advice above describes what the CHAT needs, not the panel's
-  current scope; the path OPEN still routes cross-window — the panel `emit`s and the MAIN
-  window's `openExternalPaths` does the reading.) ACL
-  permissions are **per-window-label**: the main window's shell/fs grant in
-  `capabilities/default.json` does NOT extend to `pet-panel`; the panel must carry its own
-  identical shell sidecar grant. Earlier drafts said "the panel frontend only needs
-  `core:event:allow-emit`" — that was true for the launcher dispatch but NOT for the chat; a
-  missing shell grant surfaces as `[错误] Command plugin: shell|spawn not allowed by ACL` on
-  first `send()`.
+- **ACL reality (per-window label)**: the panel frontend does not call
+  `getCurrentWindow().<api>()` for show/hide/position — it uses custom
+  `invoke('pet_panel_*')` commands, which bypass the ACL — so its grant is
+  small: `core:event:allow-emit` / `allow-listen` (the pet:// menu + broadcast
+  channels), the path-mode fs commands (`fs:allow-stat` + `fs:allow-read-dir`
+  for the ✓/✗ status row and completions, with an unrestricted `fs:scope "**"`
+  so a typed absolute path resolves anywhere), and the write path its own store
+  persistence needs (`fs:allow-exists` / `allow-mkdir` /
+  `allow-write-text-file` — storageClient writes `~/.folyn/storage/<slice>.json`
+  from this realm too). ACL permissions are per-window-label: the main window's
+  grant in `capabilities/default.json` does NOT extend to `pet-panel`.
+  The `shell:allow-spawn` / `shell:allow-execute` / `shell:allow-stdin-write` /
+  `shell:allow-kill`, `dialog:allow-confirm` and
+  `clipboard-manager:allow-write-text` grants were removed together with the
+  pet AI chat feature (2026-12-12): they existed only for the embedded
+  `CliAdapter` (spawn / stdin / kill), its delete-session confirm, and its
+  copy buttons. A missing plugin grant is a SILENT no-op at the call site
+  (`dialog:confirm` rejects unhandled) or surfaces only on spawn
+  (`[错误] Command plugin: shell|spawn not allowed by ACL`) — check the
+  window's capability file when moving a component into another realm.
 - **Event channel**: reuses the existing `pet://menu-action` channel (same as the native right-
   click menu). The launcher buttons `emit` `{ action: PetMenuAction }`; the main window's existing
   `App.tsx` listener dispatches + `focusMain()`. No new event channel needed.
@@ -809,8 +807,9 @@ area rect and the scale factor.
   `beginSheetModalForWindow`) or an owned modal (Windows — modal dialogs disable their
   owner). The sheet starting resigns the parent's key-window status → `tauri://blur` → the
   unpinned blur-auto-hide invokes the hide command → hiding the window tears the attached
-  dialog down with it → the confirm sheet vanishes mid-question (bug: 非置顶模式下删除会话，
-  点删除图标后确认框随面板一起消失). Both `pet_panel_hide` (commands/pet_panel.rs) and
+  dialog down with it → the sheet vanishes mid-question (originally observed
+  when a native confirm was opened from the pet panel). Both `pet_panel_hide`
+  (commands/pet_panel.rs) and
   `hide_extension_tool_window` (commands/webview_commands.rs) therefore call
   `window_has_modal_dialog` (pet_common.rs: macOS `attachedSheet != nil` via main-thread
   dispatch + channel; Windows `IsWindowEnabled(hwnd) == 0`) BEFORE hiding and skip while a
@@ -978,33 +977,15 @@ area rect and the scale factor.
   gone (double cleanup, or a reload that dropped the backend registration first, surfacing as
   `listeners[eventId].handlerId` on undefined). Cleanups must swallow it — `void unlisten()`
   alone turns every teardown into an unhandled promise rejection in the console.
-- **Mode-dependent panel height (compact launcher ⇄ chat)**: the panel opens on a
-  COMPACT launcher (big borderless search field + one 7-column row of 最近使用 icon
-  tiles + a 已固定 section head and its one 7-column row of pinned tiles + 「全部扩展 ›」
-  + a footer with the keyboard hints) at `PET_PANEL_COMPACT_HEIGHT` (360 — content-fit,
-  zero dead space), and expands the SAME
-  window into the embedded chat on demand (PRD 12-11-pet-panel-utools-look). Both modes
-  share one width, so the two cannot be sized independently. Height is therefore a **user choice only in
-  chat mode**; in compact mode it is a layout constant. Three rules follow, and all three
-  are load-bearing:
-  1. **Open uses the compact frame.** Both open paths resolve the frame through
-     `resolvePanelOpenFrame()` (saved WIDTH + compact height), never the saved
-     `petPanelHeight`. `resolveAndPersistPanelSize()` still owns the chat size and the
-     version-gate migration; it just is not applied to the opening frame.
-  2. **The persist poll must not record the compact height.** Write the height only while
-     the chat is expanded, plus a floor (`h >= PET_PANEL_MIN_HEIGHT`) — the open gesture
-     resizes the hidden window to the compact frame BEFORE `pet://panel-fade-in` clears the
-     expanded flag, so a poll tick landing in that window still reads `expanded === true`
-     with a ~360px frame. Without the floor that tick permanently shrinks the saved chat
-     height. Width is persisted in both modes. `isProgrammaticResizeRef` additionally
-     brackets the expand/collapse resize, like `isMaximizedRef` brackets the zoomed frame.
-  3. **Expanding clamps, it does not re-anchor.** `resizePetPanelKeepingPosition` reads the
-     panel's live outer position, clamps it against the NEW size via `clampPanelPosition`,
-     and re-applies position only when the clamp moved it. Do NOT recompute from the pet:
-     the user may have dragged the panel somewhere while it was open, so re-anchoring would
-     teleport it back to the mascot.
-  Reset lives in the `pet://panel-fade-in` handler (query + expanded state + its ref) because
-  the webview persists across shows — nothing else would return it to the launcher.
+- **Single panel height**: the panel has ONE body state — the compact launcher
+  (big borderless search field + one 7-column row of 最近使用 tiles + a 已固定
+  section head and its one 7-column row of pinned tiles + 「全部扩展 ›」 + the
+  keyboard hints) at `PET_PANEL_COMPACT_HEIGHT` (content-fit, zero dead space).
+  Only the WIDTH is a user choice (the window is resizable): the persist poll
+  writes `petPanelWidth` and never a height, and the open frame is the saved
+  width × the compact height (`resolvePanelOpenFrame()`). Tool popups —
+  translation, inbox — open in the separate `extension-tool-panel` window, so
+  the panel never grows into a second mode.
 - **Pinned section: the pin MUST be a sibling of the tile `<button>`.** The compact body has
   two one-row tile grids (最近使用 / 已固定) with a hover-revealed pin in each tile's top-right
   corner. HTML forbids nested interactive content, so the pin cannot live inside the tile
@@ -1105,101 +1086,6 @@ await invoke('pet_panel_show');                          // then show → no fla
 
 ---
 
-## Common Mistake: Secondary Window Hosting a CliAdapter Forgets Its Own Shell Grant
-
-**Symptom**: the `pet-panel` embedded AI chat throws
-`[错误] Command plugin: shell|spawn not allowed by ACL` on the first `send()`, even though
-the same `CliAdapter` / `claude` CLI works perfectly in the main window.
-
-**Cause**: ACL permissions are scoped **per window label**. The main window's
-`capabilities/default.json` grants `shell:allow-spawn` (scoped to the `claude-cli` sidecar)
-plus the `shell:allow-stdin-write` / `shell:allow-kill` / appData fs set the adapter needs —
-but that grant is bound to `"windows": ["main"]` and does NOT extend to the `pet-panel` label.
-A secondary window that self-hosts a `CliAdapter` (pet-panel's chat, any future floating AI
-surface) must carry its own identical shell sidecar grant in `capabilities/<label>.json`.
-Earlier panel-capability drafts only granted `core:default` + `core:event:allow-emit`, which
-is sufficient for the launcher dispatch but leaves the chat's `spawn()` call ACL-denied at
-runtime.
-
-**Fix**: in `capabilities/pet-panel.json`, grant the same `shell:allow-spawn` /
-`shell:allow-execute` sidecar scope as `default.json` (the spawn target is the same `claude`
-CLI), plus `shell:allow-stdin-write` + `shell:allow-kill` for streaming/stop, plus an
-**appData-scoped** fs set (`fs:allow-mkdir`, `fs:allow-exists`, `fs:allow-read-file`,
-`fs:allow-read-text-file`, `fs:allow-write-file`, `fs:allow-write-text-file`,
-`fs:create-app-specific-dirs`, `fs:scope-appdata-recursive`) for the neutral `workingDir`
-under `appDataDir/pet-chat-tmp`. Do NOT grant `fs:scope-home-recursive` or any vault scope —
-the chat is vault-free per the PRD.
-
-**Prevention**: when a secondary window runs any code path that touches a Tauri plugin
-(shell, fs, dialog, …), trace every plugin call site and add the matching permission to that
-window's capability file. The main window's grant never "leaks" to another label.
-
----
-
-
-
-```ts
-// ❌ Hides permission gaps; the feature ships inert with no surfaced error
-try { await win.hide(); } catch {}
-```
-
-**Why it's bad**: Tauri ACL denials throw at runtime; a `try/catch` with an empty handler
-silently disables the call. The code reads as working, tests pass (no throw escapes), and the
-bug only shows up in manual QA — exactly what happened with the pet fullscreen auto-hide.
-
-**Instead**: grant the permission in the capability file, AND when you must guard a call, log
-the error so a silent failure surfaces during development:
-```ts
-try { await win.hide(); } catch (e) { console.warn('[pet] hide failed', e); }
-```
-
----
-
-## Common Mistake: Per-Session CLI Adapter in a Secondary Window Imports the Main Window's `adapterManager`
-
-**Symptom**: a secondary window that hosts a multi-session CLI chat (e.g. `pet-panel`'s chat
-after it gained sessions) either fails to build, or pulls main-window-only store state into
-the secondary window's bundle, breaking Tauri-window isolation.
-
-**Cause**: the main window's `components/ai/adapterManager.ts` exports a `sessionAdapters` Map
-+ `getAdapterForSession` that read `useSettingsStore`. A secondary window tempted to reuse it
-imports a module that transitively couples to main-window stores (`aiStore`, etc.), violating
-the rule that secondary-window code must not top-level import vault/editor/`aiStore`.
-
-**Fix**: the secondary window holds its OWN module-local `Map<sessionId, CliAdapter>` +
-`getAdapterForSession(sessionId)`, mirroring `adapterManager`'s shape but reading only stores
-the secondary window legitimately owns (for `pet-panel`: `settingsStore` + `petChatStore`).
-Do NOT import `@/components/ai/adapterManager` from any `components/pet/*` or `services/petChat*`
-file.
-
-**Why a local Map (not a single shared adapter)**: `claudeAdapter.send` spawns a fresh process
-per call, but the adapter instance caches `this.sessionId` (from the last `session_id` event)
-as the `--resume` fallback. A single shared adapter serving multiple sessions would leak the
-previous session's id as the fallback on a new session's first send (which has no explicit
-`resumeSessionId` yet) — silently resuming the wrong conversation. One adapter per session
-keeps each session's cached id scoped. This is exactly why the main window's `adapterManager`
-is per-session too.
-
-```ts
-// services/petChatService.ts — secondary-window-local, NOT imported from ai/adapterManager
-const sessionAdapters = new Map<string, CliAdapter>();
-function getAdapterForSession(sessionId: string): CliAdapter {
-  const settings = useSettingsStore.getState();
-  const existing = sessionAdapters.get(sessionId);
-  if (existing && existing.id === settings.cliAdapter) return existing;
-  const adapter = CliAdapterRegistry.getInstance().create(settings.cliAdapter);
-  sessionAdapters.set(sessionId, adapter);
-  return adapter;
-}
-```
-
-**Prevention**: when a secondary window needs per-session CLI adapters, copy the
-`Map<sessionId, CliAdapter>` + id-invalidation pattern locally; never reach for the main
-window's `adapterManager`. Grep-verify: `grep -nE "from '@/components/ai/adapterManager'"
-apps/desktop/src/components/pet apps/desktop/src/services/petChatService.ts` must be empty.
-
----
-
 ## Common Mistake: `session_id` Event Lands on the Wrong Session After a Mid-Stream Switch
 
 **Symptom**: user sends in session A, switches to session B while A is still streaming, then
@@ -1218,14 +1104,15 @@ and attribute every event (especially `session_id`) to THAT id, never to "curren
 (e.g. `appendToLastMessage(sessionId, chunk)`), not "active".
 
 ```ts
-// services/petChatService.ts — handler closed over `sessionId` (the send's session)
-async function sendPetChatMessage(sessionId: string, prompt: string, handlers) {
+// session-scoped send handler (main window AiPanel or any per-session adapter
+// surface) — handler closed over `sessionId` (the send's session)
+async function sendChatMessage(sessionId: string, prompt: string, handlers) {
   const adapter = getAdapterForSession(sessionId);
-  const resumeSessionId = usePetChatStore.getState().sessions.find(s => s.id === sessionId)?.cliSessionId ?? undefined;
+  const resumeSessionId = useAiStore.getState().sessions.find(s => s.id === sessionId)?.cliSessionId ?? undefined;
   const handler = (event: CliStreamEvent) => {
     switch (event.type) {
       case 'text':       handlers.onToken?.(event.content); break;
-      case 'session_id': usePetChatStore.getState().setCliSessionId(sessionId, event.sessionId); break; // ← sessionId, NOT active
+      case 'session_id': useAiStore.getState().setCliSessionId(sessionId, event.sessionId); break; // ← sessionId, NOT active
       case 'error':      adapter.offEvent(handler); handlers.onError?.(event.content ?? 'LLM error'); break;
       case 'done':       adapter.offEvent(handler); handlers.onDone?.(); break;
     }
@@ -1350,7 +1237,8 @@ passed to `set_pet_position`.
 
 **Cause**: secondary Tauri windows are separate JS realms. Each realm gets its OWN instance of every Zustand store (Zustand is module-scoped, and each window has its own module graph). `useNavStore.getState().setCurrentPage('settings')` mutates the SECONDARY window's store instance, which has no UI consuming it — the main window's `useNavStore` is untouched. The `show-main` action in `routePetMenuAction` only calls `focusMain()`, it does not navigate, so the main window comes forward but stays put.
 
-This bug was latent in `PetChat.tsx` + `PetChatSessionHeader.tsx` (the "unconfigured AI" CTA) before being copy-pasted into `VoiceOrbApp.tsx` — three call sites all had the same wrong pattern.
+This bug was latent in the pet-panel's old inline AI chat (its "unconfigured AI" CTA) before
+being copy-pasted into `VoiceOrbApp.tsx` — every call site had the same wrong pattern.
 
 **Fix**: emit a dedicated `pet://menu-action` payload and let the main window's listener (in the main realm) perform the navStore mutation. Pattern:
 
@@ -1555,7 +1443,7 @@ await invoke('voice_set_global_hotkey', { accelerator });
 ## Scenario: Pet Bubble Notification + Configurable OS Notification
 
 ### 1. Scope / Trigger
-- Trigger: surfacing a desktop-pet event (schedule reminder, pet-chat new message, task event, external push) to the user as EITHER an in-app speech bubble above the pet OR an OS native notification, with the form user-configurable (`bubble` | `system` | `both` | `off`).
+- Trigger: surfacing a desktop-pet event (schedule reminder, task event, external push) to the user as EITHER an in-app speech bubble above the pet OR an OS native notification, with the form user-configurable (`bubble` | `system` | `both` | `off`).
 - Three moving parts: a transparent `pet-bubble` NSPanel window (the bubble), a `tauri-plugin-notification` OS-notification path, and a main-window dispatcher that reads the user's `notificationForm` setting and routes a single `pet://notify` event to one or both.
 
 ### 2. Signatures

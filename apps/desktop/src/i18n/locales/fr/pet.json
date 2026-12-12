@@ -1,28 +1,4 @@
 {
-  "chat": {
-    "noAiConfig": "IA non configurée",
-    "noAiConfigHint": "Configurez le chemin CLI dans les Paramètres pour discuter ici.",
-    "openAiSettings": "Ouvrir les paramètres IA",
-    "emptyHint": "Posez une question à l'IA — les réponses arrivent ici en flux.",
-    "inputPlaceholder": "Saisir un message, Entrée pour envoyer",
-    "removeAttachment": "Retirer la pièce jointe",
-    "attachFile": "Joindre un fichier",
-    "aiMode": "Mode IA",
-    "attachmentSaveFailed": "Échec de l'enregistrement de la pièce jointe : {{error}}",
-    "errorPrefix": "[Erreur] {{message}}",
-    "sessionHeader": {
-      "toggleAria": "Changer de session",
-      "openAiSettings": "Paramètres IA",
-      "confirmDelete": "Confirmer la suppression ?",
-      "deleteYes": "Oui",
-      "deleteNo": "Non",
-      "renameAria": "Renommer",
-      "deleteAria": "Supprimer",
-      "newSession": "Nouvelle session",
-      "defaultTitle": "Nouveau chat",
-      "capHint": "Limite de sessions atteinte ({{max}})"
-    }
-  },
   "launcher": {
     "globalSearch": "Recherche globale",
     "commandPalette": "Palette de commandes",
@@ -58,7 +34,6 @@
     "translationMain": "Traduction (app principale)",
     "translationPopup": "Traduction (fenêtre)",
     "recentsInbox": "Boîte de réception",
-    "recentsAiChat": "Chat IA",
     "pathFile": "Fichier",
     "pathFolder": "Dossier",
     "pathMissing": "Le chemin n'existe pas",

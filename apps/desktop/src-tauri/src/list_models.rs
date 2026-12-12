@@ -8,7 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::errors::AppError;
+use crate::errors::{error_chain, AppError};
+use crate::http_client::provider_client;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,20 +67,22 @@ fn join_url(base: &str, path: &str) -> String {
     format!("{}/{}", base.trim_end_matches('/'), path)
 }
 
-/// GET url with headers, parse JSON. Errors surface HTTP status + URL.
+/// GET url with headers, parse JSON. Errors surface HTTP status + URL, or the
+/// full reqwest cause chain (DNS/TCP/TLS) when the request never lands.
 async fn http_get_json<T, F>(url: &str, apply_headers: F) -> Result<T, AppError>
 where
     T: serde::de::DeserializeOwned,
     F: FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
 {
-    let resp = apply_headers(reqwest::Client::new().get(url))
+    let client = provider_client(Some(url)).await;
+    let resp = apply_headers(client.get(url))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| error_chain(&e))?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}: {}", resp.status(), url).into());
     }
-    resp.json().await.map_err(|e| e.to_string().into())
+    resp.json().await.map_err(|e| error_chain(&e).into())
 }
 
 // Response shapes — four total across all providers.

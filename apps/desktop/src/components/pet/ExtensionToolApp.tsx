@@ -9,12 +9,11 @@
  *  - a pet-panel-style chrome: borderless window with a rounded body, a
  *    draggable title bar (pointerdown → `extension_tool_start_drag`), and
  *    the pet-panel window controls (pin / maximize / close);
- *  - for `builtin:translation` (PRD 09-18-translation-popup-refactor),
- *    `builtin:inbox` (PRD 09-19-inbox-command-popup) and `builtin:ai-chat`
- *    (PRD 12-11-pet-chat-tool-popup): React content instead of an iframe —
- *    `TranslationToolHost` / `InboxToolHost` / `PetChatToolHost` mirror the
- *    stores these realms need (providers, file tree, sessions, locale) and
- *    render the embedded panels. The builtin payloads still flow
+ *  - for `builtin:translation` (PRD 09-18-translation-popup-refactor) and
+ *    `builtin:inbox` (PRD 09-19-inbox-command-popup): React content instead
+ *    of an iframe — `TranslationToolHost` / `InboxToolHost` mirror the stores
+ *    these realms need (providers, file tree, locale) and render the embedded
+ *    panels. The builtin payloads still flow
  *    through the same `extension-tool://open` event / get_last_extension_tool
  *    fallback; all chrome + window behaviors stay shared below;
  *  - otherwise an `<iframe sandbox="allow-scripts">` loading the extension's
@@ -85,7 +84,6 @@ import { useTheme } from '@/hooks/useTheme';
 import { extensionAssetUrl } from '@/services/extension-host/extensionUrl';
 import { TranslationToolHost } from '@/components/translation/TranslationToolHost';
 import { InboxToolHost } from './InboxToolHost';
-import { PetChatToolHost } from './PetChatToolHost';
 
 /** Payload of the `extension-tool://open` event (Rust → this window). */
 interface ExtensionToolOpenPayload {
@@ -112,14 +110,12 @@ const OPEN_GRACE_MS = 300;
 
 /** Built-in tool ids whose payload renders React content inside this popup
  *  instead of the origin-isolated sandbox iframe — the translation popup
- *  (PRD 09-18-translation-popup-refactor), the inbox popup (PRD
- *  09-19-inbox-command-popup) and the AI chat popup (PRD
- *  12-11-pet-chat-tool-popup). Third-party extension ids are kebab-case
+ *  (PRD 09-18-translation-popup-refactor) and the inbox popup (PRD
+ *  09-19-inbox-command-popup). Third-party extension ids are kebab-case
  *  (no colons), so they can never collide with the `builtin:` prefix. */
 const BUILTIN_TOOL_IDS = new Set([
   'builtin:translation',
   'builtin:inbox',
-  'builtin:ai-chat',
 ]);
 
 function isBuiltinToolId(extensionId: string): boolean {
@@ -520,8 +516,6 @@ export function ExtensionToolApp() {
         <TranslationToolHost />
       ) : tool?.extensionId === 'builtin:inbox' ? (
         <InboxToolHost />
-      ) : tool?.extensionId === 'builtin:ai-chat' ? (
-        <PetChatToolHost />
       ) : iframeSrc ? (
         <iframe
           key={`${iframeSrc}#${tool?.fingerprint ?? ''}`}

@@ -232,8 +232,8 @@ export function ModelServicesSettings() {
   return (
     <div className="h-full flex flex-col">
       <div className="pb-3 mb-3 border-b border-brd2 flex items-baseline gap-2 shrink-0">
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">{t('settings:models.title')}</div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3">{t('settings:models.description')}</div>
+        <div className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em]">{t('settings:models.title')}</div>
+        <div className="text-[length:var(--fs-sub)] text-t3">{t('settings:models.description')}</div>
       </div>
 
       <div className="flex flex-row gap-4 flex-1 min-h-0">

@@ -84,7 +84,7 @@ import tomorrowNightBrightCss from 'highlight.js/styles/tomorrow-night-bright.cs
 
 export interface ThemeDef {
   id: CodeThemeId;
-  /** i18n key suffix under `settings:appearance.codeTheme.<id>` */
+  /** i18n key suffix under `settings:editor.codeTheme.<id>` */
   labelKey: string;
   /** Raw highlight.js CSS. `null` for 'auto' (uses base rules). */
   css: string | null;

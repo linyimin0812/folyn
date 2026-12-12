@@ -386,25 +386,33 @@ describe('usePetStore.togglePinnedExtension', () => {
     expect(usePetStore.getState().pinnedExtensionIds).toEqual([]);
   });
 
-  it('ships `builtin:ai-chat` in 已固定 by default', async () => {
-    // The store module default (read before hydrate ever runs) is the pinned
-    // AI chat tile. Re-importing to read the pure default would re-create the
+  it('ships no pinned tiles by default', async () => {
+    // The store module default (read before hydrate ever runs) is an empty
+    // 已固定 row. Re-importing to read the pure default would re-create the
     // store, so assert via the initial value captured at module load.
     const { usePetStore: store } = await import('./petStore');
-    expect(store.getInitialState().pinnedExtensionIds).toEqual(['builtin:ai-chat']);
+    expect(store.getInitialState().pinnedExtensionIds).toEqual([]);
   });
 
-  it('hydrate without the key keeps the default pinned tile', () => {
-    usePetStore.setState({ pinnedExtensionIds: ['builtin:ai-chat'] });
+  it('hydrate without the key keeps the current pins', () => {
+    usePetStore.setState({ pinnedExtensionIds: ['carousel'] });
     usePetStore.getState().hydrate({ petPosVersion: 1 });
-    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['builtin:ai-chat']);
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['carousel']);
   });
 
   it('hydrate honours an explicitly empty pinned array (user unpinned everything)', () => {
-    // A user who unpinned the default AI chat tile persists `[]`. Hydrate must
-    // NOT re-seed the default on the next launch.
-    usePetStore.setState({ pinnedExtensionIds: ['builtin:ai-chat'] });
+    usePetStore.setState({ pinnedExtensionIds: ['carousel'] });
     usePetStore.getState().hydrate({ pinnedExtensionIds: [] });
     expect(usePetStore.getState().pinnedExtensionIds).toEqual([]);
+  });
+
+  it('hydrate drops the retired AI chat id (removed feature, invisible slot)', () => {
+    // The AI chat builtin was removed entirely. A blob from an older build may
+    // still carry its pin; it renders to nothing, so keeping it would silently
+    // consume one of the PINNED_EXTENSIONS_MAX slots forever.
+    usePetStore.getState().hydrate({
+      pinnedExtensionIds: ['builtin:ai-chat', 'carousel'],
+    });
+    expect(usePetStore.getState().pinnedExtensionIds).toEqual(['carousel']);
   });
 });

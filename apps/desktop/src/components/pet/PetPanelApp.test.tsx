@@ -23,8 +23,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 // NOTE: there is deliberately NO `@/components/ai/AiPanel` mock here — the
-// panel no longer imports it (chat opens the extension-tool popup as
-// `builtin:ai-chat`, PRD 12-11-pet-chat-tool-popup).
+// panel does not import it (chat lives only in the main window's AI panel).
 
 import { PetPanelApp } from './PetPanelApp';
 import { useExtensionStore } from '@/store/extensionStore';
@@ -82,10 +81,10 @@ beforeEach(() => {
   startDraggingMock.mockClear();
   startDraggingMock.mockResolvedValue(undefined);
   scaleFactorMock.mockResolvedValue(2);
-  // Known launcher state: AI chat is the store's default pinned tile (PRD
-  // 12-11-pet-chat-tool-popup), no recents. Tests that assert on tile COUNTS
-  // override `pinnedExtensionIds` explicitly.
-  usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: ['builtin:ai-chat'] });
+  // Known launcher state: no recents, no pins, so tile-count assertions start
+  // from a deterministic empty launcher. Tests that exercise tiles set their
+  // own lists explicitly.
+  usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: [] });
 });
 
 afterEach(() => {
@@ -1136,43 +1135,6 @@ describe('compact launcher tile grid', () => {
     );
     expect(emptyGrids[1].querySelector('.pet-panel-compact-hint')!.textContent).toContain(
       '悬停图标可把扩展固定到这里',
-    );
-  });
-
-  // ── AI chat as an ordinary tool tile (PRD 12-11-pet-chat-tool-popup) ──
-  it('renders the default-pinned AI chat tile with its static glyph', () => {
-    // No store override: `builtin:ai-chat` is the STORE DEFAULT pinned tile.
-    usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: ['builtin:ai-chat'] });
-    const { container } = render(<PetPanelApp />);
-    const pinnedGrid = container.querySelectorAll('.pet-panel-tile-grid')[1];
-    const tiles = pinnedGrid.querySelectorAll('.pet-panel-tile');
-    expect(tiles).toHaveLength(1);
-    // Name comes from the builtin fallback nameKey (`pet:search.recentsAiChat`);
-    // the tile paints the static chat glyph because no extension row exists.
-    expect(tiles[0].textContent).toContain('AI 对话');
-    expect(
-      tiles[0].querySelector('.pet-panel-tile-icon')!.querySelector('svg.lucide-message-square'),
-    ).toBeTruthy();
-  });
-
-  it('clicking the AI chat tile opens the extension-tool popup', async () => {
-    usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: ['builtin:ai-chat'] });
-    const { container } = render(<PetPanelApp />);
-    emitMock.mockClear();
-    const tile = container.querySelector<HTMLButtonElement>('.pet-panel-tile')!;
-    expect(tile.getAttribute('data-tool-id')).toBe('builtin:ai-chat');
-    fireEvent.click(tile);
-    // Same path as every other tile: the main window's open-extension-tool
-    // router, which opens the popup as `builtin:ai-chat`.
-    await waitFor(() =>
-      expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
-        action: 'open-extension-tool',
-        extensionId: 'builtin:ai-chat',
-      }),
-    );
-    expect(invokeMock).toHaveBeenCalledWith('extension_tool_match_pet_panel');
-    await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide', { restoreFocus: false }),
     );
   });
 

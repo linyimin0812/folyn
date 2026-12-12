@@ -317,7 +317,9 @@
     "normal": "Normal view"
   },
   "outline": {
-    "toggle": "Outline"
+    "toggle": "Outline",
+    "nav": "Outline navigation",
+    "empty": "No headings yet"
   },
   "markdownPaste": {
     "convertTitle": "Markdown detected",

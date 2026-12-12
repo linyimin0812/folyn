@@ -27,7 +27,7 @@ export function AddManualModelModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 pt-4 pb-2">
-          <div className="text-[length:calc(var(--ui-font-size)+1px)] font-bold text-t1">
+          <div className="text-[length:var(--fs-lead)] font-bold text-t1">
             {t('settings:models.addManual.title')}
           </div>
         </div>
@@ -35,11 +35,11 @@ export function AddManualModelModal({
 
         <div className="px-4 py-4 flex flex-col gap-3">
           <label className="flex flex-col gap-1">
-            <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+            <span className="text-[length:var(--fs-field)] font-semibold text-t2">
               {t('settings:models.addManual.idLabel')}
             </span>
             <input
-              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
               value={id}
               onChange={(e) => setId(e.target.value.slice(0, 128))}
               placeholder="gpt-4o-mini"
@@ -49,11 +49,11 @@ export function AddManualModelModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+            <span className="text-[length:var(--fs-field)] font-semibold text-t2">
               {t('settings:models.addManual.nameLabel')}
             </span>
             <input
-              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value.slice(0, 64))}
               placeholder="GPT-4o mini"
@@ -62,11 +62,11 @@ export function AddManualModelModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+            <span className="text-[length:var(--fs-field)] font-semibold text-t2">
               {t('settings:models.addManual.groupLabel')}
             </span>
             <input
-              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
               value={group}
               onChange={(e) => setGroup(e.target.value.slice(0, 32))}
               placeholder="Gpt 4"

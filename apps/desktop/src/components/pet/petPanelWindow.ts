@@ -35,9 +35,8 @@ export interface PetWorkAreaResult {
 /**
  * Resolve the frame an OPEN lands on: the saved WIDTH × the fixed launcher
  * height (`PET_PANEL_COMPACT_HEIGHT`). The panel has exactly ONE body state
- * now — chat opens the `extension-tool-panel` popup as `builtin:ai-chat` — so
- * the height is a layout constant and only the width is a user choice (the
- * window is resizable, and the panel's persist poll writes the width).
+ * now, so the height is a layout constant and only the width is a user choice
+ * (the window is resizable, and the panel's persist poll writes the width).
  *
  * Position math uses THIS frame, so the popup attaches to the pet corner at
  * its actual (short) height instead of leaving a tall gap.

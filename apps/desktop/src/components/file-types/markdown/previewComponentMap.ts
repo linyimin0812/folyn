@@ -9,6 +9,7 @@ import { isTauri } from '@/utils/platform';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useEditorStore } from '@/store/editorStore';
 import { openFile } from '@/services/editorIoService';
+import { openLinkByMode } from '@/services/externalLinks';
 import { useDocLinkHistory } from '@/store/docLinkHistory';
 import { PanelErrorBoundary } from '@/components/sidebar/PanelErrorBoundary';
 import { extractTextContent, CodeBlockWrapper } from './CodeBlockWrapper';
@@ -219,7 +220,7 @@ export function buildPreviewComponentMap({ filePath, assetBase, contentRef, onCh
         const linkOpenMode = useAppearanceStore.getState().linkOpenMode;
         if (linkOpenMode === 'internal') {
           const linkText = typeof children === 'string' ? children : url;
-          useEditorStore.getState().openWebTab(url, linkText);
+          openLinkByMode(url, linkText);
         } else if (isTauri()) {
           import('@tauri-apps/plugin-shell').then(({ open }) => {
             open(url);

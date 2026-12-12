@@ -70,9 +70,9 @@ export interface ChatMessageListProps {
    *  `providerDisplayName`; the pet/bubble paths omit it (no tag). */
   renderPairTag?: (msg: CliMessage) => ReactNode | null;
   className?: string;
-  /** Reserved session-switch props (PRD R: PetChat does not pass them and
-   *  the UI does not render a switcher yet). Kept on the type so future
-   *  callers can wire a session bar without changing the component shape. */
+  /** Reserved session-switch props — no current consumer passes them and the
+   *  UI does not render a switcher yet. Kept on the type so future callers can
+   *  wire a session bar without changing the component shape. */
   sessions?: { id: string; label: string }[];
   activeSessionId?: string;
   onSwitchSession?: (id: string) => void;

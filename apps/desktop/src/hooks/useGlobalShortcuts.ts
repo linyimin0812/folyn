@@ -53,6 +53,27 @@ export function useGlobalShortcuts() {
           setFocusMode(false);
         }
       }
+      // Settings — Cmd/Ctrl+, toggles the settings page (the platform
+      // convention users already have in their fingers).
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === ',') {
+        e.preventDefault();
+        const nav = useNavStore.getState();
+        nav.setCurrentPage(nav.currentPage === 'settings' ? 'editor' : 'settings');
+      }
+      // Esc leaves the settings page — unless a layer already consumed it
+      // (the preference input cancels itself with Esc and calls
+      // preventDefault, the palette/search own their own Esc first).
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+        useNavStore.getState().currentPage === 'settings' &&
+        !useCommandPaletteStore.getState().isOpen &&
+        !useSearchStore.getState().isOpen
+      ) {
+        e.preventDefault();
+        useNavStore.getState().setCurrentPage('editor');
+      }
       // Focus mode — Cmd/Ctrl+Shift+Enter. Hides every sidebar/dock/topbar/
       // status bar so only the editor/preview area is visible.
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key === 'Enter') {

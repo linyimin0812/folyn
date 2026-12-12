@@ -20,7 +20,7 @@ beforeAll(() => {
 
 // Mock FileIcon — the chip renders it for non-image attachments; its real
 // impl pulls in ThemeIcon → useAppearanceStore. Stubbing keeps the test
-// focused on ChatInput's attachment wiring (mirrors PetChat.test.tsx).
+// focused on ChatInput's attachment wiring.
 vi.mock('@/components/icons/FileIcon', () => ({
   FileIcon: () => React.createElement('span', { 'data-testid': 'file-icon' }),
   getFileTypeIcon: () => null,
@@ -107,7 +107,7 @@ function getFileInput(container: HTMLElement): HTMLInputElement {
 }
 
 /** Synthesize a paste event carrying file items (jsdom has no ClipboardEvent
- *  constructor). Mirrors PetChat.test.tsx's dispatchPaste helper. */
+ *  constructor). */
 function dispatchPaste(
   target: HTMLElement,
   items: { kind: 'file' | 'string'; type: string; file?: File | null }[],

@@ -42,25 +42,54 @@ export function parseFrontmatter(content: string): { meta: FrontmatterMeta | nul
 // case gets the SKILL badge. Plain frontmatter still renders the meta card.
 const isSkillMeta = (meta: FrontmatterMeta) => Boolean(meta.name && meta.description);
 
-/** Render frontmatter meta as a styled card (SKILL badge only for skill files) */
+/** Strip the YAML quoting the parser preserved (`"x"`, `'x'`). */
+function unquote(value: string): string {
+  return value.trim().replace(/^["'](.*)["']$/s, '$1');
+}
+
+/** Render one value: inline arrays become chips, everything else plain text. */
+function MetaValue({ value }: { value: string }) {
+  const raw = unquote(value);
+  const array = raw.match(/^\[(.*)\]$/s);
+  if (array) {
+    const items = array[1].split(',').map((item) => unquote(item)).filter(Boolean);
+    if (items.length > 0) {
+      return (
+        <span className="skill-meta-array">
+          {items.map((item) => <code key={item}>{item}</code>)}
+        </span>
+      );
+    }
+  }
+  return <>{raw}</>;
+}
+
+/** Render frontmatter meta as a document info panel: a quiet definition list,
+ *  not a promo card. The name doubles as the panel title; description (when
+ *  present) becomes the lede; the remaining keys line up as key/value rows. */
 export function SkillMetaCard({ meta }: { meta: FrontmatterMeta }) {
+  const name = meta.name ? unquote(meta.name) : '';
+  const description = meta.description ? unquote(meta.description) : '';
+  const fields = Object.entries(meta).filter(([key]) => key !== 'name' && key !== 'description');
   return (
     <div className="skill-meta-card">
-      <div className="skill-meta-header">
-        {isSkillMeta(meta) && <span className="skill-meta-badge">SKILL</span>}
-        {meta.name && <span className="skill-meta-name">{meta.name}</span>}
-      </div>
-      {meta.description && (
-        <p className="skill-meta-description">{meta.description}</p>
+      {(name || description) && (
+        <div className="skill-meta-head">
+          {isSkillMeta(meta) && <span className="skill-meta-badge">SKILL</span>}
+          {name && <span className="skill-meta-name">{name}</span>}
+        </div>
       )}
-      {Object.entries(meta)
-        .filter(([key]) => key !== 'name' && key !== 'description')
-        .map(([key, value]) => (
-          <div className="skill-meta-field" key={key}>
-            <span className="skill-meta-key">{key}</span>
-            <span className="skill-meta-value">{value}</span>
-          </div>
-        ))}
+      {description && <p className="skill-meta-description">{description}</p>}
+      {fields.length > 0 && (
+        <dl className="skill-meta-fields">
+          {fields.map(([key, value]) => (
+            <div className="skill-meta-field" key={key}>
+              <dt className="skill-meta-key">{key}</dt>
+              <dd className="skill-meta-value"><MetaValue value={value ?? ''} /></dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   );
 }

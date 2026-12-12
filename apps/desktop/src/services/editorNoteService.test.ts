@@ -19,7 +19,7 @@ vi.mock('@/store/editorStore', () => ({ useEditorStore: {
 } }));
 vi.mock('@/store/vaultStore', () => ({ useVaultStore: { subscribe: (callback: () => void) => { mocks.vaultListeners.add(callback); return () => mocks.vaultListeners.delete(callback); } } }));
 vi.mock('@/store/editorViewState', () => ({ useEditorViewStateStore: { getState: () => ({ setPresentationMode: mocks.presentation, setVersionHistoryVisible: mocks.historyVisible }) } }));
-vi.mock('@/store/navStore', () => ({ useNavStore: { getState: () => ({ setCurrentPage: mocks.navigate }) } }));
+vi.mock('@/store/navStore', () => ({ useNavStore: { getState: () => ({ currentPage: 'editor', setCurrentPage: mocks.navigate }) } }));
 vi.mock('@/components/file-types/registry', () => ({ getHandlerById: mocks.handler }));
 vi.mock('./editorIoService', () => ({ openFile: mocks.open }));
 import { appendNoteInEditor, readEditedNoteText } from './editorNoteService';

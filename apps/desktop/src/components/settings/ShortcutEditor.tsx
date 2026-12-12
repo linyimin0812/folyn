@@ -87,15 +87,15 @@ export function ShortcutEditor({ shortcutId, currentKeys }: { shortcutId: string
     <div ref={containerRef} className="sk-keys flex items-center gap-[3px] cursor-pointer" onClick={start}>
       {recording ? (
         conflictHint ? (
-          <span className="key bg-amber/10 border border-amber text-amber rounded px-1.5 py-0.5 text-[10px] shadow-[0_1px_0_var(--brd2)]">{t('settings:shortcuts.editor.conflictHint')}</span>
+          <span className="key bg-amber/10 border border-amber text-amber rounded px-1.5 py-0.5 text-[length:var(--fs-meta)] shadow-[0_1px_0_var(--brd2)]">{t('settings:shortcuts.editor.conflictHint')}</span>
         ) : (
-          <span className="key bg-accdim border border-acc text-acc rounded px-1.5 py-0.5 text-[10.5px] font-mono shadow-[0_1px_0_var(--brd2)]">{t('settings:shortcuts.editor.recording')}</span>
+          <span className="key bg-accdim border border-acc text-acc rounded px-1.5 py-0.5 text-[length:var(--fs-meta)] font-mono shadow-[0_1px_0_var(--brd2)]">{t('settings:shortcuts.editor.recording')}</span>
         )
       ) : (
         currentKeys.map((k, i) => (
           <span key={i}>
-            {i > 0 && <span className="text-t3 text-[9px]">+</span>}
-            <span className="key bg-surf2 border border-brd2 rounded px-1.5 py-0.5 text-[10.5px] font-mono text-t1 shadow-[0_1px_0_var(--brd2)]">{k}</span>
+            {i > 0 && <span className="text-t3 text-[length:var(--fs-meta)]">+</span>}
+            <span className="key bg-surf2 border border-brd2 rounded px-1.5 py-0.5 text-[length:var(--fs-meta)] font-mono text-t1 shadow-[0_1px_0_var(--brd2)]">{k}</span>
           </span>
         ))
       )}

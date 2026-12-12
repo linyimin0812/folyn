@@ -29,6 +29,7 @@ import {
   syntaxTree,
 } from '@codemirror/language';
 import { folynHighlighting } from './highlightStyle';
+import { editorFontStack } from './fontStack';
 import { registerBuiltinCodeContributions } from '@/services/registerBuiltinCodeContributions';
 import { listEditorLanguages } from '@/services/extension-host/editorLanguageAdapter';
 import { extractImgSrcFromHtml } from '@/services/clipboardFiles';
@@ -718,7 +719,7 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       const commonExtensions = [
         EditorView.theme({
           '&': { fontSize: `${editorFontSize}px` },
-          '.cm-scroller': { fontFamily: editorFont },
+          '.cm-scroller': { fontFamily: editorFontStack(editorFont) },
         }),
         ...(showLineNumbers ? [lineNumbers()] : []),
         highlightActiveLineGutter(),
@@ -733,7 +734,9 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
           indentUnit.of(' '.repeat(settingsTabSize)),
         ]),
         indentOnInput(),
-        folynHighlighting(),
+        // Markdown source is plain text: no token colours, no heading type
+        // scale, no link/code decoration. Presentation lives in the preview.
+        ...(isMarkdown ? [] : [folynHighlighting()]),
         bracketMatching(),
         EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{', "'", '"', '$'] } }]),
         closeBrackets(),
@@ -1147,7 +1150,7 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       <div
         ref={editorRef}
         className="cm-wrapper"
-        style={{ fontFamily: editorFont, fontSize: `${editorFontSize}px` }}
+        style={{ fontFamily: editorFontStack(editorFont), fontSize: `${editorFontSize}px` }}
       >
         <TableConvertDialog
           visible={tableConvert.visible}

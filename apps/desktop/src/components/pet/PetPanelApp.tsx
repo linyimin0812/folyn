@@ -91,11 +91,9 @@ const TILE_SELECTION_START: TileSelection = { row: 0, col: 0 };
  * tile to reveal its pin). The window's height is always
  * `PET_PANEL_COMPACT_HEIGHT` (275 — content-fit, no footer row).
  *
- * Chat is NOT a body state: AI 对话 is an ordinary built-in tool
- * (`builtin:ai-chat`, pinned in 已固定 by default) that opens the standalone
- * `extension-tool-panel` popup — the same path as translation and the Inbox
- * (PRD 12-11-pet-chat-tool-popup). The panel therefore carries no chat state,
- * no embedded `AiPanel`, and no second (chat) window height.
+ * The panel carries no chat state and no embedded `AiPanel`: tool popups
+ * (translation, Inbox) open in the standalone `extension-tool-panel` window,
+ * so the launcher has exactly one body state and one window height.
  *
  * While a query is non-empty the body shows the search results instead of the
  * launcher (path mode first — PRD 11-28). The built-in translation panel and
@@ -371,7 +369,7 @@ export function PetPanelApp() {
         e.preventDefault();
         setTileSelection((sel) => moveTileGridSelection(rows, sel, arrow));
       } else if (arrow === 'Enter') {
-        // A focused control inside the panel (Tab → 「全部扩展」 / 💬 AI 对话 /
+        // A focused control inside the panel (Tab → 「全部扩展」 / a search row /
         // a tile / a tile's PIN) keeps its NATIVE Enter activation: the
         // browser synthesizes the click on the same keydown, and swallowing it
         // here would open whatever tile happens to be selected instead of the
@@ -713,8 +711,7 @@ export function PetPanelApp() {
   // store and broadcast via `pet://settings-updated`. Mirrors the listener
   // in PetBubbleApp / PetCornerApp — same channel, same `hydrateAllStores`
   // call. The panel's own petStore state — `recentExtensionIds` for the 最近使用
-  // tile grid and `pinnedExtensionIds` for 已固定 (including the default
-  // `builtin:ai-chat` pin, or a user-unpinned `[]`) — hydrates through it.
+  // tile grid and `pinnedExtensionIds` for 已固定 — hydrates through it.
   //
   // Request-response: the main window's startup broadcast (loadSettings)
   // can fire BEFORE this webview registers its listener — the same race
@@ -832,8 +829,6 @@ export function PetPanelApp() {
   // the main window via the `pet://file-tree-updated` broadcast (emitted by
   // `startFileTreeBroadcast` in App.tsx on every fileTree change, debounced
   // ~300ms). Mirrors the `pet://settings-updated` listener pattern above.
-  // (The AI chat popup — `builtin:ai-chat` — runs in its own realm and keeps
-  // its own copy of this mirror for the @-mention picker.)
   //
   // Request-response: the main window's initial emit fires at App.tsx mount
   // time, BEFORE this panel's listener registers (the panel opens on user
@@ -1025,8 +1020,8 @@ export function PetPanelApp() {
   // needed (custom invoke commands bypass the ACL).
   //
   // The WIDTH is the only user-variable dimension: the height is always
-  // `PET_PANEL_COMPACT_HEIGHT` (one body state — chat lives in the
-  // `extension-tool-panel` popup), so the poll never writes a height.
+  // `PET_PANEL_COMPACT_HEIGHT` (one body state), so the poll never writes a
+  // height.
   //
   // Unit boundary: `pet_panel_get_position` / `pet_panel_get_size` return
   // PHYSICAL px; the saved `petPanelX/Y/Width` are stored in LOGICAL points

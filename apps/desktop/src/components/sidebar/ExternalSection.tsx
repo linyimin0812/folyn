@@ -207,11 +207,13 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
   if (folders.length === 0 && files.length === 0) return null;
 
   return (
-    <div className="mt-1 bg-surf border-y border-brd pb-1">
-      {/* Header: icon + accent label + count chip + collapse chevron. Sticky
-          so it stays visible while the section's own container scrolls. */}
+    <div className="flex min-h-0 flex-col bg-surf pb-1">
+      {/* Header: icon + accent label + count chip + collapse chevron. It sits
+          outside the list scroller, so it is pinned above the rows and never
+          scrolls (sticky inside the list broke once the list got its own
+          scroll container in the host). */}
       <div
-        className="sticky top-0 z-[5] bg-surf px-3 pt-1 pb-[2px] flex items-center gap-[5px] cursor-pointer select-none text-[calc(var(--ui-font-size)-4px)]"
+        className="shrink-0 bg-surf px-3 pt-1 pb-[2px] flex items-center gap-[5px] cursor-pointer select-none text-[calc(var(--ui-font-size)-4px)]"
         onClick={() => setCollapsed((v) => !v)}
       >
         <SquareArrowOutUpRight size={12} className="shrink-0 text-acc" />
@@ -227,7 +229,7 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
         />
       </div>
       {!collapsed && (
-        <>
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] hover:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-0 [&:hover::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-t4 [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar-track]:bg-transparent">
           {folders.map((folder) => (
             <div key={folder.path} className="mb-[2px]">
               <div
@@ -301,7 +303,7 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
               </div>
             );
           })}
-        </>
+        </div>
       )}
 
       {menu && (

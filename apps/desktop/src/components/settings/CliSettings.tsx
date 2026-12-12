@@ -7,7 +7,7 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Lightbulb, Loader2 } from 'lucide-react';
+import { Copy, Lightbulb, Loader2 } from 'lucide-react';
 import { useAiConfigStore } from '@/store/aiConfigStore';
 import { useNavStore } from '@/store/navStore';
 import { listAdapters, buildAdapterVersionCommand, buildAdapterDetectCommand } from '@folyn/cli-adapter';
@@ -93,10 +93,10 @@ export function CliSettings() {
   return (
     <div className="mb-8">
       <div className="pb-3 mb-5 border-b border-brd2 flex items-baseline gap-2">
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">{t('settings:cli.title')}</div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3">{t('settings:cli.description')}</div>
+        <div className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em]">{t('settings:cli.title')}</div>
+        <div className="text-[length:var(--fs-sub)] text-t3">{t('settings:cli.description')}</div>
       </div>
-      <div className="text-[10.5px] text-t3 mb-3">
+      <div className="text-[length:var(--fs-meta)] text-t3 mb-3">
         {t('settings:cli.adapterHint')}
       </div>
       <div className="flex flex-col gap-3">
@@ -114,20 +114,20 @@ export function CliSettings() {
                 <img src={ADAPTER_ICON[a.id]} alt="" className="w-4 h-4 self-center" aria-hidden />
                 <div className="text-[length:calc(var(--ui-font-size))] font-bold text-t1 font-mono">{a.displayName}</div>
               </div>
-              <div className="text-[10.5px] text-t3 mb-2">{t(`settings:cli.adapters.${a.id}.description`, { defaultValue: a.description })}</div>
-              <div className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2 mb-[5px] flex items-center gap-1.5">
+              <div className="text-[length:var(--fs-meta)] text-t3 mb-2">{t(`settings:cli.adapters.${a.id}.description`, { defaultValue: a.description })}</div>
+              <div className="text-[length:var(--fs-field)] font-semibold text-t2 mb-[5px] flex items-center gap-1.5">
                 {t('settings:cli.cliPath.label')}
               </div>
               <div style={{ display: 'flex', alignItems: 'center' }}>
                 <input
-                  className="fi2 w-full flex-1 min-w-0 h-[30px] py-[5px] px-2.5 rounded-l-md border border-r-0 border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
+                  className="fi2 w-full flex-1 min-w-0 h-[30px] py-[5px] px-2.5 rounded-l-md border border-r-0 border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
                   value={path}
                   onChange={(e) => setCliPathFor(a.id, e.target.value)}
                   placeholder={a.id}
                   autoCapitalize="off"
                 />
                 <button
-                  className="shrink-0 h-[30px] px-3 inline-flex items-center rounded-r-md border border-l-0 border-brd bg-accdim hover:bg-hov text-acc text-[length:calc(var(--ui-font-size)-2px)] font-ui transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="shrink-0 h-[30px] px-3 inline-flex items-center rounded-r-md border border-l-0 border-brd bg-accdim hover:bg-hov text-acc text-[length:var(--fs-desc)] font-ui transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   title={t('settings:cli.cliPath.detectTitle')}
                   disabled={detecting}
                   onClick={async () => {
@@ -152,11 +152,10 @@ export function CliSettings() {
                     } finally {
                       setDetectingState((s) => ({ ...s, [a.id]: false }));
                     }
-                    setTimeout(() => setTestStatus((s) => ({ ...s, [a.id]: { ...s[a.id], result: undefined } })), 6000);
                   }}
                 >{detecting ? <Loader2 size={13} className="animate-spin" /> : t('settings:cli.cliPath.detect')}</button>
                 <button
-                  className="shrink-0 h-[30px] px-3 ml-1.5 inline-flex items-center rounded-md border border-brd bg-accdim hover:bg-hov text-acc text-[length:calc(var(--ui-font-size)-2px)] font-ui transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="shrink-0 h-[30px] px-3 ml-1.5 inline-flex items-center rounded-md border border-brd bg-accdim hover:bg-hov text-acc text-[length:var(--fs-desc)] font-ui transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={st.testing}
                   onClick={async () => {
                     setTestStatus((s) => ({ ...s, [a.id]: { testing: true } }));
@@ -177,14 +176,27 @@ export function CliSettings() {
                     } catch (err) {
                       setTestStatus((s) => ({ ...s, [a.id]: { testing: false, result: { success: false, message: t('settings:cli.test.cannotRun', { error: String(err) }) } } }));
                     }
-                    setTimeout(() => setTestStatus((s) => ({ ...s, [a.id]: { ...s[a.id], result: undefined } })), 6000);
                   }}
                 >{st.testing ? t('settings:cli.test.testing') : t('settings:cli.test.label')}</button>
               </div>
               {st.result && (
-                <span style={{ fontSize: 11, color: st.result.success ? 'var(--green, #22a863)' : 'var(--red, #f06a6a)' }} className="mt-1 inline-block">
-                  {st.result.message}
-                </span>
+                <div className="mt-1 flex items-start gap-1.5">
+                  <span
+                    role="status"
+                    className={`text-[length:var(--fs-meta)] leading-relaxed break-all ${st.result.success ? 'text-[var(--green)]' : 'text-[var(--red)]'}`}
+                  >
+                    {st.result.message}
+                  </span>
+                  <button
+                    type="button"
+                    className="shrink-0 text-t3 hover:text-t1 transition-colors"
+                    title={t('settings:cli.result.copy')}
+                    aria-label={t('settings:cli.result.copy')}
+                    onClick={() => { void navigator.clipboard.writeText(st.result!.message); }}
+                  >
+                    <Copy size={11} aria-hidden="true" />
+                  </button>
+                </div>
               )}
               {sf.kind === 'missing' && (
                 <div className="mt-2 rounded-md border border-brd2 bg-surf2 px-2.5 py-1.5 flex items-center gap-2">
@@ -205,8 +217,8 @@ export function CliSettings() {
                   {sf.message}
                 </div>
               )}
-              <div className="text-[10.5px] text-t3 mt-1">{t('settings:cli.cliPath.hint')}</div>
-              <div className="text-[10.5px] mt-0.5">
+              <div className="text-[length:var(--fs-meta)] text-t3 mt-1">{t('settings:cli.cliPath.hint')}</div>
+              <div className="text-[length:var(--fs-meta)] mt-0.5">
                 <button
                   type="button"
                   className="font-mono text-acc hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-default"
@@ -222,8 +234,8 @@ export function CliSettings() {
       <div className="info-c bg-surf2 border border-brd2 rounded-lg py-3 px-3.5 flex gap-2.5 mt-4">
         <Lightbulb size={17} className="shrink-0 mt-px text-acc" />
         <div>
-          <h4 className="text-[12.5px] font-semibold text-t1 m-0 mb-0.5">{t('settings:cli.usage.title')}</h4>
-          <p className="text-[11px] text-t3 leading-normal m-0">{t('settings:cli.usage.description')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-0.5">{t('settings:cli.usage.title')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 leading-normal m-0">{t('settings:cli.usage.description')}</p>
         </div>
       </div>
     </div>

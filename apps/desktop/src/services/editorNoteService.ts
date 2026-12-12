@@ -5,6 +5,7 @@ import { useEditorStore } from '@/store/editorStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import { useVaultStore } from '@/store/vaultStore';
 import { useNavStore } from '@/store/navStore';
+import { useDocLinkHistory } from '@/store/docLinkHistory';
 import { getHandlerById } from '@/components/file-types/registry';
 import { openFile } from './editorIoService';
 import { getActiveEditorHandleFor, onActiveEditorHandleChange } from './editorHandleRegistry';
@@ -59,6 +60,7 @@ export async function appendNoteInEditor(options: AppendNoteOptions): Promise<vo
   const { vaultId, path, text, expectedText, assertCurrent } = options;
   assertCurrent();
   if (!text.trim()) throw new Error('There is no note content to append');
+  const sourcePage = useNavStore.getState().currentPage;
   const currentText = await options.readText();
   assertCurrent();
   if (currentText !== expectedText) throw new Error('The note has changed; review the latest content before appending');
@@ -74,7 +76,9 @@ export async function appendNoteInEditor(options: AppendNoteOptions): Promise<vo
   useEditorStore.getState().setViewMode(sourceMode.id);
   useEditorViewStateStore.getState().setPresentationMode(false);
   useEditorViewStateStore.getState().setVersionHistoryVisible(false);
-  useNavStore.getState().setCurrentPage('editor');
+  if (!useDocLinkHistory.getState().showOpenedTab(sourcePage, path)) {
+    throw new Error('The selected note has changed; choose it again');
+  }
   const view = await waitForNoteEditor(tabId, assertCurrent);
   // Tab swaps release their editor write-back guard in a microtask.
   await Promise.resolve();

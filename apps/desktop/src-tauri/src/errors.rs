@@ -54,6 +54,26 @@ impl std::fmt::Display for AppError {
 
 impl std::error::Error for AppError {}
 
+/// Flatten an error and its `source()` chain into one readable line.
+///
+/// reqwest's `Display` is the opaque `error sending request for url (...)`:
+/// the actionable part (`dns error`, `connection refused`, `tls handshake
+/// eof`, ...) only exists in the source chain. Wrapping errors that already
+/// repeat their source are not duplicated.
+pub fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut message = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !message.contains(&text) {
+            message.push_str(": ");
+            message.push_str(&text);
+        }
+        source = cause.source();
+    }
+    message
+}
+
 impl From<std::io::Error> for AppError {
     fn from(e: std::io::Error) -> Self {
         match e.kind() {

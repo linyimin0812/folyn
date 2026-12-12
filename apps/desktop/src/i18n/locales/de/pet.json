@@ -1,28 +1,4 @@
 {
-  "chat": {
-    "noAiConfig": "KI nicht konfiguriert",
-    "noAiConfigHint": "Konfiguriere den CLI-Pfad in den Einstellungen, um hier zu chatten.",
-    "openAiSettings": "KI-Einstellungen öffnen",
-    "emptyHint": "Frag die KI — Antworten werden hier gestreamt.",
-    "inputPlaceholder": "Nachricht eingeben, Enter zum Senden",
-    "removeAttachment": "Anhang entfernen",
-    "attachFile": "Datei anhängen",
-    "aiMode": "KI-Modus",
-    "attachmentSaveFailed": "Speichern des Anhangs fehlgeschlagen: {{error}}",
-    "errorPrefix": "[Fehler] {{message}}",
-    "sessionHeader": {
-      "toggleAria": "Sitzung wechseln",
-      "openAiSettings": "KI-Einstellungen",
-      "confirmDelete": "Löschen bestätigen?",
-      "deleteYes": "Ja",
-      "deleteNo": "Nein",
-      "renameAria": "Umbenennen",
-      "deleteAria": "Löschen",
-      "newSession": "Neue Sitzung",
-      "defaultTitle": "Neuer Chat",
-      "capHint": "Sitzungslimit erreicht ({{max}})"
-    }
-  },
   "launcher": {
     "globalSearch": "Globale Suche",
     "commandPalette": "Befehlspalette",
@@ -58,7 +34,6 @@
     "translationMain": "Übersetzung (Haupt-App)",
     "translationPopup": "Übersetzung (Popup)",
     "recentsInbox": "Posteingang",
-    "recentsAiChat": "KI-Chat",
     "pathFile": "Datei",
     "pathFolder": "Ordner",
     "pathMissing": "Pfad existiert nicht",

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDocLinkHistory } from '@/store/docLinkHistory';
+import { useExtensionPageStore } from '@/store/extensionPageStore';
+import { useVaultStore } from '@/store/vaultStore';
 import type { FileTab } from '@/store/editorStore';
 import { FileIcon } from '@/components/icons/FileIcon';
 import { hideWebviewsForOverlay } from '@/components/file-types/web/WebViewer';
 import { useTranslation } from 'react-i18next';
-import { X, SquareArrowOutUpRight, Pin, PinOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight, X, SquareArrowOutUpRight, Pin, PinOff } from 'lucide-react';
 import { isExternalPath } from '@/utils/isExternalPath';
 
 interface TabBarProps {
@@ -36,6 +39,42 @@ function menuLeftFor(tabId: string): string {
   if (!el) return '50%';
   const r = el.getBoundingClientRect();
   return `${Math.min(r.left, window.innerWidth - 190)}px`;
+}
+
+function TabHistory({ activeTabId }: Pick<TabBarProps, 'activeTabId'>) {
+  const { t } = useTranslation();
+  const vaultId = useVaultStore(state => state.activeVaultId);
+  const trail = useDocLinkHistory(state => activeTabId && state.vaultId === vaultId ? state.trails[activeTabId] : undefined);
+  const back = trail?.back.at(-1);
+  const returnPage = useExtensionPageStore(state => back && 'extensionPage' in back
+    ? state.pages.find(page => page.id === back.extensionPage)?.title : undefined);
+  const backLabel = returnPage ? `${t('topbar:docLink.back')} · ${returnPage}` : t('topbar:docLink.back');
+  const buttonClass = 'flex size-[30px] items-center justify-center rounded-[5px] text-t3 transition-colors duration-150 enabled:hover:bg-hov enabled:hover:text-t1 disabled:opacity-30 disabled:cursor-default';
+
+  return (
+    <div className="flex shrink-0 items-center gap-0.5 border-r border-brd px-1">
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={!back}
+        onClick={() => useDocLinkHistory.getState().goBack()}
+        title={backLabel}
+        aria-label={backLabel}
+      >
+        <ArrowLeft size={16} />
+      </button>
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={!trail?.forward.length}
+        onClick={() => useDocLinkHistory.getState().goForward()}
+        title={t('topbar:docLink.forward')}
+        aria-label={t('topbar:docLink.forward')}
+      >
+        <ArrowRight size={16} />
+      </button>
+    </div>
+  );
 }
 
 export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, onCloseOthers, onTogglePin }: TabBarProps) {
@@ -129,6 +168,7 @@ export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, o
 
   return (
     <div className="flex items-stretch h-[34px] shrink-0 border-b border-brd bg-panel">
+      <TabHistory activeTabId={activeTabId} />
       <div className="flex items-stretch flex-1 min-w-0 overflow-x-auto overflow-y-hidden gap-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {tabs.map((tab) => {
           const inst = instanceLabel(tabs, tab);

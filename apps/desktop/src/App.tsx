@@ -15,6 +15,7 @@ import { VaultPage } from './components/pages/VaultPage';
 import { TranslationPanel } from './components/translation/TranslationPanel';
 import { ActivityPage } from './components/activity/ActivityPage';
 import { ExtensionPageView } from './components/shell/ExtensionPageView';
+import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 import { useTheme } from './hooks/useTheme';
 import { useDisableAutoCapitalize } from './hooks/useDisableAutoCapitalize';
 import { useScreenWakeRelayout } from './hooks/useScreenWakeRelayout';
@@ -31,6 +32,7 @@ import { useNavStore } from './store/navStore';
 import { useAppearanceStore } from './store/appearanceStore';
 import { useEditorViewStateStore } from './store/editorViewState';
 import { useExtensionFileViewStore } from '@/store/extensionFileViewStore';
+import { bindDocLinkHistory } from '@/store/docLinkHistory';
 import { PresentationOverlay } from '@/components/work-area/PresentationOverlay';
 import { AssetResolverContext } from '@/components/file-types/markdown/assetResolver';
 import { useVaultStore } from './store/vaultStore';
@@ -80,6 +82,15 @@ export default function App() {
   useScreenWakeRelayout();
 
   useEffect(() => installExternalLinkInterceptor(), []);
+  useEffect(bindDocLinkHistory, []);
+
+  // Expose the configured tab size to CSS: rendered code blocks (preview,
+  // knowledge, extensions) must indent tabs like the editor does. Browsers
+  // default `tab-size` to 8.
+  const tabSize = useEditorPrefsStore((s) => s.tabSize);
+  useEffect(() => {
+    document.documentElement.style.setProperty('--editor-tab-size', String(tabSize));
+  }, [tabSize]);
 
   // ── Hydrate persisted settings on mount ──
   // loadSettings() reads every registered store's slice from disk and

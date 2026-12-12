@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Folder, FileArchive, Copy, Check, X } from 'lucide-react';
+import { Copy, Check, X, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ContainerRegistry, FOLYN_CORE_OWNER, type ContainerExtension, type ContainerCategory } from '@folyn/container-extensions';
 import { isTauri } from '@/utils/platform';
@@ -67,65 +67,62 @@ function ContainerCard({ ext, builtin, onPreview }: {
   }, [ownerId, uninstall, t]);
 
   return (
-    <div className="flex items-start gap-1 bg-surf border border-brd rounded-lg p-2 transition-colors hover:border-acc hover:bg-hov/40 min-w-0">
-      <button
-        type="button"
-        className="flex items-start gap-2 min-w-0 flex-1 text-left bg-transparent border-none cursor-pointer p-0 m-0"
-        onClick={onPreview}
-      >
-        <span className="shrink-0 inline-flex items-center justify-center w-5 h-5 text-[14px] leading-none" aria-hidden>
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-brd bg-surf p-2.5">
+      <div className="flex items-center gap-2">
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-[14px] leading-none" aria-hidden>
           {ext.icon}
         </span>
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[length:calc(var(--ui-font-size)-1px)] font-semibold text-t1 truncate">
-              {ext.label}
-            </span>
-            {builtin ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim">
-                {t('settings:containers.builtin')}
-              </span>
-            ) : (
-              <span className="text-[10px] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
-                {t('settings:containers.external')}
-              </span>
-            )}
-            <span className="text-[10px] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
-              {t(`settings:containers.category.${ext.category}`)}
-            </span>
-            <span className="text-[10.5px] text-t3 font-mono truncate">
-              :::{ext.name}
-            </span>
-          </div>
-          {ext.description && (
-            <div className="text-[11px] text-t2 mt-0.5 truncate" title={ext.description}>
-              {ext.description}
-            </div>
+        <button
+          type="button"
+          className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-[length:var(--fs-sub)] font-semibold text-t1"
+          onClick={onPreview}
+        >
+          {ext.label}
+        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Toggle
+            label={ext.name}
+            value={!disabled}
+            onChange={() => toggleContainerEnabled(ext.name)}
+          />
+          {canUninstall && (
+            <button
+              type="button"
+              className="flex h-6 w-6 items-center justify-center rounded text-t3 transition-colors hover:bg-hov hover:text-[var(--red)] disabled:opacity-40"
+              disabled={uninstalling}
+              onClick={handleUninstall}
+              aria-label={t('settings:containers.uninstall')}
+              title={t('settings:containers.uninstallTitle')}
+            >
+              <Trash2 size={13} aria-hidden="true" />
+            </button>
           )}
         </div>
-      </button>
-
-      {/* Right-side controls. Toggle reuses the standard settings switch
-          primitive. External (non-builtin) containers get an Uninstall button
-          (ownerOf(name) = the contributing extension's id → uninstalling
-          removes all its containers). */}
-      <div className="flex items-center gap-2 shrink-0 mt-0.5">
-        <Toggle
-          value={!disabled}
-          onChange={() => toggleContainerEnabled(ext.name)}
-        />
-        {canUninstall && (
-          <button
-            type="button"
-            className="btn btn-d btn-sm"
-            disabled={uninstalling}
-            onClick={handleUninstall}
-            title={t('settings:containers.uninstallTitle')}
-          >
-            {uninstalling ? t('settings:containers.uninstalling') : t('settings:containers.uninstall')}
-          </button>
-        )}
       </div>
+
+      <div className="flex flex-wrap items-center gap-1">
+        {builtin ? (
+          <span className="rounded border border-acc/30 bg-accdim px-1.5 py-0.5 text-[length:var(--fs-meta)] text-acc">
+            {t('settings:containers.builtin')}
+          </span>
+        ) : (
+          <span className="rounded border border-brd2 bg-surf2 px-1.5 py-0.5 text-[length:var(--fs-meta)] text-t2">
+            {t('settings:containers.external')}
+          </span>
+        )}
+        <span className="rounded border border-brd2 bg-surf2 px-1.5 py-0.5 text-[length:var(--fs-meta)] text-t2">
+          {t(`settings:containers.category.${ext.category}`)}
+        </span>
+        <span className="ml-auto truncate font-mono text-[length:var(--fs-meta)] text-t3">
+          :::{ext.name}
+        </span>
+      </div>
+
+      {ext.description && (
+        <p className="m-0 truncate text-[length:var(--fs-meta)] text-t3" title={ext.description}>
+          {ext.description}
+        </p>
+      )}
     </div>
   );
 }
@@ -147,51 +144,52 @@ function PendingContainerCard({ row, onApprove, onUninstall }: {
   const needsApproval = row.entry.tier === 'trusted' && !row.entry.trusted;
 
   return (
-    <div className="flex items-start gap-1 bg-surf border border-brd rounded-lg p-2 transition-colors hover:border-acc hover:bg-hov/40 min-w-0">
-      <div className="flex items-start gap-2 min-w-0 flex-1">
-        <ExtensionIcon icon={row.icon} name={row.entry.name} />
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[length:calc(var(--ui-font-size)-1px)] font-semibold text-t1 truncate">
-              {row.entry.name}
-            </span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
-              {t('settings:containers.external')}
-            </span>
-            <span className="text-[10.5px] text-t3 font-mono truncate">
-              {row.entry.id}
-            </span>
-          </div>
-          {row.description && (
-            <div className="text-[11px] text-t2 mt-0.5 truncate" title={row.description}>
-              {row.description}
-            </div>
-          )}
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-brd bg-surf p-2.5">
+      <div className="flex items-center gap-2">
+        <ExtensionIcon icon={row.icon} name={row.entry.name} size={18} />
+        <span className="min-w-0 flex-1 truncate text-[length:var(--fs-sub)] font-semibold text-t1">
+          {row.entry.name}
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            className="btn btn-g btn-sm"
+            disabled={anyBusy}
+            onClick={onApprove}
+          >
+            {approveBusy
+              ? t('settings:containers.approving')
+              : needsApproval
+                ? t('settings:containers.approve')
+                : t('settings:containers.activate')}
+          </button>
+          <button
+            type="button"
+            className="flex h-6 w-6 items-center justify-center rounded text-t3 transition-colors hover:bg-hov hover:text-[var(--red)] disabled:opacity-40"
+            disabled={anyBusy}
+            onClick={onUninstall}
+            aria-label={t('settings:containers.uninstall')}
+            title={t('settings:containers.uninstallTitle')}
+          >
+            <Trash2 size={13} aria-hidden="true" />
+          </button>
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0 mt-0.5">
-        <button
-          type="button"
-          className="btn btn-p btn-sm"
-          disabled={anyBusy}
-          onClick={onApprove}
-        >
-          {approveBusy
-            ? t('settings:containers.approving')
-            : needsApproval
-              ? t('settings:containers.approve')
-              : t('settings:containers.activate')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-d btn-sm"
-          disabled={anyBusy}
-          onClick={onUninstall}
-          title={t('settings:containers.uninstallTitle')}
-        >
-          {uninstallBusy ? t('settings:containers.uninstalling') : t('settings:containers.uninstall')}
-        </button>
+
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="rounded border border-brd2 bg-surf2 px-1.5 py-0.5 text-[length:var(--fs-meta)] text-t2">
+          {t('settings:containers.external')}
+        </span>
+        <span className="ml-auto truncate font-mono text-[length:var(--fs-meta)] text-t3">
+          {row.entry.id}
+        </span>
       </div>
+
+      {row.description && (
+        <p className="m-0 truncate text-[length:var(--fs-meta)] text-t3" title={row.description}>
+          {row.description}
+        </p>
+      )}
     </div>
   );
 }
@@ -240,27 +238,27 @@ function ContainerPreviewModal({ ext, builtin, onClose }: {
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[length:calc(var(--ui-font-size)+1px)] font-bold text-t1 truncate">
+                <span className="text-[length:var(--fs-lead)] font-bold text-t1 truncate">
                   {ext.label}
                 </span>
                 {builtin ? (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim">
+                  <span className="text-[length:var(--fs-meta)] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim">
                     {t('settings:containers.builtin')}
                   </span>
                 ) : (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
+                  <span className="text-[length:var(--fs-meta)] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
                     {t('settings:containers.external')}
                   </span>
                 )}
-                <span className="text-[10px] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
+                <span className="text-[length:var(--fs-meta)] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
                   {t(`settings:containers.category.${ext.category}`)}
                 </span>
               </div>
-              <div className="text-[11px] text-t3 font-mono mt-0.5 truncate">
+              <div className="text-[length:var(--fs-meta)] text-t3 font-mono mt-0.5 truncate">
                 :::{ext.name}
               </div>
               {ext.description && (
-                <div className="text-[11px] text-t2 mt-0.5" title={ext.description}>
+                <div className="text-[length:var(--fs-meta)] text-t2 mt-0.5" title={ext.description}>
                   {ext.description}
                 </div>
               )}
@@ -280,14 +278,14 @@ function ContainerPreviewModal({ ext, builtin, onClose }: {
           {/* Template source + copy. */}
           <div className="relative">
             <button
-              className="absolute top-1 right-1 inline-flex items-center gap-1 h-[20px] px-1.5 rounded text-[10px] font-ui border border-brd2 bg-surf2 text-t3 hover:text-t1 hover:border-acc transition-colors"
+              className="absolute top-1 right-1 inline-flex items-center gap-1 h-[20px] px-1.5 rounded text-[length:var(--fs-meta)] font-ui border border-brd2 bg-surf2 text-t3 hover:text-t1 hover:border-acc transition-colors"
               onClick={handleCopy}
               title={t('settings:containers.copyTemplate')}
             >
               {copied ? <Check size={11} /> : <Copy size={11} />}
               {copied ? t('settings:containers.copied') : t('settings:containers.copyTemplate')}
             </button>
-            <pre className="text-[11px] font-mono text-t2 bg-surf2 border border-brd2 rounded-md px-2.5 py-2 m-0 overflow-x-auto whitespace-pre">
+            <pre className="text-[length:var(--fs-meta)] font-mono text-t2 bg-surf2 border border-brd2 rounded-md px-2.5 py-2 m-0 overflow-x-auto whitespace-pre">
               {ext.template}
             </pre>
           </div>
@@ -399,42 +397,36 @@ export function ContainersSettings() {
           here so a container-focused user doesn't have to leave the tab. */}
       <div className="flex items-center gap-2 mb-1.5 flex-wrap">
         <button
-          className="btn btn-p btn-sm inline-flex items-center gap-1.5"
+          className="btn btn-g btn-sm"
           disabled={!!installing || folderOpen || zipOpen || !isTauri()}
           onClick={handleInstallFromFolder}
         >
-          <Folder size={13} />
           {installing ? t('settings:containers.installing', { id: installing.id }) : t('settings:containers.installFromFolder')}
         </button>
         <button
-          className="btn btn-p btn-sm inline-flex items-center gap-1.5"
+          className="btn btn-g btn-sm"
           disabled={!!installing || folderOpen || zipOpen || !isTauri()}
           onClick={handleInstallFromZip}
         >
-          <FileArchive size={13} />
           {installing ? t('settings:containers.installing', { id: installing.id }) : t('settings:containers.installFromZip')}
         </button>
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] rounded-md p-2 mb-3 break-words">
+        <div className="bg-[color-mix(in_srgb,var(--red)_10%,transparent)] border border-[color-mix(in_srgb,var(--red)_30%,transparent)] text-[var(--red)] text-[length:var(--fs-meta)] rounded-md p-2 mb-3 break-words">
           {error}
         </div>
       )}
 
       {pending.length > 0 && (
         <div className="mb-3.5">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="w-[3px] h-[12px] rounded-full bg-amber-500" />
-            <h3 className="text-[11.5px] font-bold text-t1 m-0">
+          <div className="mb-2 flex items-baseline gap-2">
+            <h3 className="m-0 text-[length:var(--fs-desc)] font-semibold text-t2">
               {t('settings:containers.pendingTitle')}
             </h3>
-            <span className="text-[10px] text-t3">{pending.length}</span>
+            <span className="text-[length:var(--fs-meta)] text-t3">{pending.length}</span>
           </div>
-          <div
-            className="grid gap-2"
-            style={{ gridTemplateColumns: 'repeat(2, 1fr)', alignItems: 'start' }}
-          >
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {pending.map((r) => {
               const needsApproval = r.entry.tier === 'trusted' && !r.entry.trusted;
               const handleApprove = () => {
@@ -464,24 +456,20 @@ export function ContainersSettings() {
       )}
 
       {containers.length === 0 ? (
-        <div className="text-[12px] text-t3 bg-surf2 border border-brd2 rounded-md p-4 text-center">
+        <div className="text-[length:var(--fs-desc)] text-t3 bg-surf2 border border-brd2 rounded-md p-4 text-center">
           {t('settings:containers.empty')}
         </div>
       ) : (
         <div>
           {grouped.map((g) => (
             <div key={g.cat} className="mb-3.5">
-              <div className="flex items-center gap-2 mb-1.5">
-                <div className="w-[3px] h-[12px] rounded-full bg-t2" />
-                <h3 className="text-[11.5px] font-bold text-t1 m-0">
+              <div className="mb-2 flex items-baseline gap-2">
+                <h3 className="m-0 text-[length:var(--fs-desc)] font-semibold text-t2">
                   {t(`settings:containers.category.${g.cat}`)}
                 </h3>
-                <span className="text-[10px] text-t3">{g.items.length}</span>
+                <span className="text-[length:var(--fs-meta)] text-t3">{g.items.length}</span>
               </div>
-              <div
-                className="grid gap-2"
-                style={{ gridTemplateColumns: 'repeat(2, 1fr)', alignItems: 'start' }}
-              >
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {g.items.map((ext) => (
                   <ContainerCard
                     key={ext.name}

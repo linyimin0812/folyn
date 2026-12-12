@@ -44,6 +44,20 @@ import { renderMarkdownBody, type MarkdownPipelineOptions } from './markdownPipe
 /** Minimal component map — parity must hold with zero custom components. */
 const CM: Record<string, React.ComponentType<any>> = {};
 
+it('keeps escaped dashes as text and distinguishes horizontal rules from Setext headings', () => {
+  const body = [
+    '\\---', '', '---', '', '标题', '---', '',
+    '行内 \\--- 示例', '', '```', '\\---', '```',
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 3 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(doc.querySelector('p')?.textContent).toBe('---');
+  expect(Array.from(doc.querySelectorAll('hr'), hr => hr.dataset.sourceLine)).toEqual(['6']);
+  expect(doc.querySelector('h2')?.textContent).toBe('标题');
+  expect(doc.querySelector('pre')?.textContent?.trim()).toBe('\\---');
+  expect(doc.body.textContent).toContain('行内 --- 示例');
+});
+
 it('gives struck ordered items their own source lines in a synced split preview', () => {
   const body = '1. Open\n~~2. Finished~~\n3. Open\n~~4. Finished~~';
   const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 3, blankGap: { offset: 3 } }));
@@ -82,6 +96,73 @@ it('reflows soft source breaks in reading mode and keeps explicit breaks', () =>
   expect(syncedDoc.querySelector('p')?.querySelectorAll('br')).toHaveLength(1);
 });
 
+it('aligns mixed-script body prose by paragraph without rewriting words or explicit breaks', () => {
+  const body = [
+    '文档工作台用于组织人员和 **Agent** 共同完成项目工作。用户在成员管理中准备执行者，查看 `v1.28` 的交付结果。',
+    '',
+    '在客户端启用接口版本v1.28，查看当前任务。  ',
+    '下一行继续说明。',
+    '',
+    'このプロジェクトでは、Agent の処理状況を確認できます。',
+    '',
+    'Open the 工作台 to review the latest updates.',
+    '',
+    '한국어 문장에서 Agent 작업을 확인합니다.',
+    '',
+    '<p align="center">手动居中的中文内容。</p>',
+    '',
+    '<workflow-example>',
+    '保留原始文本的对齐。',
+    '</workflow-example>',
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const paragraphs = Array.from(doc.querySelectorAll('p'));
+  expect(paragraphs.map(p => p.hasAttribute('data-justify-cjk'))).toEqual([
+    true, true, true, false, false, false, false,
+  ]);
+  expect(paragraphs[0].querySelector('code')?.textContent).toBe('v1.28');
+  expect(paragraphs[1].textContent).toContain('在客户端启用接口版本v1.28');
+  expect(paragraphs[1].querySelectorAll('br')).toHaveLength(1);
+});
+
+it('allows a break between inline file extensions without changing the text or forcing a new line', () => {
+  const body = [
+    '直接上传支持文本文件以及 `.png`、`.jpg`、`.jpeg`、`.svg` 和 `.pdf`。压缩包中也可以包含相同的文件类型。',
+    '',
+    '- 其他类型：`.txt`，`.md`，`.html`',
+    '',
+    '```',
+    '.png、.jpg、.svg',
+    '```',
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const prose = doc.querySelector('p[data-justify-cjk]')!;
+  expect(prose.textContent).toBe(body.split('\n')[0].replaceAll('`', ''));
+  expect(Array.from(prose.querySelectorAll('wbr + code'), code => code.textContent)).toEqual(['.jpg', '.jpeg', '.svg']);
+  expect(prose.querySelector('br')).toBeNull();
+  expect(doc.querySelectorAll('li wbr + code')).toHaveLength(2);
+  expect(doc.querySelector('pre wbr')).toBeNull();
+});
+
+it('justifies mixed Chinese quotations paragraph by paragraph and preserves run output', () => {
+  const body = [
+    '> **2026-10-27 调整**：云端 Agent 任务的提交交付在云端会话页内完成。',
+    '>',
+    '> The next paragraph keeps its normal word spacing.',
+    '',
+    '<!-- Result -->',
+    '',
+    '> 任务名称    执行时间    运行状态',
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const quotes = Array.from(doc.querySelectorAll('blockquote > p'));
+  expect(quotes.map(p => p.hasAttribute('data-justify-cjk'))).toEqual([true, false, false]);
+  expect(quotes[2].parentElement?.classList.contains('run-result')).toBe(true);
+});
+
 it('justifies list prose dominated by Han or kana independently of the UI locale', () => {
   const body = [
     '- **我的**：展示本人创建的 Agent 和已接入的本地执行体。',
@@ -100,6 +181,7 @@ it('justifies list prose dominated by Han or kana independently of the UI locale
   expect(Array.from(doc.querySelectorAll('[data-justify-cjk]'), (element) => [element.tagName, element.firstChild?.textContent])).toEqual([
     ['LI', '我的'],
     ['P', 'この項目は日本語の文章です。'],
+    ['P', '列表外的中文段落。'],
   ]);
 });
 

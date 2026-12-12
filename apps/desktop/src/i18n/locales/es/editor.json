@@ -310,7 +310,9 @@
     "normal": "Vista normal"
   },
   "outline": {
-    "toggle": "Esquema"
+    "toggle": "Esquema",
+    "nav": "Navegación del esquema",
+    "empty": "Aún no hay títulos"
   },
   "markdownPaste": {
     "convertTitle": "Markdown detectado",

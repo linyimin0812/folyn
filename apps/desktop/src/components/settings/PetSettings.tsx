@@ -292,35 +292,39 @@ export function PetSettings() {
   return (
     <div className="mb-8">
       <div className="pb-3 mb-5 border-b border-brd2 flex items-baseline gap-2">
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">{t('settings:pet.title')}</div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3">{t('settings:pet.description')}</div>
+        <div className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em]">{t('settings:pet.title')}</div>
+        <div className="text-[length:var(--fs-sub)] text-t3">{t('settings:pet.description')}</div>
       </div>
 
       {/* 显示桌宠 toggle — reuses the existing petModeEnabled flag */}
-      <div className="tr flex items-center justify-between py-3.5 border-b border-brd">
+      <div className="tr">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.showPet.title')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{t('settings:pet.showPet.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.showPet.title')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{t('settings:pet.showPet.desc')}</p>
         </div>
-        <Toggle value={petModeEnabled} onChange={(v) => void handleTogglePetMode(v)} />
+        <Toggle label={t('settings:pet.showPet.title')} value={petModeEnabled} onChange={(v) => void handleTogglePetMode(v)} />
       </div>
 
       {/* 图标 source radio */}
-      <div className="tr flex items-center justify-between py-3.5 border-b border-brd">
+      <div className="tr">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.icon.title')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{t('settings:pet.icon.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.icon.title')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{t('settings:pet.icon.desc')}</p>
         </div>
         <div className="flex gap-1">
           <button
-            className={`py-[5px] px-3 rounded-md text-[11px] font-ui cursor-pointer border transition-all duration-100 ${petIconSource === 'builtin' ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
+            type="button"
+            aria-pressed={petIconSource === 'builtin'}
+            className={`py-[5px] px-3 rounded-md text-[length:var(--fs-meta)] font-ui cursor-pointer border transition-all duration-100 ${petIconSource === 'builtin' ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
             onClick={() => {
               setPetIcon('builtin');
               void emitIconChanged();
             }}
           >{t('settings:pet.icon.builtin')}</button>
           <button
-            className={`py-[5px] px-3 rounded-md text-[11px] font-ui cursor-pointer border transition-all duration-100 ${petIconSource === 'custom' ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
+            type="button"
+            aria-pressed={petIconSource === 'custom'}
+            className={`py-[5px] px-3 rounded-md text-[length:var(--fs-meta)] font-ui cursor-pointer border transition-all duration-100 ${petIconSource === 'custom' ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
             onClick={handleSelectCustom}
           >{t('settings:pet.icon.custom')}</button>
         </div>
@@ -328,14 +332,16 @@ export function PetSettings() {
 
       {/* Preview + upload / reset actions */}
       <div className="flex items-center gap-4 mt-5">
-        <div className="w-14 h-14 rounded-md border border-brd2 bg-surf2 flex items-center justify-center overflow-hidden shrink-0">
+        <div className="w-16 h-14 rounded-md border border-brd2 bg-surf2 flex items-center justify-center overflow-hidden shrink-0">
           {petIconSource === 'custom' && petIconPath && isTauri() ? (
             <CustomIconPreview path={petIconPath} onError={() => {
               setPetIcon('builtin');
               void emitIconChanged();
             }} />
           ) : (
-            <img src={builtinPreviewSrc} alt="Folyn" className="w-12 h-12" />
+            // The builtin asset is 150×80, not square: contain it instead of
+            // stretching to the box, or the pet looks squashed.
+            <img src={builtinPreviewSrc} alt="Folyn" className="h-full w-full object-contain p-1" />
           )}
         </div>
         <div className="flex flex-col gap-2">
@@ -351,7 +357,7 @@ export function PetSettings() {
               onClick={() => void handleResetIcon()}
             >{t('settings:pet.icon.reset')}</button>
           </div>
-        <div className="text-[10.5px] text-t3 mt-1">{t('settings:pet.icon.hint')}</div>
+        <div className="text-[length:var(--fs-meta)] text-t3 mt-1">{t('settings:pet.icon.hint')}</div>
         </div>
       </div>
 
@@ -369,6 +375,9 @@ export function PetSettings() {
             return (
               <div key={p} className="relative">
                 <button
+                  type="button"
+                  aria-pressed={active}
+                  aria-checked={active}
                   className={`w-20 h-20 rounded-md border-2 overflow-hidden flex items-center justify-center transition-colors ${active ? 'border-acc bg-accdim' : 'border-brd2 hover:border-brd'}`}
                   onClick={() => {
                     setPetIcon('custom', p);
@@ -385,10 +394,10 @@ export function PetSettings() {
                   }} />
                 </button>
                 {active && (
-                  <div className="absolute -top-1.5 -left-1.5 w-4 h-4 rounded-full bg-acc text-white text-[10px] leading-none flex items-center justify-center pointer-events-center shadow-sm" aria-hidden="true">✓</div>
+                  <div className="absolute -top-1.5 -left-1.5 w-4 h-4 rounded-full bg-acc text-white text-[length:var(--fs-meta)] leading-none flex items-center justify-center pointer-events-center shadow-sm" aria-hidden="true">✓</div>
                 )}
                 <button
-                  className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-surf2 border border-brd2 text-t2 text-[10px] leading-none flex items-center justify-center hover:bg-hov hover:text-t1 shadow-sm"
+                  className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-surf2 border border-brd2 text-t2 text-[length:var(--fs-meta)] leading-none flex items-center justify-center hover:bg-hov hover:text-t1 shadow-sm"
                   onClick={() => void handleDeleteIcon(p)}
                   aria-label={t('settings:pet.icon.delete')}
                 >×</button>
@@ -399,20 +408,20 @@ export function PetSettings() {
       )}
 
       {errorMsg && (
-        <div className="text-[11px] text-[#e53935] mt-3">{errorMsg}</div>
+        <div className="text-[length:var(--fs-meta)] text-[var(--red)] mt-3">{errorMsg}</div>
       )}
 
       {/* 透明度 radio — 4 percentage levels, applies NSWindow setAlphaValue */}
-      <div className="tr flex items-center justify-between py-3.5 border-y border-brd mt-3.5">
+      <div className="tr tr-y mt-3.5">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.opacity.title')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{t('settings:pet.opacity.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.opacity.title')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{t('settings:pet.opacity.desc')}</p>
         </div>
         <div className="flex gap-1">
           {(['25', '50', '75', '100'] as PetOpacity[]).map((level) => (
             <button
               key={level}
-              className={`py-[5px] px-3 rounded-md text-[11px] font-ui cursor-pointer border transition-all duration-100 ${petOpacity === level ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
+              className={`py-[5px] px-3 rounded-md text-[length:var(--fs-meta)] font-ui cursor-pointer border transition-all duration-100 ${petOpacity === level ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
               onClick={() => void handleOpacityChange(level)}
             >{t(`settings:pet.opacity.level${level}`)}</button>
           ))}
@@ -420,12 +429,12 @@ export function PetSettings() {
       </div>
 
       {/* 桌宠穿透 toggle — setIgnoreCursorEvents on the pet window */}
-      <div className="tr flex items-center justify-between py-3.5 border-b border-brd">
+      <div className="tr">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.clickThrough.title')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{t('settings:pet.clickThrough.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.clickThrough.title')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{t('settings:pet.clickThrough.desc')}</p>
         </div>
-        <Toggle value={petClickThrough} onChange={(v) => void handleToggleClickThrough(v)} />
+        <Toggle label={t('settings:pet.clickThrough.title')} value={petClickThrough} onChange={(v) => void handleToggleClickThrough(v)} />
       </div>
     </div>
   );

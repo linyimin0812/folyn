@@ -267,9 +267,9 @@ export const PET_PANEL_MIN_WIDTH = 520;
  * 12-11): big borderless search field, 「最近使用」section head carrying the
  * keyboard hints and 「全部扩展 ›」, one 7-column row of icon tiles, 「已固定」
  * section head, one 7-column row of pinned tiles (a one-line hint while there
- * are no pins). Chat is NOT a body state any more — it opens the
- * `extension-tool-panel` popup as `builtin:ai-chat` — so this is a layout
- * constant and never persisted (only the width is).
+ * are no pins). There is no chat body state — tool popups open in their own
+ * `extension-tool-panel` window — so this is a layout constant and never
+ * persisted (only the width is).
  *
  * Budget — the BLOCK ARITHMETIC in `pet.css` (derived from the explicit
  * heights/line-heights/paddings the stylesheet sets on every block, NOT a

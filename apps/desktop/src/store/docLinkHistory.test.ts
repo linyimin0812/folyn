@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { useNavStore } from './navStore';
+import { useExtensionPageStore } from './extensionPageStore';
 
 const openFile = vi.fn();
 vi.mock('@/services/editorIoService', () => ({ openFile: (...args: unknown[]) => openFile(...args) }));
 
 const editor = {
+  activePanel: 'files',
   tabs: [] as Array<{
     id: string; path: string; name: string; fileType: string;
     previewScrollTop?: number;
@@ -36,11 +39,79 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('useDocLinkHistory', () => {
   beforeEach(() => {
+    useNavStore.setState({ currentPage: 'editor' });
+    useExtensionPageStore.setState({ pages: [] });
     useDocLinkHistory.setState({ trails: {}, vaultId: 'v1' });
     editor.tabs = [];
     editor.activeTabId = null;
     openFile.mockClear();
     requestPreviewNav.mockClear();
+  });
+
+  it('returns through headings and linked files to the extension that opened the first tab', () => {
+    const history = useDocLinkHistory.getState();
+    const page = 'ext:reader.feed';
+    useExtensionPageStore.getState().register({ id: page, title: 'Feed', component: () => null, icon: null, order: 1 });
+    useNavStore.getState().setCurrentPage(page);
+    activate('a.md');
+    history.showOpenedTab(page, 'a.md');
+    history.pushPosition(40);
+    history.follow({ path: 'b.md', name: 'b.md' }, 150);
+    activate('b.md');
+    history.goBack();
+    expect(openFile).toHaveBeenLastCalledWith('a.md', 'a.md');
+    activate('a.md');
+    history.goBack();
+    expect(requestPreviewNav).toHaveBeenLastCalledWith('a.md', expect.objectContaining({ scrollTop: 40 }));
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    history.goBack();
+    expect(useNavStore.getState().currentPage).toBe(page);
+    expect(editor.activeTabId).toBe('v1:a.md');
+    history.goForward();
+    expect(openFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens a file link in an embedded extension preview without taking the parked tab history', async () => {
+    const history = useDocLinkHistory.getState();
+    activate('parked.md');
+    history.pushPosition(10);
+    useNavStore.getState().setCurrentPage('ext:reader.feed');
+    history.pushPosition(200);
+    openFile.mockImplementationOnce(async () => activate('target.md'));
+    history.follow({ path: 'target.md', name: 'target.md', anchorId: 'intro' });
+    await flush();
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    expect(useDocLinkHistory.getState().trails['v1:parked.md'].back).toHaveLength(1);
+    expect(useDocLinkHistory.getState().trails['v1:target.md'].back).toEqual([{ extensionPage: 'ext:reader.feed' }]);
+    expect(requestPreviewNav).toHaveBeenCalledWith('target.md', expect.objectContaining({ anchorId: 'intro' }));
+  });
+
+  it('ignores a failed open or a late completion after leaving the extension', () => {
+    const history = useDocLinkHistory.getState();
+    const page = 'ext:reader.feed';
+    activate('parked.md');
+    useNavStore.getState().setCurrentPage(page);
+    expect(history.showOpenedTab(page, 'missing.md')).toBe(false);
+    expect(useNavStore.getState().currentPage).toBe(page);
+    useNavStore.getState().setCurrentPage('settings');
+    activate('target.md');
+    expect(history.showOpenedTab(page, 'target.md')).toBe(false);
+    expect(useNavStore.getState().currentPage).toBe('settings');
+    expect(useDocLinkHistory.getState().trails).toEqual({});
+  });
+
+  it('uses the latest extension on tab reuse and keeps earlier reading positions', () => {
+    const history = useDocLinkHistory.getState();
+    activate('a.md');
+    history.pushPosition(12);
+    for (const page of ['ext:reader.feed', 'ext:reader.saved']) {
+      useNavStore.getState().setCurrentPage(page);
+      history.showOpenedTab(page, 'a.md');
+    }
+    expect(useDocLinkHistory.getState().trails['v1:a.md'].back).toEqual([
+      { path: 'a.md', name: 'a.md', scrollTop: 12 },
+      { extensionPage: 'ext:reader.saved' },
+    ]);
   });
 
   it('follow snapshots the leaving reading position and moves the chain to the target tab', () => {
@@ -187,7 +258,7 @@ describe('useDocLinkHistory', () => {
     activate('a.md');
     const snap = { openCollapsibles: [31], tabsSelections: [{ line: 11, active: 2 }] };
     useDocLinkHistory.getState().follow({ path: 'b.md', name: 'b.md' }, 1200, snap);
-    expect(useDocLinkHistory.getState().trails['v1:b.md'].back[0].components).toEqual(snap);
+    expect(useDocLinkHistory.getState().trails['v1:b.md'].back[0]).toMatchObject({ components: snap });
     // Reader reads on b (tabs flipped there), then hits Back.
     activate('b.md');
     editor.tabs.find((t) => t.id === 'v1:b.md')!.previewComponents = { openCollapsibles: [], tabsSelections: [] };

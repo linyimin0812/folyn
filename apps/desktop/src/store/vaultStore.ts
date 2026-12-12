@@ -237,7 +237,11 @@ async function copyDirRecursive(
 /** Sync vault info to vaultConfigStore / appearanceStore */
 function syncToSettings(config: VaultConfig | null) {
   if (config) {
-    useAppearanceStore.getState().setVaultName(config.name);
+    const appearance = useAppearanceStore.getState();
+    appearance.setVaultName(config.name);
+    // File-exclusion rules are vault-scoped: switching vaults swaps the
+    // effective list (settings → 文件树 tells the user which vault it edits).
+    appearance.applyVaultScope(config.id);
     useVaultConfigStore.getState().setVaultPath(config.basePath);
   }
 }

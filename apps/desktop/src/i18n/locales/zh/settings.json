@@ -1,13 +1,15 @@
 {
   "nav": {
-    "backToEditor": "返回编辑器"
+    "backToEditor": "返回编辑器",
+    "ariaLabel": "设置分区导航",
+    "search": "搜索设置",
+    "noResults": "没有匹配的设置",
+    "skip": "跳到设置内容"
   },
   "groups": {
-    "general": "通用",
-    "editor": "编辑器",
-    "ai": "AI",
-    "extensions": "扩展",
-    "about": "关于"
+    "workspace": "工作区",
+    "integrations": "集成",
+    "app": "应用"
   },
   "tabs": {
     "appearance": "外观",
@@ -20,13 +22,19 @@
     "pet": "桌宠",
     "notifications": "通知",
     "extensions": "扩展",
-    "storage": "存储与分享",
-    "about": "关于",
-    "containers": "容器指令"
+    "storage": "存储"
   },
   "appearance": {
     "title": "外观",
     "description": "调整界面主题与字体显示",
+    "sections": {
+      "text": "文字",
+      "panels": "界面面板",
+      "fileTree": "文件树",
+      "system": "系统",
+      "fileTreeScope": "仅作用于当前 Vault「{{vault}}」的文件树与 Git 视图。",
+      "fileTreeScopeNone": "打开一个 Vault 后，过滤规则会作用于它的文件树与 Git 视图。"
+    },
     "theme": {
       "label": "界面主题",
       "dark": "暗色",
@@ -35,14 +43,21 @@
     },
     "fontSize": {
       "label": "界面字体大小",
-      "compact": "12px（紧凑）",
-      "default": "14px（默认）",
-      "comfortable": "16px（舒适）"
+      "presets": {
+        "compact": "紧凑",
+        "default": "标准",
+        "comfortable": "舒适"
+      },
+      "custom": "自定义字号（像素）"
     },
     "fontFamily": {
       "label": "界面字体",
       "description": "界面使用的字体，中文字符将回退到系统字体显示。",
-      "system": "系统默认"
+      "system": "系统默认",
+      "options": {
+        "notoSansSC": "Noto Sans SC（思源黑体）",
+        "lxgwWenkai": "霞鹜文楷（LXGW WenKai）"
+      }
     },
     "panels": {
       "ai": {
@@ -79,7 +94,9 @@
       },
       "tray": {
         "label": "显示托盘图标",
-        "description": "在系统托盘显示应用图标，点击弹出与桌宠右键菜单相同的快捷菜单"
+        "description": "在系统托盘显示应用图标，点击弹出与桌宠右键菜单相同的快捷菜单",
+        "savedOn": "托盘图标已显示",
+        "savedOff": "托盘图标已隐藏"
       }
     },
     "excludePatterns": {
@@ -87,7 +104,37 @@
       "description": "匹配的文件或文件夹将在文件树中隐藏。支持 * 和 ? 通配符。",
       "add": "添加",
       "prompt": "输入过滤规则（支持 * 和 ? 通配符）",
-      "empty": "暂无过滤规则"
+      "empty": "暂无过滤规则",
+      "delete": "删除规则 {{pattern}}"
+    }
+  },
+  "editor": {
+    "title": "编辑器",
+    "description": "配置编辑器行为与显示选项",
+    "font": {
+      "label": "编辑器字体"
+    },
+    "fontSize": {
+      "label": "字体大小"
+    },
+    "tabSize": {
+      "2": "2 空格",
+      "4": "4 空格",
+      "label": "Tab 大小"
+    },
+    "showLineNumbers": {
+      "label": "显示行号",
+      "description": "在编辑区左侧显示行号"
+    },
+    "autoSave": {
+      "label": "自动保存",
+      "description": "每 5 秒自动保存当前文档"
+    },
+    "linkOpenMode": {
+      "label": "链接打开方式",
+      "description": "点击链接时的默认打开方式",
+      "external": "外部浏览器",
+      "internal": "应用内打开"
     },
     "codeTheme": {
       "label": "代码高亮主题",
@@ -127,35 +174,6 @@
       "tomorrow-night-bright": "Tomorrow Night Bright"
     }
   },
-  "editor": {
-    "title": "编辑器",
-    "description": "配置编辑器行为与显示选项",
-    "font": {
-      "label": "编辑器字体"
-    },
-    "fontSize": {
-      "label": "字体大小"
-    },
-    "tabSize": {
-      "2": "2 空格",
-      "4": "4 空格",
-      "label": "Tab 大小"
-    },
-    "showLineNumbers": {
-      "label": "显示行号",
-      "description": "在编辑区左侧显示行号"
-    },
-    "autoSave": {
-      "label": "自动保存",
-      "description": "每 5 秒自动保存当前文档"
-    },
-    "linkOpenMode": {
-      "label": "链接打开方式",
-      "description": "点击链接时的默认打开方式",
-      "external": "外部浏览器",
-      "internal": "应用内打开"
-    }
-  },
   "shortcuts": {
     "title": "快捷键",
     "description": "点击快捷键区域可重新录入，按下新的组合键即可修改",
@@ -182,8 +200,20 @@
       "focusMode": "切换专注模式",
       "globalSearch": "全局搜索",
       "commandPalette": "命令面板",
-      "schedule": "跳转日程工作台",
       "selectAll": "全选"
+    },
+    "sections": {
+      "fixed": "固定快捷键"
+    },
+    "fixedHint": "由系统菜单处理，暂不支持修改。",
+    "resetConfirm": "再点一次确认恢复",
+    "resetDone": "快捷键已恢复默认",
+    "undo": "撤销",
+    "groups": {
+      "editing": "编辑",
+      "viewing": "视图",
+      "global": "全局",
+      "other": "其他"
     }
   },
   "cli": {
@@ -225,6 +255,9 @@
     "usage": {
       "title": "使用说明",
       "description": "AI 工具通过调用本地 CLI（如 Claude Code）来编辑文档。请确保已安装对应的 CLI 工具。修改会以 Diff 形式展示，确认后再应用到文件。"
+    },
+    "result": {
+      "copy": "复制结果"
     }
   },
   "scriptRuntime": {
@@ -455,254 +488,6 @@
       "copy": "复制失败。"
     }
   },
-  "about": {
-    "tagline": "v0.1.0-alpha · Local-first Markdown Editor",
-    "groups": {
-      "capabilities": "能力详解",
-      "architecture": "架构与实现",
-      "developer": "开发与贡献"
-    },
-    "description": "Folyn 基于 Tauri 2 + React + CodeMirror 6 构建，是一款本地优先的 Markdown 编辑器。集成 AI 对话、桌宠、扩展系统、ER 图、日程管理与 CLI 工具，数据完全存储在你的设备上，标准 Markdown 格式，无锁定。",
-    "philosophy": {
-      "label": "设计理念",
-      "localFirst": "本地优先 —— 你的笔记永远属于你。所有文档以标准 Markdown 文件形式保存在本地文件系统中，不依赖云端账号，离线可用，迁移自由。Vault 系统通过 vault-provider 抽象层支持可插拔存储后端，但数据所有权始终在你手中。",
-      "openFormat": "开放格式 —— 拒绝锁定。Folyn 使用标准 Markdown 文件作为唯一存储格式，配合 remark/rehype 管线处理 GFM 与自定义指令。任何文本编辑器都能打开你的笔记；随时可导出为 HTML 到本地或者托管到远程存储；卸载 Folyn 后你的数据仍然完整可读。",
-      "extensible": "可扩展 —— 从编辑器内核到存储后端全链路开放。微内核 + 扩展 SDK 支持容器指令（callout、tabs、mermaid 等 13 种）与第三方扩展；CLI 适配器抽象让 6 种 AI 工具（Claude Code、Codex、Gemini、Opencode、Pi、Qoder）可插拔接入；pnpm workspaces 让 container-extensions、vault-provider、cli-adapter、extension-host、extension-sdk 作为独立 package 演进。",
-      "privacy": "隐私优先 —— AI 对话与代码生成通过本地 CLI 工具完成，你的 API Key 与对话内容不经过 Folyn 服务器。CSP 策略与扩展沙箱层提供深度防御，可信层与沙箱层分级执行，第三方扩展在受限权限下运行。"
-    },
-    "features": {
-      "label": "功能概览",
-      "localFirst": {
-        "title": "本地优先",
-        "description": "数据完全存储在你的设备上，支持本地文件系统、GitHub 等可插拔存储后端"
-      },
-      "openFormat": {
-        "title": "开放格式",
-        "description": "标准 Markdown 文件，无锁定，可随时导出为 Markdown、HTML"
-      },
-      "ai": {
-        "title": "AI 辅助",
-        "description": "内置 AI 侧边栏，通过适配器接入 Claude Code 等 CLI 工具，支持写作辅助、代码生成与 diff 审阅"
-      },
-      "extensions": {
-        "title": "扩展生态",
-        "description": "微内核 + 扩展 SDK 架构，支持容器指令（callout、tabs 等）与第三方扩展扩展"
-      },
-      "pet": {
-        "title": "桌宠伴侣",
-        "description": "可选的桌面宠物交互，为写作过程增添陪伴感"
-      },
-      "builtInTools": {
-        "title": "内置工具",
-        "description": "ER 图（DBML）、日程管理、CLI 工具、文件模板、语音输入等开箱即用"
-      }
-    },
-    "highlights": {
-      "label": "核心能力",
-      "items": {
-        "editor": {
-          "title": "Markdown 编辑",
-          "description": "基于 CodeMirror 6，支持语法高亮、GFM、remark 指令与斜杠命令"
-        },
-        "preview": {
-          "title": "实时预览",
-          "description": "实时 Markdown 渲染、代码高亮（highlight.js）、容器指令"
-        },
-        "vault": {
-          "title": "Vault 系统",
-          "description": "本地优先文档管理，存储后端可插拔（本地、GitHub、WebDAV、S3）"
-        },
-        "containerExtensions": {
-          "title": "容器扩展",
-          "description": "可扩展指令系统（:::callout、:::tabs 等）与斜杠菜单插入"
-        },
-        "export": {
-          "title": "多格式导出",
-          "description": "支持导出为 Markdown、HTML"
-        },
-        "crossPlatform": {
-          "title": "跨平台",
-          "description": "基于 Tauri 2，支持 macOS、Windows、Linux"
-        },
-        "themes": {
-          "title": "主题与外观",
-          "description": "亮色 / 暗色 / 跟随系统，可配置字体、字号、状态栏、AI 面板可见性"
-        },
-        "shortcuts": {
-          "title": "可定制快捷键",
-          "description": "保存、加粗、斜体等全部可自定义，支持全局语音热键"
-        },
-        "i18n": {
-          "title": "多语言",
-          "description": "i18next 支持中、英、日、德、法、西，跟随系统语言"
-        }
-      }
-    },
-    "architecture": {
-      "label": "架构分层",
-      "description": "Folyn 采用清晰的分层架构，从底层 Shell 到上层 AI 适配器，每一层职责单一、可独立演进。pnpm workspaces 让每个核心能力独立成包，便于复用与测试。",
-      "layers": {
-        "shell": {
-          "name": "Shell",
-          "tech": "Tauri 2 (Rust)",
-          "description": "桌面应用外壳，提供窗口、系统托盘、文件系统访问、剪贴板、原生通知等系统能力"
-        },
-        "frontend": {
-          "name": "前端",
-          "tech": "React 18 + Vite 6 + TypeScript",
-          "description": "UI 渲染层，组件化构建 shell、编辑器、AI 面板、侧边栏、设置等"
-        },
-        "editor": {
-          "name": "编辑器",
-          "tech": "CodeMirror 6",
-          "description": "代码编辑内核，扩展支持 Markdown 语法、GFM、斜杠命令、自动补全"
-        },
-        "markdown": {
-          "name": "Markdown 管线",
-          "tech": "unified / remark / rehype",
-          "description": "解析与渲染管线，处理 GFM、容器指令、代码高亮、同步滚动"
-        },
-        "state": {
-          "name": "状态管理",
-          "tech": "Zustand 5",
-          "description": "轻量状态库，分别管理 appearance、editorPrefs、prefs、nav、vault 等独立 store"
-        },
-        "styling": {
-          "name": "样式",
-          "tech": "Tailwind CSS 3",
-          "description": "原子化 CSS，配合 CSS 变量实现主题切换与字号控制"
-        },
-        "extensions": {
-          "name": "扩展系统",
-          "tech": "extension-host + extension-sdk",
-          "description": "微内核架构，可信层与沙箱层分级执行，支持容器指令与第三方扩展"
-        },
-        "storage": {
-          "name": "存储抽象",
-          "tech": "vault-provider",
-          "description": "Vault 管理器与 Provider 接口，支持本地 FS、GitHub 等可插拔后端"
-        },
-        "ai": {
-          "name": "AI 适配器",
-          "tech": "cli-adapter",
-          "description": "CLI 抽象层，统一接入 Claude Code、Codex、Gemini、Opencode、Pi、Qoder 等 AI 工具"
-        }
-      }
-    },
-    "projectStructure": {
-      "label": "项目结构",
-      "description": "Folyn 是一个 pnpm monorepo，桌面应用、CLI 适配器、容器扩展、Vault Provider、Extension Host/SDK 各自独立成包。",
-      "tree": "folyn/\n├── apps/\n│   └── desktop/              # Tauri 桌面应用\n│       ├── src/              # React 前端\n│       │   ├── components/   # UI 组件（shell、editor、AI、sidebar 等）\n│       │   ├── editor/       # CodeMirror 扩展\n│       │   ├── hooks/        # React hooks\n│       │   ├── store/        # Zustand stores\n│       │   └── utils/        # 工具模块\n│       └── src-tauri/        # Rust 后端（Tauri commands）\n├── packages/\n│   ├── cli-adapter/          # AI CLI 适配器抽象（Claude/Codex/Gemini/Opencode/Pi/Qoder）\n│   ├── container-extensions/    # Markdown 容器指令扩展（13 种）\n│   ├── vault-provider/       # Vault 存储后端抽象\n│   ├── extension-host/         # 扩展宿主运行时\n│   ├── extension-sdk/          # 扩展开发 SDK\n│   └── create-folyn-extension/ # 脚手架工具\n├── package.json\n├── pnpm-workspace.yaml\n└── tsconfig.base.json"
-    },
-    "storageBackends": {
-      "label": "存储后端",
-      "description": "Vault 系统通过 vault-provider 抽象层支持可插拔后端。当前内置本地文件系统与 GitHub 两种；WebDAV、S3 可通过实现 Provider 接口扩展。",
-      "items": {
-        "localFs": {
-          "title": "本地文件系统",
-          "description": "默认存储，通过 tauriProvider 直接读写本地 Markdown 文件"
-        },
-        "github": {
-          "title": "GitHub 仓库",
-          "description": "通过 githubProvider 同步到 GitHub 仓库，自动版本化与历史回溯"
-        },
-        "s3": {
-          "title": "S3 兼容存储（可扩展）",
-          "description": "实现 Provider 接口即可接入 S3 / MinIO / R2，支持端到端加密"
-        }
-      }
-    },
-    "aiIntegration": {
-      "label": "AI 集成",
-      "description": "通过 cli-adapter 抽象层，Folyn 统一接入 6 种基于 CLI 的 AI 工具。在「设置 → 模型服务」配置 CLI 路径后，可在侧边栏进行对话、生成文本、应用代码编辑并审阅 diff。API Key 与对话内容仅本地 CLI 工具与对应 AI 服务之间流转，不经过 Folyn 服务器。",
-      "adapters": {
-        "label": "内置 CLI 适配器",
-        "items": {
-          "claudeCode": {
-            "name": "Claude Code",
-            "description": "Anthropic 官方 CLI，支持对话、代码生成、文件编辑与 diff 审阅"
-          },
-          "codex": {
-            "name": "Codex CLI",
-            "description": "OpenAI Codex CLI，代码生成与重构"
-          },
-          "gemini": {
-            "name": "Gemini CLI",
-            "description": "Google Gemini CLI，多模态对话与生成"
-          },
-          "opencode": {
-            "name": "Opencode",
-            "description": "开源 AI 编程 CLI，支持多后端切换"
-          },
-          "pi": {
-            "name": "Pi CLI",
-            "description": "Inflection Pi CLI，对话式协作"
-          },
-          "qoder": {
-            "name": "Qoder",
-            "description": "Qoder CLI，代码生成与编辑"
-          }
-        }
-      }
-    },
-    "extensionSystem": {
-      "label": "扩展系统",
-      "description": "微内核 + 扩展 SDK 架构。扩展分为可信层（Trusted，直接调用宿主能力）与沙箱层（Sandbox，在受限权限下运行），通过 extension-host 运行时加载。第三方扩展可通过 create-folyn-extension 脚手架快速创建。",
-      "tiers": {
-        "label": "执行层级",
-        "trusted": {
-          "name": "可信层（Trusted）",
-          "description": "直接调用宿主能力，适合需要文件系统、网络、原生 API 的内置或受信扩展"
-        },
-        "sandbox": {
-          "name": "沙箱层（Sandbox）",
-          "description": "在受限权限下运行，通过 extension-sdk 暴露白名单 API，适合第三方扩展"
-        }
-      },
-      "containerExtensions": {
-        "label": "容器指令扩展（13 种）",
-        "list": "AiResult · Button · Callout · Card · Collapsible · FilePreview · Graphviz · Grid · Mermaid · PlantUml · StatusTag · Steps · Tabs · Timeline"
-      }
-    },
-    "fileTypeSupport": {
-      "label": "文件类型支持",
-      "description": "通过 HandlerRegistry 统一注册，Folyn 可预览与编辑 15+ 种文件类型。",
-      "items": "Markdown · 代码 · CSV · JSON · HTML · 图片 · DBML (ER 图) · Mermaid · Graphviz · PlantUML · Drawio · Excalidraw · 思维导图 (markmap) · Office 文档"
-    },
-    "techStack": {
-      "label": "技术栈",
-      "items": "Tauri 2 · React 18 · CodeMirror 6 · unified / remark · Zustand 5 · Tailwind 3 · pnpm workspaces"
-    },
-    "quickStart": {
-      "label": "快速开始",
-      "prerequisites": "前置：Node.js ≥ 20 · pnpm ≥ 9 · Rust 最新稳定版 · Tauri 2 系统依赖（参见 v2.tauri.app/start/prerequisites）",
-      "install": "安装依赖",
-      "dev": "启动开发（前端 + Tauri 窗口）",
-      "build": "构建桌面应用",
-      "buildFrontend": "仅构建前端"
-    },
-    "configuration": {
-      "label": "配置分类",
-      "description": "所有配置均可在应用内「设置」页面访问，按用途分为三组：",
-      "groups": {
-        "general": {
-          "name": "通用",
-          "items": "外观、编辑器、快捷键、文件模板、桌宠、通知、扩展、安全策略 (CSP)、存储与分享"
-        },
-        "ai": {
-          "name": "AI",
-          "items": "CLI 工具、模型服务、语音输入"
-        },
-        "about": {
-          "name": "关于",
-          "items": "本页"
-        }
-      }
-    },
-    "license": "MIT License",
-    "viewOnGithub": "在 GitHub 上查看",
-    "reportIssue": "问题反馈"
-  },
   "extensions": {
     "title": "扩展",
     "description": "安装、批准、启用或卸载第三方扩展（微内核 + 扩展 SDK）",
@@ -768,7 +553,16 @@
       "warning": "可信扩展运行在主进程中，拥有完整的宿主能力（可读写 vault、调用 Tauri 命令、访问所有 React 状态）。批准等同于完全信任——仅批准来自你信任的来源的扩展。",
       "cancel": "取消",
       "confirm": "我了解，批准"
-    }
+    },
+    "searchPlaceholder": "搜索扩展名称、ID 或描述",
+    "filters": {
+      "all": "全部",
+      "active": "已启用",
+      "inactive": "未启用",
+      "attention": "需处理"
+    },
+    "noResults": "没有匹配的扩展",
+    "clearFilters": "清除筛选"
   },
   "voice": {
     "title": "语音输入",
@@ -831,15 +625,27 @@
   },
   "templates": {
     "title": "文件模板",
-    "description": "按文件扩展名配置新建文件时的默认模板内容。支持变量：{{title}}, {{filename}}, {{date}}, {{ext}}",
-    "empty": "(empty)",
-    "emptyState": "暂无模板配置",
-    "deleteTitle": "删除模板",
-    "add": "添加模板",
+    "description": "按文件扩展名配置新建文件时的默认内容。",
+    "scopeNote": "对所有 Vault 生效。删除内置模板后，新建文件会回退到扩展或内置默认内容。",
+    "builtinGroup": "内置模板",
+    "customGroup": "自定义模板",
+    "emptyValue": "空模板",
+    "emptyState": "暂无模板",
+    "lineCount": "{{count}} 行",
+    "lineCountOne": "1 行",
+    "deleteLabel": "删除 .{{ext}} 模板",
+    "listLabel": "模板列表",
     "editTitle": "编辑模板",
-    "save": "保存",
-    "cancel": "取消",
-    "extPlaceholder": "ext"
+    "autosaved": "自动保存",
+    "placeholders": "插入变量",
+    "restoreDefault": "恢复内置模板",
+    "extPlaceholder": "扩展名，如 csv",
+    "extInvalid": "扩展名只能包含小写字母、数字、- 和 _",
+    "extExists": "该扩展名已有模板，已为你打开",
+    "deleted": "已删除 .{{ext}} 模板",
+    "undo": "撤销",
+    "add": "添加模板",
+    "editorLabel": ".{{ext}} 模板内容"
   },
   "pet": {
     "title": "桌宠",
@@ -1051,7 +857,12 @@
       "imageMenuDesc": "把当前图片直接上传到云端图床，返回公开直链",
       "fileMenu": "上传源文件到云端",
       "fileMenuDesc": "把当前文件直接上传到云端，返回公开直链"
-    }
+    },
+    "empty": {
+      "title": "没有可用的存储 provider",
+      "description": "安装提供存储的扩展，或重启应用以加载内置的 R2 / 七牛 / OSS。"
+    },
+    "fallbackNotice": "之前选择的 provider 已不可用，已切回默认项。"
   },
   "containers": {
     "title": "容器指令",

@@ -27,7 +27,7 @@ pub(super) async fn drain_loop<S, R, E>(
 ) -> Result<(String, Vec<AssistantImage>), String>
 where
     S: futures::Stream<Item = Result<MultiTurnStreamItem<R>, E>> + Unpin,
-    E: std::fmt::Debug,
+    E: std::error::Error + 'static,
 {
     let mut full = String::new();
     let mut images: Vec<AssistantImage> = Vec::new();
@@ -94,12 +94,17 @@ where
             }
             Ok(_) => {}
             Err(e) => {
+                // rig flattens the transport failure into
+                // `ProviderError("Http client error: error sending request
+                // for url (...)")`, which hides the real cause. Walk the
+                // source chain so the cause (dns/tcp/tls/proxy) is visible.
+                let message = crate::errors::error_chain(&e);
                 on_event
                     .send(ChatChunk::Error {
-                        message: format!("{e:?}"),
+                        message: message.clone(),
                     })
                     .ok();
-                return Err(format!("{e:?}"));
+                return Err(message);
             }
         }
     }

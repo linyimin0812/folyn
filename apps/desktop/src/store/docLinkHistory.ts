@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import { useEditorStore } from '@/store/editorStore';
 import { useVaultStore } from '@/store/vaultStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
+import { useExtensionPageStore } from '@/store/extensionPageStore';
+import { useNavStore } from '@/store/navStore';
+import { runAfterActiveEditorEdit } from '@/services/editorHandleRegistry';
 import { openFile } from '@/services/editorIoService';
 import { isExternalPath } from '@/utils/isExternalPath';
 
@@ -12,7 +15,8 @@ import { isExternalPath } from '@/utils/isExternalPath';
  * entry so back/forward restore the exact spot, not just the document.
  *
  * What enters the history — and only that — is a deliberate navigation:
- * following a document link, an outline jump, an in-document anchor jump.
+ * opening a tab from an extension page, following a document link, an
+ * outline jump, or an in-document anchor jump.
  * Plain scrolling, tab-bar switches, collapsible expands and focus views
  * never push entries.
  *
@@ -50,7 +54,7 @@ export interface DocLinkEntry {
 }
 
 interface TabTrail {
-  back: DocLinkEntry[];
+  back: Array<DocLinkEntry | { extensionPage: string }>;
   forward: DocLinkEntry[];
 }
 
@@ -59,6 +63,8 @@ interface DocLinkHistoryState {
   trails: Record<string, TabTrail>;
   /** Vault the trails belong to; vault-relative paths mean nothing elsewhere. */
   vaultId: string | null;
+  /** Complete a foreground handoff after the target tab has opened. */
+  showOpenedTab: (sourcePage: string, path: string) => boolean;
   /**
    * Follow a document link: the chain travels from the active tab to the
    * target tab, remembering where it came from. `fromScrollTop` is the
@@ -128,11 +134,35 @@ function requestRestore(entry: DocLinkEntry): void {
 
 const LIMIT = 50;
 
+/** Bind after startup. Reopening a deterministic tab id must not resurrect
+ * a closed tab's return destination, even if no other navigation happened. */
+export function bindDocLinkHistory() {
+  const stopTabs = useEditorStore.subscribe((state, previous) => {
+    if (state.tabs.length >= previous.tabs.length) return;
+    const live = new Set(state.tabs.map(tab => tab.id));
+    const trails = { ...useDocLinkHistory.getState().trails };
+    for (const tab of previous.tabs) {
+      if (!live.has(tab.id)) delete trails[tab.id];
+    }
+    useDocLinkHistory.setState({ trails });
+  });
+  const stopPages = useExtensionPageStore.subscribe((state, previous) => {
+    if (state.pages.length >= previous.pages.length) return;
+    const live = new Set(state.pages.map(page => page.id));
+    const trails = { ...useDocLinkHistory.getState().trails };
+    for (const [id, trail] of Object.entries(trails)) {
+      const back = trail.back.filter(entry => !('extensionPage' in entry) || live.has(entry.extensionPage));
+      if (back.length !== trail.back.length) trails[id] = { ...trail, back };
+    }
+    useDocLinkHistory.setState({ trails });
+  });
+  return () => { stopTabs(); stopPages(); };
+}
+
 /**
- * Back/forward chain for the markdown preview. Only deliberate navigations
- * are recorded (links, outline jumps, anchor jumps); opening files from the
- * tree or tab bar doesn't touch the chain. A closed tab's chain is pruned;
- * reopening that file starts a fresh session.
+ * The shell's per-tab history. Extension pages are return destinations only.
+ * A web tab can return to an extension without mixing its browser history
+ * into the document trail.
  */
 export const useDocLinkHistory = create<DocLinkHistoryState>((set, get) => {
   // The vault is read at call time, never at module load: this module sits in
@@ -168,12 +198,26 @@ export const useDocLinkHistory = create<DocLinkHistoryState>((set, get) => {
   };
 
   const walk = (dir: 'back' | 'forward') => {
+    if (useNavStore.getState().currentPage !== 'editor') return;
     syncVault();
     const tabId = useEditorStore.getState().activeTabId;
     if (!tabId) return;
     const trail = get().trails[tabId];
-    const leaving = dir === 'back' ? trail?.back.at(-1) : trail?.forward[0];
+    if (!trail) return;
+    const leaving = dir === 'back' ? trail.back.at(-1) : trail.forward[0];
     if (!leaving) return;
+    if ('extensionPage' in leaving) {
+      runAfterActiveEditorEdit(tabId, () => {
+        const nav = useNavStore.getState();
+        if (nav.currentPage !== 'editor' || useEditorStore.getState().activeTabId !== tabId
+          || get().trails[tabId] !== trail) return;
+        moveChain(tabId, tabId, { ...trail, back: trail.back.slice(0, -1) });
+        if (useExtensionPageStore.getState().pages.some(page => page.id === leaving.extensionPage)) {
+          nav.setCurrentPage(leaving.extensionPage);
+        }
+      });
+      return;
+    }
     // Protect the destination's chain: openFile creates its tab async, so
     // the tab may not exist yet at this moment.
     prune(tabKeyOf(leaving.path));
@@ -182,11 +226,11 @@ export const useDocLinkHistory = create<DocLinkHistoryState>((set, get) => {
     // PreviewPane). Click-site jumps pass their live snapshot in directly.
     const leavingTab = useEditorStore.getState().tabs.find((t) => t.id === tabId);
     const from = currentEntry(savedScrollTop(), leavingTab?.previewComponents);
-    const poppedBack = dir === 'back' ? trail!.back.slice(0, -1) : trail!.back;
-    const poppedForward = dir === 'forward' ? trail!.forward.slice(1) : trail!.forward;
+    const poppedBack = dir === 'back' ? trail.back.slice(0, -1) : trail.back;
+    const poppedForward = dir === 'forward' ? trail.forward.slice(1) : trail.forward;
     const arrived = dir === 'back'
-      ? { back: poppedBack, forward: [from, ...poppedForward].filter(Boolean) as DocLinkEntry[] }
-      : { back: [...poppedBack, from].filter(Boolean) as DocLinkEntry[], forward: poppedForward };
+      ? { back: poppedBack, forward: from ? [from, ...poppedForward] : poppedForward }
+      : { back: from ? [...poppedBack, from] : poppedBack, forward: poppedForward };
     const toKey = tabKeyOf(leaving.path);
     moveChain(tabId, toKey, arrived);
     if (from && from.path === leaving.path) {
@@ -202,7 +246,39 @@ export const useDocLinkHistory = create<DocLinkHistoryState>((set, get) => {
   return {
     trails: {},
     vaultId: null,
+    showOpenedTab: (sourcePage, path) => {
+      const nav = useNavStore.getState();
+      if (nav.currentPage !== sourcePage) return false;
+      if (sourcePage.startsWith('ext:')) {
+        const { activeTabId, tabs, activePanel } = useEditorStore.getState();
+        if (!activeTabId || !tabs.some(tab => tab.id === activeTabId && tab.path === path)) return false;
+        // setActivePanel would activate the first tab instead of the opened file.
+        if (activePanel !== 'files') useEditorStore.setState({ activePanel: 'files' });
+        syncVault();
+        prune();
+        const back = get().trails[activeTabId]?.back ?? [];
+        // Reopening a tab directly from another extension replaces its
+        // immediate source. Keep earlier document positions intact.
+        const last = back.at(-1);
+        const previous = last && 'extensionPage' in last ? back.slice(0, -1) : back;
+        moveChain(null, activeTabId, {
+          back: [...previous, { extensionPage: sourcePage }].slice(-LIMIT),
+          forward: [],
+        });
+      }
+      nav.setCurrentPage('editor');
+      return true;
+    },
     follow: (target, fromScrollTop, fromComponents) => {
+      // An extension's embedded preview has no editor tab of its own. The
+      // editor's parked tab must not become the source of this navigation.
+      const sourcePage = useNavStore.getState().currentPage;
+      if (sourcePage.startsWith('ext:')) {
+        void openFile(target.path, target.name).then(() => {
+          if (get().showOpenedTab(sourcePage, target.path) && target.anchorId) requestRestore(target);
+        });
+        return;
+      }
       syncVault();
       const toKey = tabKeyOf(target.path);
       // Protect the destination's chain: openFile creates its tab async, so
@@ -240,6 +316,7 @@ export const useDocLinkHistory = create<DocLinkHistoryState>((set, get) => {
       if (target.anchorId) requestRestore(target);
     },
     pushPosition: (fromScrollTop, fromComponents) => {
+      if (useNavStore.getState().currentPage !== 'editor') return;
       syncVault();
       prune();
       const tabId = useEditorStore.getState().activeTabId;

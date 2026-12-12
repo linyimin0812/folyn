@@ -2,6 +2,7 @@ import { useRef, useState, useCallback, useEffect, useImperativeHandle, forwardR
 import { useTranslation } from 'react-i18next';
 import { useVaultStore } from '@/store/vaultStore';
 import { FolynEditor, type FolynEditorHandle } from '@/editor/EditorView';
+import type { PathSource } from '@/editor/extensions/pathCompletion';
 import { SlashMenu, type SlashMenuItem } from '../editor/SlashMenu';
 import { CodeBlockLangMenu } from '../editor/CodeBlockLangMenu';
 import { ImagePasteDialog, type ImageSaveConfig } from '../editor/ImagePasteDialog';
@@ -40,6 +41,14 @@ interface EditorPaneProps {
    *  PresentationOverlay deck) and stays editable. Styling + chrome only —
    *  the editor is NOT remounted (cursor, scroll, undo history intact). */
   fullscreen?: boolean;
+  /** Live-mode rail: what the mind-map button does. The Vault's behaviour is
+   *  the default (markmap on, then the shared view mode switches to reading).
+   *  An extension-hosted file view passes its OWN mode switch, so the click
+   *  never changes the Vault editor behind the page. */
+  onEnterMarkmap?: () => void;
+  /** Lists folders for a document that is not on disk, so `![](…)` path
+   *  completion suggests where it really lives (extension-hosted documents). */
+  pathSource?: PathSource;
 }
 
 export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
@@ -60,6 +69,8 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
       readOnly,
       findMarks,
       fullscreen,
+      onEnterMarkmap,
+      pathSource,
     },
     ref,
   ) {
@@ -241,6 +252,9 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
       useEditorViewStateStore.getState().setMarkmapMode(true);
       useEditorStore.getState().setViewMode('preview');
     }, []);
+    // An extension-hosted pane owns the mode switch it is showing; the
+    // default (the Vault editor's) would flip the editor behind the page.
+    const enterMarkmapHere = onEnterMarkmap ?? enterMarkmap;
 
     // ── Live fullscreen chrome (PRD §13.2) ──────────────────────────────
     // Esc exits, mirroring PresentationOverlay's mechanism (window CAPTURE
@@ -320,6 +334,7 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
             markdownLive={markdownLive}
             active={active}
             findMarks={findMarks}
+            pathSource={pathSource}
           />
           {markdownLive && active && activeTab?.fileType === 'markdown' && (
             <div className={MARKDOWN_TOOL_RAIL_CLASS}>
@@ -327,7 +342,7 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
                   exits); the outline sidebar is covered by the fullscreen
                   layer and markmap would switch the mode — both pointless
                   here (PRD §13.2). */}
-              {!fullscreen && <MarkmapRailButton group="live" active={markmapMode} onClick={enterMarkmap} />}
+              {!fullscreen && <MarkmapRailButton group="live" active={markmapMode} onClick={enterMarkmapHere} />}
               {!fullscreen && <OutlineRailButton group="live" />}
               <PresentationRailButton group="live" />
             </div>

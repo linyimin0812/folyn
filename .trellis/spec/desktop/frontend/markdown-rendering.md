@@ -81,6 +81,8 @@ md source
 
 Image resize via the drag handle writes width back to the source line as an HTML comment placed immediately after the image: `![alt](url)<!-- width=N -->`. The comment is valid CommonMark raw HTML, so other markdown compilers (GitHub, VSCode preview, …) ignore the comment and still render the image at natural size. No legacy `=WxH` URL-suffix form is supported — that syntax was not portable CommonMark.
 
+Diagram fences fill the available reading column by default. Live Mermaid uses the same rule. An explicit `width=N` sizes the wrapper up to the available width, and the diagram scales proportionally inside it. Resetting the resize handle restores the full width.
+
 Marker contract (`mediaResize.ts`; reading view = `ResizableMedia`, live view = `MarkdownLiveBlocksExtension` image branch):
 
 - **Writes are always integers.** `getResizedMediaWidth` rounds AFTER clamping — the clamp bound comes from `getBoundingClientRect().width` and is fractional (e.g. `737.796875`); rounding before the clamp let the fractional bound leak into the marker. `applyImageSize` also rounds the width it writes.
@@ -145,9 +147,9 @@ The preview pipeline enables `remarkBreaks` only with cursor sync, when `blankGa
 
 `remarkSourceListNumbers` promotes a whole-line `~~N. text~~` continuation at the same indentation as its ordered list item. It moves the opening tildes behind the marker in the parser input and keeps the line and character offsets intact. The marker uses the source number and the new item has its own source line for cursor sync. Live editing uses the same prefix rule to align the marker and item text. Focusing that line reveals its original Markdown.
 
-`rehypeProseAlignment` sets `data-justify-cjk` on tight list text and on individual paragraphs in loose lists when at least two-thirds of their letters are Han or kana. The rule uses the paragraph's own text because the app's HTML language describes the UI. A nested list starts with normal alignment and its own paragraphs can opt into justification independently. A table body cell with inline content qualifies at the same ratio once it contains at least 16 Han or kana characters. The minimum keeps short labels compact. Column alignment declared in Markdown takes precedence.
+`rehypeProseAlignment` sets `data-justify-cjk` on ordinary root paragraphs, quotation paragraphs, tight list text and individual paragraphs in loose lists when more than half their letters are Han or kana. Count each block independently of the app's UI language. Preserve explicitly aligned paragraphs, literal raw-tag blocks and preformatted `blockquote.run-result` output. Nested lists start with normal alignment and opt in independently. An unaligned table body cell needs at least 16 Han or kana characters and a two-thirds majority to keep short labels compact. Column alignment declared in Markdown takes precedence. Use CSS `text-autospace` for mixed-script spacing so selection, copy and search offsets still match the rendered text.
 
-The first unspanned table header cell sets a `6.5em` minimum for the first column in preview and table focus views. Auto layout distributes the rest of the width. A table wider than the reading column scrolls within `.md-table-wrap`. The inline alignment rendered from GFM column delimiters takes precedence over the CSS default.
+Unspanned table cells have an `8em` minimum width in reading, live and table focus views, leaving room for six CJK characters plus padding. Only the top-right header reserves space for the focus button. Auto layout distributes the rest of the width. A table wider than the reading column scrolls within `.md-table-wrap`. The inline alignment rendered from GFM column delimiters takes precedence over the CSS default.
 
 Shared table styles reserve one line of content height in empty cells through a CSS `:empty::after` block. A blank row keeps its height when a live cell draft opens or closes.
 
@@ -264,6 +266,29 @@ PreviewPane `.prev-body`, the knowledge `TopicReader` root `.kb-reader` (reading
 and edit views share it), and the extension file view (`fileViewCapability.tsx`
 editor wrapper + markdown `.prev-body`; non-markdown previews stay unstyled);
 `exportService.ts` `LIGHT_THEME_VARS` / `DARK_THEME_VARS` must define them too.
+
+### Live caret sizing
+
+Keep fixed caret heights and vertical translations scoped to editors without
+`.cm-markdown-live`. CodeMirror measures each caret via `coordsAtPos` and
+counter-scales the cursor layer under zoom. A forced `1em` height stays
+constant on screen while the text grows. In WebKit, verify the visible
+caret's top and height against the measured rectangle within 1 CSS pixel
+at a wrapped prose line end, inside code and in a heading at 100% and 150%.
+
+### Opening a live code block
+
+Keep the preview header, gutter and bottom inset aligned with the opening
+fence, numbered source lines and closing fence. Reserve the preview's height
+while its React root is empty. Otherwise switching between two blocks can
+temporarily collapse the one above the pointer.
+
+Use CodeMirror's scroll handler for the edit button's selection only. Compare
+the widget and opening fence in viewport coordinates and divide the offset
+by `view.scaleY` before changing `scrollTop`. A separate measurement write can
+be undone by CodeMirror's subsequent scroll anchoring. Verify the block top
+and first code glyph in WebKit, including a previously selected blank line,
+switching between blocks at 150% zoom and a partially visible header.
 
 ### Live line surfaces must paint below CM's selection layer
 

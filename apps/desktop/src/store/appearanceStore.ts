@@ -30,20 +30,6 @@ const BUILTIN_EXCLUDE_DIRS = [
   '__study__',
 ];
 
-/**
- * Per-dir backfill for persisted excludePatterns: append each missing built-in
- * managed dir without duplicating ones already present or dropping user-defined
- * patterns. Returns the joined newline-separated list.
- */
-export function backfillBuiltinExcludePatterns(raw: string): string {
-  const existing = raw
-    .split('\n')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const missing = BUILTIN_EXCLUDE_DIRS.filter((d) => !existing.includes(d));
-  return [...existing, ...missing].join('\n');
-}
-
 const DEFAULT_EXCLUDE_PATTERNS =
   'node_modules\n.git\n.DS_Store\ndist\n.next\n.folyn-tmp\n__reports__\n__attachments__\n__study__';
 
@@ -63,6 +49,8 @@ export const PERSIST_KEYS_APPEARANCE = [
   'enableSessionsPanel',
   'enableKnowledgePanel',
   'excludePatterns',
+  'excludePatternsByVault',
+  'excludePatternsVaultId',
   'linkOpenMode',
   'vaultName',
   'showTrayIcon',
@@ -81,7 +69,15 @@ export interface AppearanceState {
   enableActivityPanel: boolean;
   enableSessionsPanel: boolean;
   enableKnowledgePanel: boolean;
+  /** Effective patterns for the vault currently in scope (what the file
+   *  tree, git panel and settings rows read). */
   excludePatterns: string;
+  /** Per-vault overrides, keyed by vault id. A vault with no entry falls
+   *  back to DEFAULT_EXCLUDE_PATTERNS. */
+  excludePatternsByVault: Record<string, string>;
+  /** Which vault the effective `excludePatterns` belongs to; null before the
+   *  first vault activation. */
+  excludePatternsVaultId: string | null;
   linkOpenMode: LinkOpenMode;
   vaultName: string;
   showTrayIcon: boolean;
@@ -103,6 +99,9 @@ export interface AppearanceState {
   setEnableSessionsPanel: (v: boolean) => void;
   setEnableKnowledgePanel: (v: boolean) => void;
   setExcludePatterns: (v: string) => void;
+  /** Point the effective patterns at this vault, saving the previous
+   *  vault's edits into the per-vault map first. Called on vault activation. */
+  applyVaultScope: (vaultId: string) => void;
   setLinkOpenMode: (v: LinkOpenMode) => void;
   setVaultName: (name: string) => void;
   setShowTrayIcon: (v: boolean) => void;
@@ -126,6 +125,8 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => ({
   enableSessionsPanel: true,
   enableKnowledgePanel: true,
   excludePatterns: DEFAULT_EXCLUDE_PATTERNS,
+  excludePatternsByVault: {},
+  excludePatternsVaultId: null,
   linkOpenMode: 'external' as LinkOpenMode,
   vaultName: 'my-vault',
   showTrayIcon: false,
@@ -180,7 +181,32 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => ({
   setEnableActivityPanel: (v) => { set({ enableActivityPanel: v }); persist(); },
   setEnableSessionsPanel: (v) => { set({ enableSessionsPanel: v }); persist(); },
   setEnableKnowledgePanel: (v) => { set({ enableKnowledgePanel: v }); persist(); },
-  setExcludePatterns: (v) => { set({ excludePatterns: v }); persist(); },
+  setExcludePatterns: (v) => {
+    const { excludePatternsVaultId, excludePatternsByVault } = get();
+    set({
+      excludePatterns: v,
+      excludePatternsByVault: excludePatternsVaultId
+        ? { ...excludePatternsByVault, [excludePatternsVaultId]: v }
+        : excludePatternsByVault,
+    });
+    persist();
+  },
+  applyVaultScope: (vaultId) => {
+    const { excludePatternsVaultId, excludePatternsByVault, excludePatterns } = get();
+    if (excludePatternsVaultId === vaultId) return;
+    const scoped = { ...excludePatternsByVault };
+    // Stash the outgoing vault's edits before switching scope.
+    if (excludePatternsVaultId) scoped[excludePatternsVaultId] = excludePatterns;
+    // Edits made before any vault was active belong to the first vault that
+    // activates, not to the factory list.
+    const seeded = excludePatternsVaultId === null ? excludePatterns : undefined;
+    set({
+      excludePatternsVaultId: vaultId,
+      excludePatternsByVault: scoped,
+      excludePatterns: scoped[vaultId] ?? seeded ?? DEFAULT_EXCLUDE_PATTERNS,
+    });
+    persist();
+  },
   setLinkOpenMode: (v) => { set({ linkOpenMode: v }); persist(); },
   setVaultName: (name) => { set({ vaultName: name }); persist(); },
   setShowTrayIcon: (v) => { set({ showTrayIcon: v }); persist(); },
@@ -204,11 +230,25 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => ({
     if (blob.vaultName !== undefined) patch.vaultName = blob.vaultName as string;
     if (blob.showTrayIcon !== undefined) patch.showTrayIcon = blob.showTrayIcon as boolean;
     if (typeof blob.mdPreviewZoom === 'number' && Number.isFinite(blob.mdPreviewZoom)) patch.mdPreviewZoom = clampMdPreviewZoom(blob.mdPreviewZoom);
-    if (blob.excludePatterns !== undefined) {
-      // Per-dir backfill: append each missing built-in managed dir without
-      // duplicating ones already present. Mirrors the legacy settingsStore
-      // hydrate path verbatim.
-      patch.excludePatterns = backfillBuiltinExcludePatterns(blob.excludePatterns as string);
+    if (blob.excludePatternsByVault && typeof blob.excludePatternsByVault === 'object') {
+      const raw = blob.excludePatternsByVault as Record<string, unknown>;
+      const scoped: Record<string, string> = {};
+      for (const [id, value] of Object.entries(raw)) {
+        // Saved lists are honoured verbatim: re-adding built-in dirs here is
+        // what made a deleted filter rule reappear on the next launch.
+        if (typeof value === 'string') scoped[id] = value;
+      }
+      patch.excludePatternsByVault = scoped;
+    }
+    if (typeof blob.excludePatternsVaultId === 'string') {
+      patch.excludePatternsVaultId = blob.excludePatternsVaultId;
+      const map = patch.excludePatternsByVault ?? get().excludePatternsByVault;
+      const scopedValue = map[blob.excludePatternsVaultId];
+      if (scopedValue !== undefined) patch.excludePatterns = scopedValue;
+    } else if (blob.excludePatterns !== undefined) {
+      // No per-vault map yet (pre-scope settings files): keep the saved list
+      // verbatim as the effective default until a vault activates.
+      patch.excludePatterns = blob.excludePatterns as string;
     }
     if (Object.keys(patch).length > 0) {
       set(patch);
@@ -228,8 +268,8 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => ({
   },
 }));
 
-// Re-exported for the persistence loader / future consumers. Kept here so the
-// backfill behavior stays co-located with the field it guards.
+// Re-exported for the persistence loader / future consumers (vaultStore seeds
+// .gitignore with the same managed dirs).
 export { BUILTIN_EXCLUDE_DIRS };
 
 const persist = registerPersistSlice({

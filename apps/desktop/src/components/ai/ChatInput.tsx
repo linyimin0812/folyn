@@ -124,9 +124,8 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   const slashCacheRef = useRef<{ sessionId: string; cwd: string; skills: SkillEntry[]; commands: CommandEntry[] } | null>(null);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   /** Inline guardrail / save-error message rendered under the input. Cleared
-   *  on the next successful add/paste or after a timeout. Mirrors PetChat's
-   *  rejectError pattern so both consumers surface attachment rejections
-   *  consistently (previously AiPanel had no validation UI at all). */
+   *  on the next successful add/paste or after a timeout, so attachment
+   *  rejections surface inline under the input. */
   const [rejectError, setRejectError] = useState<string | null>(null);
   /** Transient success/info notice (e.g. "context cleared"). Mirrors the
    *  rejectError pattern so both surface inline under the input. */
@@ -261,7 +260,6 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
 
   // Auto-clear the inline guardrail error after a short delay so it does
   // not linger after the user has moved on. Re-arms on each new error.
-  // Mirrors PetChat's rejectError timeout.
   useEffect(() => {
     if (rejectError === null) return;
     const t = setTimeout(() => setRejectError(null), 3000);

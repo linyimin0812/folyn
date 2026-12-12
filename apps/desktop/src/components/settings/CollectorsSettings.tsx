@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Select } from '@/components/common/Select';
 import i18n from '@/i18n';
 import { Check, Loader2, Play, TriangleAlert } from 'lucide-react';
 import { isTauri } from '@/utils/platform';
@@ -81,7 +82,7 @@ function ConfigForm({
 
   return (
     <div className="mt-2">
-      <p className="m-0 mb-2 text-[11px] font-semibold text-t2">
+      <p className="m-0 mb-2 text-[length:var(--fs-meta)] font-semibold text-t2">
         {t('activity:collectors.configTitle')}
       </p>
       {OwnForm && <OwnForm config={config ?? {}} update={updateConfig} api={reg.api} />}
@@ -97,30 +98,29 @@ function ConfigForm({
           >
             {prop.enum ? (
               <>
-                <span className="block text-[11px] text-t2 mb-1">{label}</span>
-                <select
-                  className="w-full text-[length:calc(var(--ui-font-size)-1px)] bg-panel border border-brd2 rounded-md px-2 py-1 text-t1 outline-none transition-[border-color] duration-100 focus:border-acc"
+                <span className="block text-[length:var(--fs-meta)] text-t2 mb-1">{label}</span>
+                <Select
+                  className="w-full"
+                  aria-label={label}
                   value={String(value)}
-                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-                >
-                  {prop.enum.map((v) => (
-                    <option key={v} value={v}>{v}</option>
-                  ))}
-                </select>
+                  onChange={(v) => setDraft({ ...draft, [key]: v })}
+                  options={prop.enum.map((v) => ({ value: v, label: v }))}
+                />
               </>
             ) : prop.type === 'boolean' ? (
               <>
                 <Toggle
+                  label={label}
                   value={value === true}
                   onChange={(v) => setDraft({ ...draft, [key]: v })}
                 />
-                <span className="text-[11px] text-t2">{label}</span>
+                <span className="text-[length:var(--fs-meta)] text-t2">{label}</span>
               </>
             ) : (
               <>
-                <span className="block text-[11px] text-t2 mb-1">{label}</span>
+                <span className="block text-[length:var(--fs-meta)] text-t2 mb-1">{label}</span>
                 <input
-                  className="w-full text-[length:calc(var(--ui-font-size)-1px)] bg-panel border border-brd2 rounded-md px-2 py-1 text-t1 outline-none transition-[border-color] duration-100 focus:border-acc"
+                  className="w-full text-[length:var(--fs-sub)] bg-panel border border-brd2 rounded-md px-2 py-1 text-t1 outline-none transition-[border-color] duration-100 focus:border-acc"
                   type={prop.type === 'number' ? 'number' : 'text'}
                   value={String(value)}
                   onChange={(e) =>
@@ -136,10 +136,10 @@ function ConfigForm({
         );
       })}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        {footerLeft && <div className="min-w-0 text-[11px] text-t2 flex items-center gap-2 flex-wrap">{footerLeft}</div>}
+        {footerLeft && <div className="min-w-0 text-[length:var(--fs-meta)] text-t2 flex items-center gap-2 flex-wrap">{footerLeft}</div>}
         <div className="flex items-center gap-2">
           {dirty && (
-            <span className="text-[10px] text-amber-700 dark:text-amber-400">
+            <span className="text-[length:var(--fs-meta)] text-amber-700 dark:text-amber-400">
               {t('activity:collectors.unsavedHint')}
             </span>
           )}
@@ -275,10 +275,10 @@ function CollectorCard({ reg, webhookEndpoint }: { reg: CollectorRegistration; w
         <span>{t('activity:collectors.collecting')} {collectProgress}</span>
       )}
       {collectError && (
-        <span className="text-red-600 dark:text-red-400 break-all">{collectError}</span>
+        <span className="text-[var(--red)] break-all">{collectError}</span>
       )}
       {notice && (
-        <span className={notice.error ? 'text-red-600 dark:text-red-400' : 'text-acc'}>
+        <span className={notice.error ? 'text-[var(--red)]' : 'text-acc'}>
           {notice.text}
         </span>
       )}
@@ -293,22 +293,22 @@ function CollectorCard({ reg, webhookEndpoint }: { reg: CollectorRegistration; w
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[length:calc(var(--ui-font-size)-1px)] font-semibold text-t1 truncate">
+            <span className="text-[length:var(--fs-sub)] font-semibold text-t1 truncate">
               {reg.extensionName ?? reg.extensionId}
             </span>
-            <span className="text-[10px] text-t3 font-mono truncate">{reg.collectorId}</span>
+            <span className="text-[length:var(--fs-meta)] text-t3 font-mono truncate">{reg.collectorId}</span>
             <span
               className={
                 reg.mode === 'poll'
-                  ? 'text-[10px] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim'
-                  : 'text-[10px] px-1.5 py-0.5 rounded border border-green-500/30 text-green-600 dark:text-green-400 bg-green-500/15'
+                  ? 'text-[length:var(--fs-meta)] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim'
+                  : 'text-[length:var(--fs-meta)] px-1.5 py-0.5 rounded border border-green-500/30 text-green-600 dark:text-green-400 bg-green-500/15'
               }
             >
               {t(reg.mode === 'poll' ? 'activity:collectors.modePoll' : 'activity:collectors.modeWebhook')}
             </span>
             {conflicts.length > 0 && (
               <span
-                className="text-[10px] px-1.5 py-0.5 rounded border border-amber/40 text-amber-700 dark:text-amber-400 bg-amber/10 inline-flex items-center gap-1"
+                className="text-[length:var(--fs-meta)] px-1.5 py-0.5 rounded border border-amber/40 text-amber-700 dark:text-amber-400 bg-amber/10 inline-flex items-center gap-1"
                 title={conflicts.map((c) => `${c.typeId} → ${c.winner}`).join('\n')}
               >
                 <TriangleAlert size={10} />
@@ -317,12 +317,12 @@ function CollectorCard({ reg, webhookEndpoint }: { reg: CollectorRegistration; w
             )}
           </div>
           {!reg.impl && (
-            <div className="text-[11px] text-t2 mt-0.5">{t('activity:collectors.noImpl')}</div>
+            <div className="text-[length:var(--fs-meta)] text-t2 mt-0.5">{t('activity:collectors.noImpl')}</div>
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <button
-            className="btn btn-sm text-t3 hover:text-red-600 dark:hover:text-red-400"
+            className="btn btn-sm text-t3 hover:text-[var(--red)]"
             disabled={uninstallBusy}
             onClick={(e) => {
               e.stopPropagation();
@@ -334,10 +334,11 @@ function CollectorCard({ reg, webhookEndpoint }: { reg: CollectorRegistration; w
               : t('settings:extensions.uninstall')}
           </button>
           <span className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-            <span className="text-[11px] text-t2">
+            <span className="text-[length:var(--fs-meta)] text-t2">
               {settings.enabled ? t('activity:collectors.enabled') : t('activity:collectors.disabled')}
             </span>
             <Toggle
+              label={t('activity:collectors.enabled')}
               value={settings.enabled}
               onChange={(v) => setCollectorSettings(reg.collectorId, { enabled: v })}
             />
@@ -353,7 +354,7 @@ function CollectorCard({ reg, webhookEndpoint }: { reg: CollectorRegistration; w
       >
         <div className="overflow-hidden min-h-0">
       {reg.mode === 'webhook' && webhookEndpoint && (
-        <div className="mt-2.5 text-[11px] text-t2">
+        <div className="mt-2.5 text-[length:var(--fs-meta)] text-t2">
           {t('activity:collectors.webhookEndpoint')}:{' '}
           <span className="font-mono text-t1 select-all">
             POST {webhookEndpoint}/{reg.collectorId}
@@ -363,22 +364,23 @@ function CollectorCard({ reg, webhookEndpoint }: { reg: CollectorRegistration; w
 
       {reg.mode === 'poll' && (
         <div className="mt-2.5 flex items-center gap-3 flex-wrap">
-          <label className="flex items-center gap-1.5 text-[length:calc(var(--ui-font-size)-1px)] text-t1 cursor-pointer m-0">
+          <label className="flex items-center gap-1.5 text-[length:var(--fs-sub)] text-t1 cursor-pointer m-0">
             <Toggle
+              label={t('activity:collectors.pollLabel')}
               value={settings.pollOn}
               onChange={(v) => setCollectorSettings(reg.collectorId, { pollOn: v })}
             />
             {t('activity:collectors.pollLabel')}
-            <span className="text-[11px] text-t1">
+            <span className="text-[length:var(--fs-meta)] text-t1">
               {settings.pollOn
                 ? t('activity:collectors.pollEvery', { min: intervalMin })
                 : t('activity:collectors.pollOff')}
             </span>
           </label>
-          <label className="flex items-center gap-1 text-[11px] text-t1 m-0">
+          <label className="flex items-center gap-1 text-[length:var(--fs-meta)] text-t1 m-0">
             {t('activity:collectors.intervalMinutes')}
             <input
-              className="w-20 text-[length:calc(var(--ui-font-size)-1px)] bg-panel border border-brd2 rounded-md px-2 py-1 text-t1"
+              className="w-20 text-[length:var(--fs-sub)] bg-panel border border-brd2 rounded-md px-2 py-1 text-t1"
               type="number"
               min={1}
               value={settings.intervalOverrideMs ? Math.round(settings.intervalOverrideMs / 60_000) : ''}
@@ -398,7 +400,7 @@ function CollectorCard({ reg, webhookEndpoint }: { reg: CollectorRegistration; w
         <ConfigForm reg={reg} footerExtra={collectNowButton} footerLeft={statusContent} />
       ) : (
         <div className="mt-2 flex items-center justify-between gap-3 flex-wrap">
-          <div className="min-w-0 text-[11px] text-t2 flex items-center gap-2 flex-wrap">{statusContent}</div>
+          <div className="min-w-0 text-[length:var(--fs-meta)] text-t2 flex items-center gap-2 flex-wrap">{statusContent}</div>
           {collectNowButton}
         </div>
       )}
@@ -499,13 +501,13 @@ export function CollectorsSettings() {
       {/* Tab bar — same styling as the ExtensionsSettings tabs. */}
       <div className="flex items-center gap-1 mb-3 border-b border-brd2">
         <button
-          className={`px-3 py-1.5 text-[length:calc(var(--ui-font-size)-1px)] font-medium border-b-2 -mb-px ${tab === 'collectors' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
+          className={`px-3 py-1.5 text-[length:var(--fs-sub)] font-medium border-b-2 -mb-px ${tab === 'collectors' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
           onClick={() => setTab('collectors')}
         >
           {t('activity:collectors.tab')}
         </button>
         <button
-          className={`px-3 py-1.5 text-[length:calc(var(--ui-font-size)-1px)] font-medium border-b-2 -mb-px ${tab === 'store' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
+          className={`px-3 py-1.5 text-[length:var(--fs-sub)] font-medium border-b-2 -mb-px ${tab === 'store' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
           onClick={() => setTab('store')}
         >
           {t('settings:extensions.store.tabStore')}
@@ -521,13 +523,13 @@ export function CollectorsSettings() {
           </div>
 
           {(error || catalogError) && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] rounded-md p-2 mb-3 break-words">
+            <div className="bg-[color-mix(in_srgb,var(--red)_10%,transparent)] border border-[color-mix(in_srgb,var(--red)_30%,transparent)] text-[var(--red)] text-[length:var(--fs-meta)] rounded-md p-2 mb-3 break-words">
               {error || catalogError}
             </div>
           )}
 
           {storeEntries.length === 0 ? (
-            <div className="text-[12px] text-t2 bg-surf2 border border-brd2 rounded-md p-4 text-center">
+            <div className="text-[length:var(--fs-desc)] text-t2 bg-surf2 border border-brd2 rounded-md p-4 text-center">
               {catalogLoading ? t('settings:extensions.store.refreshing') : t('settings:extensions.store.empty')}
             </div>
           ) : (
@@ -560,13 +562,13 @@ export function CollectorsSettings() {
                 : t('activity:collectors.installZip')}
             </button>
             {error && (
-              <div className="bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] rounded-md p-2 mb-3 break-words">
+              <div className="bg-[color-mix(in_srgb,var(--red)_10%,transparent)] border border-[color-mix(in_srgb,var(--red)_30%,transparent)] text-[var(--red)] text-[length:var(--fs-meta)] rounded-md p-2 mb-3 break-words">
                 {error}
               </div>
             )}
           </div>
           {collectors.length === 0 ? (
-            <div className="text-[12px] text-t2 bg-surf2 border border-brd2 rounded-md p-4 text-center">
+            <div className="text-[length:var(--fs-desc)] text-t2 bg-surf2 border border-brd2 rounded-md p-4 text-center">
               {t('activity:collectors.empty')}
             </div>
           ) : (

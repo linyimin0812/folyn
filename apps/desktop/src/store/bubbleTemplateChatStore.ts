@@ -12,7 +12,7 @@ import {
 
 /**
  * BubbleTemplateChatStore — sessions for the AI Bubble-Template generator
- * modal. Mirrors the petChatStore pattern (file-backed via storageClient,
+ * modal. Mirrors the AI session store's shape (file-backed via storageClient,
  * debounced persist, auto-title from first user message), minus the CLI /
  * vault coupling — the modal is a settings sub-feature that runs rig chat
  * directly with the UI session id as the rig session id.
@@ -21,9 +21,9 @@ import {
  * `storage.json` file in appDataDir). Persisted payload is
  * `{ sessions, activeSessionId }`; `streaming` is runtime-only.
  *
- * Rehydrate is lazy (called from the modal on open) — unlike petChatStore
- * which rehydrates at module load. The modal is a settings sub-page that
- * opens rarely, so paying the rehydrate cost only on open is fine.
+ * Rehydrate is lazy (called from the modal on open). The modal is a settings
+ * sub-page that opens rarely, so paying the rehydrate cost only on open is
+ * fine.
  */
 
 // ── Types ──

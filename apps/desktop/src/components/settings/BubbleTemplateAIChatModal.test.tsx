@@ -89,8 +89,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 // Mock storageClient — the store rehydrates from it on first open. Default
-// returns null → store seeds one empty default session. Mirrors petChatStore
-// test pattern.
+// returns null → store seeds one empty default session.
 const { storageGet, storageSet } = vi.hoisted(() => ({
   storageGet: vi.fn(async () => null),
   storageSet: vi.fn(async () => undefined),
@@ -118,11 +117,10 @@ type RigParams = {
   onEvent: (event: { type: string; content: string }) => void;
 };
 
-/** Reset the store to a known-empty state between tests. Mirrors
- *  petChatStore.test's resetStoreToSingleEmpty. Phase 2: the session carries
- *  a (provider, model) pair so the modal's PairSelector + readChatConfig
- *  see a configured state — mirrors the production default where a fresh
- *  session seeds from firstEnabledPair. */
+/** Reset the store to a known-empty state between tests. Phase 2: the session
+ *  carries a (provider, model) pair so the modal's PairSelector +
+ *  readChatConfig see a configured state — mirrors the production default
+ *  where a fresh session seeds from firstEnabledPair. */
 function resetStoreToSingleEmpty(): void {
   const session: BtSession = {
     id: 's1',

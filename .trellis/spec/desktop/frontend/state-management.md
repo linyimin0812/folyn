@@ -83,7 +83,6 @@ by concern over extracting helper files.
 | `modelRegistryStore` | Discovered model list per provider + selectedModelIds |
 | `bubbleTemplateChatStore` | Bubble-template AI chat multi-turn sessions (`runRigChat`-backed; see CONTEXT.md) |
 | `petStore` | Pet mode/position/panel geometry/icon/size/notificationForm |
-| `petChatSessions` | Pet-panel chat sessions (SEPARATE from main AI panel; own storage, not vault-scoped) |
 | `prefsStore` | Daily notes dir/format, file templates, shortcuts |
 | `scheduleStore` | Schedule tasks + `boardColumns` (kanban columns) |
 | `wikiStore` | Wiki graph data, ingestion metadata |
@@ -100,7 +99,7 @@ by concern over extracting helper files.
 | `voiceStore` | Voice-input settings (polish prompt + behavior toggles) |
 | `browserStore` | Built-in browser panel state (incl. `ImportedPassword`) |
 
-> **Store vs helper — do not confuse them.** A file in `store/` is a **store** only if it calls `create<…>()` and exports a `use…Store` hook (or `getState`/`setState`/`subscribe`). The 7 non-store helpers in `store/` are NOT stores — they are pure functions that operate ON other stores: `aiFileChangeActions`, `aiSessionPersistence`, `editorAutoSave`, `editorPersistence`, `petChatSessions` (host+mirror logic for aiStore/aiConfigStore, no create), `settingsPersistence` (fan-out loader), and `externalFilesBroadcast` (host+mirror for externalFolderStore/externalFileStore — the pet-panel external-files search state mirror, no create). The earlier count of "~30 stores" counts these helpers by mistake; the real store count is 31. When auditing "store bloat", first exclude these helpers — only `create<>()` files count toward store fragmentation.
+> **Store vs helper — do not confuse them.** A file in `store/` is a **store** only if it calls `create<…>()` and exports a `use…Store` hook (or `getState`/`setState`/`subscribe`). The 6 non-store helpers in `store/` are NOT stores — they are pure functions that operate ON other stores: `aiFileChangeActions`, `aiSessionPersistence`, `editorAutoSave`, `editorPersistence`, `settingsPersistence` (fan-out loader), and `externalFilesBroadcast` (host+mirror for externalFolderStore/externalFileStore — the pet-panel external-files search state mirror, no create). The earlier count of "~30 stores" counts these helpers by mistake; the real store count is 31. When auditing "store bloat", first exclude these helpers — only `create<>()` files count toward store fragmentation.
 | `settingsPersistence` | **Not a store** — the fan-out loader that reads/writes the `settings:all` blob and calls every store's `hydrate`/`getSlice` (see Persistence) |
 
 > The legacy `settingsStore` god-store was split into the cohesive settings
@@ -116,6 +115,19 @@ by concern over extracting helper files.
 > open a new store instead.
 
 ---
+
+## Extension page navigation
+
+For a foreground jump from a registered extension page to a file or in-app
+web tab, capture `navStore.currentPage` before asynchronous work. Call
+`useDocLinkHistory.getState().showOpenedTab(sourcePage, path)` once the
+destination is active. The editor tab parked behind the extension is unrelated
+to the click. Background opens and system-browser links leave the trail alone.
+
+The Back destination stores a page ID in the active tab's runtime trail.
+Returning uses the page registry and the normal extension mount lifecycle.
+`bindDocLinkHistory` clears closed tabs and unregistered pages. Keep webview
+history independent from the shell's Back action.
 
 ## Contribution registries: reactive store vs plain singleton
 
@@ -206,13 +218,13 @@ The `find(...)` example above is safe: it returns either the found object
 
 ```tsx
 // ❌ Bad — `?? []` mints a new array on every call when the session is absent
-const messages = usePetChatStore(
+const messages = useAiStore(
   (s) => s.sessions.find((sess) => sess.id === s.activeSessionId)?.messages ?? [],
 );
 
 // ✅ Good — return a module-level constant on the not-found path
-const EMPTY_MESSAGES: PetChatMessage[] = [];
-const messages = usePetChatStore(
+const EMPTY_MESSAGES: CliMessage[] = [];
+const messages = useAiStore(
   (s) => s.sessions.find((sess) => sess.id === s.activeSessionId)?.messages ?? EMPTY_MESSAGES,
 );
 ```
@@ -224,7 +236,7 @@ Rules:
   shallow-equality selector) or compute outside the selector by selecting the
   stable source array first:
   ```tsx
-  const sessions = usePetChatStore((s) => s.sessions);        // stable ref
+  const sessions = useAiStore((s) => s.sessions);             // stable ref
   const active = sessions.find((s) => s.id === activeId);     // derive in render body
   ```
 - This bites hardest on the **initial empty state** (e.g. before an async
@@ -363,7 +375,7 @@ When a store exceeds ~400 lines, extract derived logic into sibling helper files
 - `editorStore.ts` → `editorAutoSave.ts` + `editorPersistence.ts` (helpers) + `editorViewState.ts` (**a real store** — per-tab CodeMirror view-state, its own `create<>()`)
 - `aiStore.ts` → `aiFileChangeActions.ts` + `aiSessionPersistence.ts` (both helpers)
 
-Helper files import from the store but are not stores themselves (no `create<>()`). The full helper roster (6): `aiFileChangeActions`, `aiSessionPersistence`, `editorAutoSave`, `editorPersistence`, `petChatSessions`, `settingsPersistence`.
+Helper files import from the store but are not stores themselves (no `create<>()`). The full helper roster (6): `aiFileChangeActions`, `aiSessionPersistence`, `editorAutoSave`, `editorPersistence`, `settingsPersistence`, `externalFilesBroadcast`.
 
 ### When is a same-domain multi-file store split legitimate vs fragmentation?
 

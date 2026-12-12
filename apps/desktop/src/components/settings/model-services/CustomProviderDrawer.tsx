@@ -87,7 +87,7 @@ export function CustomProviderDrawer({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 pt-4 pb-2">
-          <div className="text-[length:calc(var(--ui-font-size)+1px)] font-bold text-t1">
+          <div className="text-[length:var(--fs-lead)] font-bold text-t1">
             {state.mode === 'add' ? t('settings:models.addCustomTitle') : t('settings:models.editCustomTitle')}
           </div>
         </div>
@@ -105,11 +105,11 @@ export function CustomProviderDrawer({
 
           {state.mode === 'add' && (
             <label className="flex flex-col gap-1">
-              <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+              <span className="text-[length:var(--fs-field)] font-semibold text-t2">
                 {t('settings:models.idLabel') || 'ID'}
               </span>
               <input
-                className={`fi2 h-[34px] py-[7px] px-2.5 rounded-md border bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui ${id && !idValid ? 'border-red text-red' : 'border-brd'}`}
+                className={`fi2 h-[34px] py-[7px] px-2.5 rounded-md border bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui ${id && !idValid ? 'border-red text-red' : 'border-brd'}`}
                 value={id}
                 onChange={(e) => setId(e.target.value.slice(0, 64))}
                 placeholder="my-provider"
@@ -117,7 +117,7 @@ export function CustomProviderDrawer({
                 spellCheck={false}
                 autoFocus
               />
-              <span className={`text-[10px] ${id && !idValid ? 'text-red' : 'text-t3'}`}>
+              <span className={`text-[length:var(--fs-meta)] ${id && !idValid ? 'text-red' : 'text-t3'}`}>
                 {ID_PATTERN.test(id.trim())
                   ? (idUnique ? t('settings:models.idHint') || 'Letters, digits, - and _ only.'
                     : t('settings:models.idDuplicate') || 'ID already exists.')
@@ -127,11 +127,11 @@ export function CustomProviderDrawer({
           )}
 
           <label className="flex flex-col gap-1">
-            <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+            <span className="text-[length:var(--fs-field)] font-semibold text-t2">
               {t('settings:models.displayNameLabel')}
             </span>
             <input
-              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
               value={name}
               onChange={(e) => setName(e.target.value.slice(0, 32))}
               placeholder={t('settings:models.customNamePlaceholder')}
@@ -141,11 +141,11 @@ export function CustomProviderDrawer({
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+            <span className="text-[length:var(--fs-field)] font-semibold text-t2">
               {t('settings:models.categoryLabel')}
             </span>
             <select
-              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
               value={adapterFamily}
               onChange={(e) => setAdapterFamily(e.target.value)}
             >
@@ -156,11 +156,11 @@ export function CustomProviderDrawer({
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+            <span className="text-[length:var(--fs-field)] font-semibold text-t2">
               {t('settings:models.descriptionLabel') || 'Description'}
             </span>
             <textarea
-              className="fi2 py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui min-h-[60px] resize-y"
+              className="fi2 py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui min-h-[60px] resize-y"
               value={description}
               onChange={(e) => setDescription(e.target.value.slice(0, 500))}
               placeholder={t('settings:models.descriptionPlaceholder') || 'Optional'}
@@ -170,7 +170,7 @@ export function CustomProviderDrawer({
           <div className="flex flex-col gap-1.5">
             <button
               type="button"
-              className="flex items-center gap-1 text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2 select-none"
+              className="flex items-center gap-1 text-[length:var(--fs-field)] font-semibold text-t2 select-none"
               onClick={() => setMetadataOpen((v) => !v)}
             >
               <svg
@@ -191,25 +191,25 @@ export function CustomProviderDrawer({
             {metadataOpen && (
               <>
                 <input
-                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder={t('settings:models.metadata.apiKey') || 'API key URL'}
                 />
                 <input
-                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
                   value={docs}
                   onChange={(e) => setDocs(e.target.value)}
                   placeholder={t('settings:models.metadata.docs') || 'Docs URL'}
                 />
                 <input
-                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
                   value={models}
                   onChange={(e) => setModels(e.target.value)}
                   placeholder={t('settings:models.metadata.models') || 'Models list URL'}
                 />
                 <input
-                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+                  className="fi2 h-[30px] py-[5px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
                   value={official}
                   onChange={(e) => setOfficial(e.target.value)}
                   placeholder={t('settings:models.metadata.official') || 'Official site URL'}

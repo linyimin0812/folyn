@@ -5,6 +5,7 @@
  */
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Select } from '@/components/common/Select';
 import { Save, Trash2 } from 'lucide-react';
 import type { StorageConfigFormProps } from 'folyn-extension-sdk';
 import type { QiniuProviderConfig } from '../types';
@@ -39,17 +40,15 @@ export function QiniuForm({ config, onSave, onRemove }: StorageConfigFormProps) 
         <Field label={t('settings:storage.qiniu.bucket')} value={draft.bucket} onChange={(v) => set({ bucket: v })} />
         <div className="mb-3">
           <label className="block text-xs text-t3 mb-1 font-medium">{t('settings:storage.qiniu.region')}</label>
-          <select
-            className="settings-select"
+          <Select
+            aria-label={t('settings:storage.qiniu.region')}
             value={draft.region}
-            onChange={(e) => set({ region: e.target.value as QiniuProviderConfig['region'] })}
-          >
-            <option value="z0">{t('settings:storage.qiniu.regionOption.z0')}</option>
-            <option value="z1">{t('settings:storage.qiniu.regionOption.z1')}</option>
-            <option value="z2">{t('settings:storage.qiniu.regionOption.z2')}</option>
-            <option value="na0">{t('settings:storage.qiniu.regionOption.na0')}</option>
-            <option value="as0">{t('settings:storage.qiniu.regionOption.as0')}</option>
-          </select>
+            onChange={(v) => set({ region: v as QiniuProviderConfig['region'] })}
+            options={(['z0', 'z1', 'z2', 'na0', 'as0'] as const).map((region) => ({
+              value: region,
+              label: t(`settings:storage.qiniu.regionOption.${region}`),
+            }))}
+          />
         </div>
       </div>
       <Field label={t('settings:storage.publicBaseUrl')} value={draft.publicBaseUrl} onChange={(v) => set({ publicBaseUrl: v })} placeholder="https://cdn.example.com" />

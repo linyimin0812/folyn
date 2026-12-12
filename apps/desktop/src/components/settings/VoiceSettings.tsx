@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Select } from '@/components/common/Select';
 import { useVoiceStore, DEFAULT_POLISH_PROMPT, SPOKEN_LANGUAGES } from '@/store/voiceStore';
 import { useAiConfigStore } from '@/store/aiConfigStore';
 import { PairSelector } from '@/components/ai/PairSelector';
@@ -17,10 +18,10 @@ const isMac = isMacPlatform();
 
 function Row({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (
-    <div className="tr flex items-center justify-between py-3.5 border-b border-brd">
+    <div className="tr">
       <div className="tr-info">
-        <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{title}</h4>
-        {desc && <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{desc}</p>}
+        <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{title}</h4>
+        {desc && <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{desc}</p>}
       </div>
       {children}
     </div>
@@ -114,11 +115,11 @@ export function VoiceHotkeyRecorder() {
   return (
     <div ref={containerRef} className="sk-keys flex items-center gap-[3px] cursor-pointer" onClick={start}>
       {recording ? (
-        <span className="key bg-accdim border border-acc text-acc rounded px-1.5 py-0.5 text-[10.5px] font-mono shadow-[0_1px_0_var(--brd2)]">{t('settings:voice.globalHotkey.recording')}</span>
+        <span className="key bg-accdim border border-acc text-acc rounded px-1.5 py-0.5 text-[length:var(--fs-meta)] font-mono shadow-[0_1px_0_var(--brd2)]">{t('settings:voice.globalHotkey.recording')}</span>
       ) : globalHotkey ? (
-        <span className="key bg-surf2 border border-brd2 rounded px-1.5 py-0.5 text-[10.5px] font-mono text-t1 shadow-[0_1px_0_var(--brd2)]">{globalHotkey}</span>
+        <span className="key bg-surf2 border border-brd2 rounded px-1.5 py-0.5 text-[length:var(--fs-meta)] font-mono text-t1 shadow-[0_1px_0_var(--brd2)]">{globalHotkey}</span>
       ) : (
-        <span className="text-t3 text-[10.5px]">{t('settings:voice.globalHotkey.notSet')}</span>
+        <span className="text-t3 text-[length:var(--fs-meta)]">{t('settings:voice.globalHotkey.notSet')}</span>
       )}
     </div>
   );
@@ -178,8 +179,8 @@ export function VoiceSettings() {
   return (
     <div className="mb-8">
       <div className="pb-3 mb-5 border-b border-brd2 flex items-baseline gap-2">
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">{t('settings:voice.title')}</div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3 flex items-center gap-1">
+        <div className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em]">{t('settings:voice.title')}</div>
+        <div className="text-[length:var(--fs-sub)] text-t3 flex items-center gap-1">
           {(() => {
             const desc = t('settings:voice.description');
             const idx = desc.indexOf('🎤');
@@ -192,7 +193,7 @@ export function VoiceSettings() {
       </div>
 
       {!voiceSupported && (
-        <div className="mb-3.5 px-3 py-2 rounded-md border border-brd bg-surf text-[length:calc(var(--ui-font-size)-2.5px)] text-t3">
+        <div className="mb-3.5 px-3 py-2 rounded-md border border-brd bg-surf text-[length:var(--fs-field)] text-t3">
           {t('settings:voice.windowsUnsupportedBanner')}
         </div>
       )}
@@ -210,22 +211,22 @@ export function VoiceSettings() {
       )}
 
       <Row title={t('settings:voice.saveSource.title')} desc={t('settings:voice.saveSource.desc')}>
-        <Toggle value={saveSource} onChange={setSaveSource} />
+        <Toggle label={t('settings:voice.saveSource.title')} value={saveSource} onChange={setSaveSource} />
       </Row>
 
       {saveSource && (
         <div className="py-3.5 border-b border-brd">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.sourceDir.label')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.sourceDir.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.sourceDir.label')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.sourceDir.desc')}</p>
           <div className="flex w-full">
             <input
-              className="flex-1 min-w-0 h-[34px] py-[7px] px-2.5 rounded-l-md border border-r-0 border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
+              className="flex-1 min-w-0 h-[34px] py-[7px] px-2.5 rounded-l-md border border-r-0 border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
               value={sourceDir}
               onChange={(e) => setSourceDir(e.target.value)}
               placeholder=".voice_input"
             />
             <button
-              className="shrink-0 h-[34px] px-3 rounded-r-md border border-brd bg-acc hover:brightness-110 text-white text-[length:calc(var(--ui-font-size)-2px)] font-ui transition-colors"
+              className="shrink-0 h-[34px] px-3 rounded-r-md border border-brd bg-acc hover:brightness-110 text-white text-[length:var(--fs-desc)] font-ui transition-colors"
               onClick={async () => {
                 if (!isTauri()) return;
                 try {
@@ -252,38 +253,36 @@ export function VoiceSettings() {
       )}
 
       <div className="py-3.5 border-b border-brd">
-        <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.spokenLanguage.label')}</h4>
-        <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.spokenLanguage.desc')}</p>
-        <select
-          className="w-full h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
+        <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.spokenLanguage.label')}</h4>
+        <p className="text-[length:var(--fs-meta)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.spokenLanguage.desc')}</p>
+        <Select
+          className="h-[34px] w-full"
+          aria-label={t('settings:voice.spokenLanguage.label')}
           value={spokenLanguage}
-          onChange={(e) => setSpokenLanguage(e.target.value)}
-        >
-          {SPOKEN_LANGUAGES.map((lang) => (
-            <option key={lang.value} value={lang.value}>{lang.label}</option>
-          ))}
-        </select>
+          onChange={setSpokenLanguage}
+          options={SPOKEN_LANGUAGES.map((lang) => ({ value: lang.value, label: lang.label }))}
+        />
       </div>
 
       <Row title={t('settings:voice.autoPolish.title')} desc={t('settings:voice.autoPolish.desc')}>
-        <Toggle value={autoPolish} onChange={setAutoPolish} />
+        <Toggle label={t('settings:voice.autoPolish.title')} value={autoPolish} onChange={setAutoPolish} />
       </Row>
 
       {autoPolish && (
         <div className="py-3.5 border-b border-brd">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.polishPrompt.label')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.polishPrompt.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.polishPrompt.label')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.polishPrompt.desc')}</p>
           <textarea
-            className="w-full py-2 px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
+            className="w-full py-2 px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
             rows={8}
             value={polishPrompt}
             onChange={(e) => setPolishPrompt(e.target.value)}
             placeholder={DEFAULT_POLISH_PROMPT}
           />
           <div className="flex justify-between items-center mt-1.5">
-            <span className="text-[length:calc(var(--ui-font-size)-3px)] text-t3">{t('settings:voice.polishPrompt.charCount', { count: polishPrompt.length })}</span>
+            <span className="text-[length:var(--fs-meta)] text-t3">{t('settings:voice.polishPrompt.charCount', { count: polishPrompt.length })}</span>
             <button
-              className="text-[length:calc(var(--ui-font-size)-2.5px)] text-t3 hover:text-acc bg-transparent border-none cursor-pointer underline-offset-2 hover:underline"
+              className="text-[length:var(--fs-field)] text-t3 hover:text-acc bg-transparent border-none cursor-pointer underline-offset-2 hover:underline"
               onClick={() => setPolishPrompt(DEFAULT_POLISH_PROMPT)}
             >{t('settings:voice.polishPrompt.reset')}</button>
           </div>
@@ -291,7 +290,7 @@ export function VoiceSettings() {
       )}
 
       <Row title={t('settings:voice.autoPaste.title')} desc={t('settings:voice.autoPaste.desc')}>
-        <Toggle value={autoPaste} onChange={setAutoPaste} />
+        <Toggle label={t('settings:voice.autoPaste.title')} value={autoPaste} onChange={setAutoPaste} />
       </Row>
 
       {isMac && autoPaste && (
@@ -305,8 +304,8 @@ export function VoiceSettings() {
       )}
 
       <div className="py-3.5 border-b border-brd">
-        <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.globalHotkey.label')}</h4>
-        <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.globalHotkey.desc')}</p>
+        <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:voice.globalHotkey.label')}</h4>
+        <p className="text-[length:var(--fs-meta)] text-t3 m-0 mb-2 leading-relaxed">{t('settings:voice.globalHotkey.desc')}</p>
         <VoiceHotkeyRecorder />
       </div>
 

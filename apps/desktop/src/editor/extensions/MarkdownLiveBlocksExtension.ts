@@ -4,7 +4,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { useMermaidSvg } from '@folyn/container-extensions';
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
-import { Prec, RangeSet, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
+import { EditorSelection, Prec, RangeSet, StateEffect, StateField, type EditorState, type Extension, type Range, type SelectionRange } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, runScopeHandlers, type DecorationSet } from '@codemirror/view';
 import { renderMarkdownBody } from '@/components/file-types/markdown/markdownPipeline';
 import { buildPreviewComponentMap } from '@/components/file-types/markdown/previewComponentMap';
@@ -14,7 +14,7 @@ import i18n from '@/i18n';
 import { renderMarkdownToReact } from '@/services/markdown/renderMarkdown';
 import { useVaultStore } from '@/store/vaultStore';
 import { isInlineDiffActive } from './InlineDiffExtension';
-import { markdownFrontmatterEnd } from './MarkdownLivePreviewExtension';
+import { liveFence, markdownFrontmatterEnd } from './MarkdownLivePreviewExtension';
 import { findMathSegmentsInWindow } from './MarkdownMathExtension';
 import { activeContainerBlocks } from './markdownLiveContainers';
 
@@ -33,13 +33,11 @@ type BlockPreview = BlockPreviewRange & { source: string };
 
 function LiveDiagram({ source, width }: { source: string; width: number | null }) {
   const { svg, error } = useMermaidSvg(source);
-  const [asset, setAsset] = useState<{ svg: string; url: string; width?: number } | null>(null);
+  const [asset, setAsset] = useState<{ svg: string; url: string } | null>(null);
   useEffect(() => {
     if (!svg) return;
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
-    const intrinsicWidth = Number(root.getAttribute('viewBox')?.trim().split(/[\s,]+/)[2]);
-    setAsset({ svg, url, width: intrinsicWidth > 0 ? intrinsicWidth : undefined });
+    setAsset({ svg, url });
     return () => URL.revokeObjectURL(url);
   }, [svg]);
   if (error) return createElement('div', { className: 'docmd-diagram-error', role: 'status' },
@@ -52,7 +50,6 @@ function LiveDiagram({ source, width }: { source: string; width: number | null }
   return createElement('div', { className: 'docmd-diagram', style: width ? { width } : undefined },
     createElement('img', {
       src: asset.url, alt: 'Mermaid', className: 'cm-live-diagram',
-      width: asset.width, style: width ? { width: '100%' } : undefined,
     }),
   );
 }
@@ -194,6 +191,26 @@ function renderBlock(preview: BlockPreview, filePath: string, onChange?: (next: 
 
 const blockMounts = new WeakMap<HTMLElement, { preview: BlockPreview; root: Root; observer?: ResizeObserver }>();
 
+// Only handle the specific scroll request created by the edit button. This
+// runs after measurement, in place of CM's normal viewport anchoring (which
+// can move the clicked block when the previous selection changes height).
+const codeEditTops = new WeakMap<SelectionRange, number>();
+const keepCodeBlockInPlace = EditorView.scrollHandler.of((view, range) => {
+  const top = codeEditTops.get(range);
+  if (top === undefined) return false;
+  codeEditTops.delete(range);
+  const { node } = view.domAtPos(range.head);
+  const line = (node instanceof Element ? node : node.parentElement)?.closest('.cm-live-code-start');
+  if (!line) return false;
+
+  const fence = line.getBoundingClientRect();
+  const viewport = view.scrollDOM.getBoundingClientRect();
+  const target = Math.max(viewport.top, Math.min(top, viewport.bottom - fence.height));
+  const delta = (fence.top - target) / view.scaleY;
+  if (Math.abs(delta) >= 1) view.scrollDOM.scrollTop += Math.round(delta);
+  return true;
+});
+
 class BlockPreviewWidget extends WidgetType {
   constructor(private preview: BlockPreview, private filePath: string) { super(); }
 
@@ -239,6 +256,8 @@ class BlockPreviewWidget extends WidgetType {
       button.title = label;
       host.append(display);
       if (preview.kind === 'code') {
+        // Reserve the previous block's space until React mounts its preview.
+        display.style.setProperty('--live-code-lines', String(preview.lineCount));
         display.tabIndex = -1;
         display.addEventListener('click', () => {
           const selection = doc.getSelection();
@@ -299,7 +318,9 @@ class BlockPreviewWidget extends WidgetType {
     button.addEventListener('click', () => {
       const current = blockMounts.get(host)?.preview;
       if (!current || view.state.doc.sliceString(current.from, current.to) !== current.source) return;
-      view.dispatch({ selection: { anchor: current.from }, scrollIntoView: true });
+      const selection = EditorSelection.single(current.from);
+      if (current.kind === 'code') codeEditTops.set(selection.main, host.getBoundingClientRect().top);
+      view.dispatch({ selection, scrollIntoView: true });
       view.focus();
     });
     // 追加六：容器内交互（图片拖宽 / 代码块写回）直接改 live 源。读取挂载
@@ -434,21 +455,16 @@ function collectDecorations(state: EditorState, window: SourceRange, filePath: s
       if (node.name !== 'FencedCode') return;
       // 追加六：active 容器内的围栏由容器渲染管线出静态阅读代码块。
       if (inActiveContainer(node.from, node.to)) return false;
-      const syntax = node.node;
-      const info = syntax.getChild('CodeInfo');
-      const marks = syntax.getChildren('CodeMark');
-      if (marks.length !== 2 || !isStandalone(state, node.from, node.to)) return false;
-      const language = info ? state.doc.sliceString(info.from, info.to).trim().split(/\s+/, 1)[0] : '';
+      const fence = liveFence(state, node.node);
+      if (!fence || !isStandalone(state, node.from, node.to)) return false;
       const firstLine = state.doc.lineAt(node.from);
-      const snippet = state.doc.sliceString(firstLine.to + 1, state.doc.lineAt(marks[1].from).from);
-      if (language.toLowerCase() === 'mermaid') {
-        const diagram = snippet.trim();
+      if (fence.kind === 'mermaid') {
+        const diagram = state.doc.sliceString(firstLine.to + 1, fence.closing.from).trim();
         const width = readSourceWidth('fence', firstLine.text, 1);
         if (diagram) add({ kind: 'mermaid', from: node.from, to: node.to, block: true, diagram, width });
-      } else if (syntax.parent?.name === 'Document') {
-        const content = snippet.replace(/\n+$/, '');
-        const lineCount = content ? content.split('\n').length : 0;
-        add({ kind: 'code', from: firstLine.from, to: node.to, block: true, language, lineCount });
+      } else {
+        const lineCount = fence.closing.number - firstLine.number - 1;
+        add({ kind: 'code', from: firstLine.from, to: node.to, block: true, language: fence.language, lineCount });
       }
       return false;
     },
@@ -520,5 +536,5 @@ export function markdownLiveBlocksExtension(filePath: string): Extension {
     }
   });
 
-  return [blocks, followViewport, selectCodeBlock];
+  return [blocks, followViewport, selectCodeBlock, keepCodeBlockInPlace];
 }

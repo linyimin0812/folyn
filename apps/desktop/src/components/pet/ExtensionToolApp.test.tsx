@@ -28,17 +28,13 @@ vi.mock('@/hooks/useTheme', async (importOriginal) => {
 
 // Mock the heavy builtin hosts (TranslationPanel / PetInbox + the
 // realm-mirror effects) so this test focuses purely on ExtensionToolApp's
-// branch switching — the same discipline PetPanelApp.test.tsx applies to
-// AiPanel. Each stub's root class name matches the contract its branch
-// asserts on.
+// branch switching. Each stub's root class name matches the contract its
+// branch asserts on.
 vi.mock('@/components/translation/TranslationToolHost', () => ({
   TranslationToolHost: () => <div className="translation-tool-host" />,
 }));
 vi.mock('./InboxToolHost', () => ({
   InboxToolHost: () => <div className="inbox-tool-host" />,
-}));
-vi.mock('./PetChatToolHost', () => ({
-  PetChatToolHost: () => <div className="pet-chat-tool-host" />,
 }));
 
 import { ExtensionToolApp } from './ExtensionToolApp';
@@ -210,24 +206,6 @@ describe('ExtensionToolApp', () => {
     expect(container.querySelector('.inbox-tool-host')).toBeTruthy();
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.querySelector('.translation-tool-host')).toBeNull();
-  });
-
-  // Builtin AI chat payload (pet-panel 已固定 tile → petHostRouter →
-  // open_extension_tool_window, PRD 12-11-pet-chat-tool-popup): same React
-  // branch as translation/inbox — the popup hosts the embedded AiPanel via
-  // PetChatToolHost, never the sandbox iframe.
-  it('renders the builtin AI chat host (no iframe) for builtin:ai-chat', () => {
-    seedToolPayload({
-      extensionId: 'builtin:ai-chat',
-      toolId: 'chat',
-      entry: 'builtin',
-      title: 'AI Chat',
-    });
-    const { container } = render(<ExtensionToolApp />);
-    expect(container.querySelector('.pet-chat-tool-host')).toBeTruthy();
-    expect(container.querySelector('iframe')).toBeNull();
-    expect(container.querySelector('.translation-tool-host')).toBeNull();
-    expect(container.querySelector('.inbox-tool-host')).toBeNull();
   });
 
   // Third-party payload: the origin-isolated sandbox iframe, never the

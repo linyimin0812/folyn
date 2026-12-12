@@ -29,19 +29,19 @@ export function ConsentModal() {
         className="bg-panel border border-brd rounded-lg p-4 max-w-md w-[90vw] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="text-[length:calc(var(--ui-font-size)+1px)] font-bold text-t1 mb-1">
+        <div className="text-[length:var(--fs-lead)] font-bold text-t1 mb-1">
           {t('settings:extensions.consent.title')}
         </div>
-        <div className="text-[length:calc(var(--ui-font-size)-2px)] text-t2 mb-3">
+        <div className="text-[length:var(--fs-desc)] text-t2 mb-3">
           {t('settings:extensions.consent.intro')} <span className="font-semibold text-t1">{consent.name}</span>。
         </div>
 
         <div className="bg-surf2 border border-brd2 rounded-md p-2.5 mb-3">
-          <div className="text-[11px] font-semibold text-t2 mb-1.5">{t('settings:extensions.consent.permissionsLabel')}</div>
+          <div className="text-[length:var(--fs-meta)] font-semibold text-t2 mb-1.5">{t('settings:extensions.consent.permissionsLabel')}</div>
           {consent.permissions.length === 0 ? (
-            <div className="text-[11px] text-t3">{t('settings:extensions.consent.noPermissions')}</div>
+            <div className="text-[length:var(--fs-meta)] text-t3">{t('settings:extensions.consent.noPermissions')}</div>
           ) : (
-            <ul className="text-[11px] text-t2 space-y-0.5 list-disc list-inside">
+            <ul className="text-[length:var(--fs-meta)] text-t2 space-y-0.5 list-disc list-inside">
               {consent.permissions.map((p) => (
                 <li key={p}>{p}</li>
               ))}
@@ -50,7 +50,7 @@ export function ConsentModal() {
         </div>
 
         <div className="bg-amber/10 border border-amber/40 rounded-md p-2.5 mb-3">
-          <div className="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed flex gap-1.5">
+          <div className="text-[length:var(--fs-meta)] text-amber-700 dark:text-amber-400 leading-relaxed flex gap-1.5">
             <TriangleAlert size={13} className="shrink-0 mt-0.5" />
             <span>{t('settings:extensions.consent.warning')}</span>
           </div>

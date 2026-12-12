@@ -2,6 +2,7 @@ import { isTauri } from '@/utils/platform';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useEditorStore } from '@/store/editorStore';
 import { useNavStore } from '@/store/navStore';
+import { useDocLinkHistory } from '@/store/docLinkHistory';
 
 // ponytail: a single document-level capture listener beats injecting a custom
 // `a` component into the markdown pipeline — one listener covers every
@@ -16,11 +17,12 @@ import { useNavStore } from '@/store/navStore';
  *  interceptor below and the email body preview. */
 export function openLinkByMode(href: string, linkText: string): void {
   if (/^https?:/i.test(href) && useAppearanceStore.getState().linkOpenMode === 'internal') {
+    const sourcePage = useNavStore.getState().currentPage;
     useEditorStore.getState().openWebTab(href, linkText);
     useEditorStore.setState({ activePanel: 'files' });
     // The click can come from a non-editor page (e.g. the activity timeline) —
     // switching the panel alone leaves the page covering the work area.
-    useNavStore.getState().setCurrentPage('editor');
+    useDocLinkHistory.getState().showOpenedTab(sourcePage, href);
     return;
   }
   void (async () => {

@@ -137,7 +137,7 @@ export function SourcesView({ workspaceControls = false }: { workspaceControls?:
             <option value="zh">{t('knowledge:language.zh')}</option>
             <option value="en">{t('knowledge:language.en')}</option>
           </select><span className="text-t3 text-[11px]">{t('knowledge:language.hint')}</span></label>
-          <div className="flex gap-2 items-center text-[12px] text-t2"><Toggle value={autoDraft} onChange={(value) => { if (!saving) setAutoDraft(value); }} /><span>{t('knowledge:sources.autoToggle')}</span></div>
+          <div className="flex gap-2 items-center text-[12px] text-t2"><Toggle label={t('knowledge:sources.autoToggle')} value={autoDraft} onChange={(value) => { if (!saving) setAutoDraft(value); }} /><span>{t('knowledge:sources.autoToggle')}</span></div>
         </>}
         <KnowledgeModelSelector value={pairDraft} disabled={saving || buildRunning} panelAlign="left" onChange={(value) => { if (!saving && !buildRunning) setPairDraft(value); }} />
         <div className="flex flex-wrap gap-3 items-center justify-between"><span className="text-[12px] text-t2">{t('knowledge:sources.scopeLabel')}</span><button className={BTN} disabled={saving} aria-expanded={showScope} onClick={() => setShowScope((v) => !v)}>{showScope ? t('knowledge:sources.collapseFiles') : t('knowledge:sources.pickFiles')}</button></div>

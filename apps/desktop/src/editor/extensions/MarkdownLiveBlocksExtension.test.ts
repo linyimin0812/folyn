@@ -6,6 +6,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { markdownLiveBlocksExtension, restoreContainerIndent, stripContainerIndent } from './MarkdownLiveBlocksExtension';
+import { markdownLivePreviewExtension } from './MarkdownLivePreviewExtension';
 
 // previewComponentMap (the container widget's component map) transitively
 // imports VaultImage → ExcalidrawPreview, whose @excalidraw import breaks
@@ -62,10 +63,10 @@ it('renders display and inline math outside the active source range', async () =
   expect(editor!.state.doc.toString()).toBe('# ' + prefix + doc.slice(2));
 });
 
-it('renders a rendered diagram as the blob img the dark-mode filter targets', async () => {
+it.each(['', ' width=300'])('sizes Mermaid from its container instead of the SVG viewBox (%s)', async (size) => {
   mermaidState.svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><path d="M0 0h120v40H0z"/></svg>';
   mermaidState.error = null;
-  const doc = '# Review\n\n```mermaid\ngraph TD; A-->B;\n```\n\nKeep reading.';
+  const doc = '# Review\n\n```mermaid' + size + '\ngraph TD; A-->B;\n```\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
       doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
@@ -77,7 +78,8 @@ it('renders a rendered diagram as the blob img the dark-mode filter targets', as
   const img = editor!.dom.querySelector<HTMLImageElement>('.cm-live-diagram');
   expect(img).not.toBeNull();
   expect(img!.getAttribute('src')).toMatch(/^blob:/);
-  expect(img!.getAttribute('width')).toBe('120');
+  expect(img!.hasAttribute('width')).toBe(false);
+  expect(img!.parentElement?.style.width).toBe(size ? '300px' : '');
   await act(async () => { editor!.dom.querySelector<HTMLButtonElement>('.cm-live-block-edit')!.click(); });
   expect(editor!.dom.querySelector('.cm-live-diagram')).toBeNull();
   expect(editor!.state.doc.toString()).toBe(doc);
@@ -113,6 +115,37 @@ it('uses the reading code layout and syntax highlighting until the source is ope
   expect(editor!.dom.querySelector('.cm-live-block-code')).toBeNull();
   expect(editor!.state.selection.main.head).toBe(doc.indexOf(' ```'));
   expect(editor!.state.doc.toString()).toBe(doc);
+});
+
+it.each(['js', ''])('keeps the clicked code block in place when the line above shrinks (%s)', async (language) => {
+  const doc = 'Intro\n\n```' + language + '\nfoo()\n\n```\n\nEnd';
+  await act(async () => {
+    editor = new EditorView({ parent: document.body, state: EditorState.create({
+      doc, selection: { anchor: doc.indexOf('\n\n') + 1 },
+      extensions: [markdown({ base: markdownLanguage }), markdownLivePreviewExtension('review.md'), markdownLiveBlocksExtension('review.md')],
+    }) });
+  });
+  const view = editor!;
+  const block = view.dom.querySelector<HTMLElement>('.cm-live-block-code')!;
+  expect(block.querySelectorAll('.code-ln')).toHaveLength(2);
+  vi.spyOn(block, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 600, 150));
+  await act(async () => {
+    block.querySelector<HTMLButtonElement>('.cm-live-block-edit')!.click();
+    const fence = view.dom.querySelector<HTMLElement>('.cm-live-code-start')!;
+    expect(Array.from(view.dom.querySelectorAll('[data-code-line]'), el => el.getAttribute('data-code-line'))).toEqual(['1', '2']);
+    vi.spyOn(fence, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 180, 600, 60));
+    vi.spyOn(view.scrollDOM, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 400));
+    vi.spyOn(view, 'scaleY', 'get').mockReturnValue(2);
+    view.scrollDOM.scrollTop = 100;
+    // jsdom has no layout. Run the handler at CM's post-measurement boundary.
+    const handleScroll = () => view.state.facet(EditorView.scrollHandler).some(handler =>
+      handler(view, view.state.selection.main, { x: 'nearest', y: 'nearest', xMargin: 5, yMargin: 5 }));
+    expect(handleScroll()).toBe(true);
+    expect(view.scrollDOM.scrollTop).toBe(90);
+    expect(handleScroll()).toBe(false);
+  });
+  expect(view.hasFocus).toBe(true);
+  expect(view.state.doc.toString()).toBe(doc);
 });
 
 it.each([

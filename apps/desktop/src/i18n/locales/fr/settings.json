@@ -1,13 +1,15 @@
 {
   "nav": {
-    "backToEditor": "Retour à l'éditeur"
+    "backToEditor": "Retour à l'éditeur",
+    "ariaLabel": "Navigation des réglages",
+    "search": "Rechercher un réglage",
+    "noResults": "Aucun réglage correspondant",
+    "skip": "Aller au contenu des réglages"
   },
   "groups": {
-    "general": "Général",
-    "editor": "Éditeur",
-    "ai": "IA",
-    "extensions": "Extensions",
-    "about": "À propos"
+    "workspace": "Espace de travail",
+    "integrations": "Intégrations",
+    "app": "Application"
   },
   "tabs": {
     "appearance": "Apparence",
@@ -20,13 +22,19 @@
     "pet": "Pet",
     "notifications": "Notifications",
     "extensions": "Extensions",
-    "storage": "Stockage et partage",
-    "about": "À propos",
-    "containers": "Conteneurs"
+    "storage": "Stockage"
   },
   "appearance": {
     "title": "Apparence",
     "description": "Ajuster le thème UI et l'affichage des polices",
+    "sections": {
+      "text": "Texte",
+      "panels": "Panneaux d’interface",
+      "fileTree": "Arborescence",
+      "system": "Système",
+      "fileTreeScope": "S’applique uniquement à l’arborescence et à la vue Git du vault actuel « {{vault}} ».",
+      "fileTreeScopeNone": "Une fois un vault ouvert, ces règles s’appliquent à son arborescence et à la vue Git."
+    },
     "theme": {
       "label": "Thème UI",
       "dark": "Sombre",
@@ -35,14 +43,21 @@
     },
     "fontSize": {
       "label": "Taille de police UI",
-      "compact": "12px (compact)",
-      "default": "14px (par défaut)",
-      "comfortable": "16px (confortable)"
+      "presets": {
+        "compact": "Compact",
+        "default": "Standard",
+        "comfortable": "Confortable"
+      },
+      "custom": "Taille personnalisée (px)"
     },
     "fontFamily": {
       "label": "Police d'interface",
       "description": "Police utilisée pour l'interface. Les caractères chinois utilisent la police système en repli.",
-      "system": "Système par défaut"
+      "system": "Système par défaut",
+      "options": {
+        "notoSansSC": "Noto Sans SC",
+        "lxgwWenkai": "LXGW WenKai"
+      }
     },
     "panels": {
       "ai": {
@@ -61,10 +76,6 @@
         "label": "Panneau Schedule",
         "description": "Entrée de la fonctionnalité Schedule (Plan My Day)"
       },
-      "daily": {
-        "label": "Panneau Notes quotidiennes",
-        "description": "Afficher l'entrée Calendrier et notes quotidiennes dans la barre latérale (désactiver désactive aussi ⌘D)"
-      },
       "activity": {
         "label": "Panneau d'activité",
         "description": "Collecte d'activité : chronologie, métriques, graphe d'entités et rapports"
@@ -79,7 +90,13 @@
       },
       "tray": {
         "label": "Afficher l'icône dans la barre",
-        "description": "Afficher l'icône dans la barre système ; clic pour le même menu d'actions rapides que le clic droit du pet"
+        "description": "Afficher l'icône dans la barre système ; clic pour le même menu d'actions rapides que le clic droit du pet",
+        "savedOn": "Icône de barre d’état affichée",
+        "savedOff": "Icône de barre d’état masquée"
+      },
+      "translation": {
+        "label": "Panneau de traduction",
+        "description": "Traduction en deux colonnes (original → traduction), modèle de traduction optionnel"
       }
     },
     "excludePatterns": {
@@ -87,7 +104,37 @@
       "description": "Les fichiers/dossiers correspondants sont masqués dans l'arborescence. Prend en charge * et ?.",
       "add": "Ajouter",
       "prompt": "Saisir un motif de filtre (prend en charge * et ?)",
-      "empty": "Aucune règle de filtre"
+      "empty": "Aucune règle de filtre",
+      "delete": "Supprimer la règle {{pattern}}"
+    }
+  },
+  "editor": {
+    "title": "Éditeur",
+    "description": "Configurer le comportement et les options d'affichage de l'éditeur",
+    "font": {
+      "label": "Police de l'éditeur"
+    },
+    "fontSize": {
+      "label": "Taille de police"
+    },
+    "tabSize": {
+      "2": "2 espaces",
+      "4": "4 espaces",
+      "label": "Taille de tabulation"
+    },
+    "showLineNumbers": {
+      "label": "Afficher les numéros de ligne",
+      "description": "Numéros de ligne à gauche de l'éditeur"
+    },
+    "autoSave": {
+      "label": "Enregistrement auto",
+      "description": "Enregistrer le document courant toutes les 5s"
+    },
+    "linkOpenMode": {
+      "label": "Mode d'ouverture des liens",
+      "description": "Comportement par défaut au clic sur un lien",
+      "external": "Navigateur externe",
+      "internal": "Ouvrir dans l'app"
     },
     "codeTheme": {
       "label": "Thème de coloration du code",
@@ -127,35 +174,6 @@
       "tomorrow-night-bright": "Tomorrow Night Bright"
     }
   },
-  "editor": {
-    "title": "Éditeur",
-    "description": "Configurer le comportement et les options d'affichage de l'éditeur",
-    "font": {
-      "label": "Police de l'éditeur"
-    },
-    "fontSize": {
-      "label": "Taille de police"
-    },
-    "tabSize": {
-      "2": "2 espaces",
-      "4": "4 espaces",
-      "label": "Taille de tabulation"
-    },
-    "showLineNumbers": {
-      "label": "Afficher les numéros de ligne",
-      "description": "Numéros de ligne à gauche de l'éditeur"
-    },
-    "autoSave": {
-      "label": "Enregistrement auto",
-      "description": "Enregistrer le document courant toutes les 5s"
-    },
-    "linkOpenMode": {
-      "label": "Mode d'ouverture des liens",
-      "description": "Comportement par défaut au clic sur un lien",
-      "external": "Navigateur externe",
-      "internal": "Ouvrir dans l'app"
-    }
-  },
   "shortcuts": {
     "title": "Raccourcis",
     "description": "Cliquer un champ pour réenregistrer ; appuyer sur une nouvelle combinaison pour modifier",
@@ -173,14 +191,29 @@
       "link": "Insérer un lien",
       "togglePetPanel": "Ouvrir le panneau du pet",
       "presentationMode": "Mode présentation",
-      "cycleViewMode": "Changer de mode d’affichage"
+      "cycleViewMode": "Changer de mode d’affichage",
+      "previewZoomIn": "Agrandir l’aperçu",
+      "previewZoomOut": "Réduire l’aperçu",
+      "previewZoomReset": "Réinitialiser le zoom de l’aperçu"
     },
     "appItems": {
       "focusMode": "Basculer le mode concentration",
       "globalSearch": "Rechercher dans les fichiers",
       "commandPalette": "Palette de commandes",
-      "schedule": "Aller à l’agenda",
       "selectAll": "Tout sélectionner"
+    },
+    "sections": {
+      "fixed": "Raccourcis fixes"
+    },
+    "fixedHint": "Gérés par le menu système ; non modifiables pour l’instant.",
+    "resetConfirm": "Cliquez à nouveau pour confirmer",
+    "resetDone": "Raccourcis réinitialisés",
+    "undo": "Annuler",
+    "groups": {
+      "editing": "Édition",
+      "viewing": "Affichage",
+      "global": "Global",
+      "other": "Autres"
     }
   },
   "cli": {
@@ -200,7 +233,10 @@
       "label": "Chemin du CLI",
       "detect": "Détecter",
       "detectTitle": "Auto-détecter le chemin",
-      "hint": "Chemin ou nom de commande de l'exécutable ; cliquer « Détecter » pour rechercher"
+      "hint": "Chemin ou nom de commande de l'exécutable ; cliquer « Détecter » pour rechercher",
+      "cannotRun": "Détection impossible : {{error}}",
+      "detected": "Détecté : {{path}}",
+      "notInstalled": "Non installé"
     },
     "settingsFile": {
       "title": "Ouvrir le fichier de config de cet adaptateur dans l'éditeur Folyn",
@@ -219,6 +255,9 @@
     "usage": {
       "title": "Utilisation",
       "description": "Les outils IA éditent les documents en appelant un CLI local (ex. Claude Code). Assurez-vous que le CLI correspondant est installé. Les modifications sont affichées en diff puis appliquées après confirmation."
+    },
+    "result": {
+      "copy": "Copier le résultat"
     }
   },
   "scriptRuntime": {
@@ -233,7 +272,10 @@
       "success": "OK",
       "exitCode": "Code de sortie {{code}}",
       "cannotRun": "Non exécutable : {{error}}"
-    }
+    },
+    "detectCannotRun": "Détection impossible : {{error}}",
+    "detectDetected": "Détecté : {{path}}",
+    "detectNotInstalled": "Non installé"
   },
   "models": {
     "title": "Services de modèles",
@@ -446,254 +488,6 @@
       "copy": "Échec de l'écriture dans le presse-papiers."
     }
   },
-  "about": {
-    "tagline": "v0.1.0-alpha · Éditeur Markdown local-first",
-    "groups": {
-      "capabilities": "Capacités",
-      "architecture": "Architecture et implémentation",
-      "developer": "Développement et contribution"
-    },
-    "description": "Construit sur Tauri 2 + React + CodeMirror 6, Folyn est un éditeur Markdown local-first. Il intègre le chat IA, le pet de bureau, le système de extensions, les diagrammes ER, la gestion du calendrier et les outils CLI — vos données restent sur votre appareil en Markdown standard, sans lock-in.",
-    "philosophy": {
-      "label": "Philosophie",
-      "localFirst": "Local-first — vos notes vous appartiennent. Tous les documents sont stockés comme de simples fichiers Markdown sur votre système de fichiers local, sans compte cloud, utilisables hors ligne, libres à migrer. Le système Vault supporte des backends plug-and-play via la couche d'abstraction vault-provider, mais la propriété des données reste toujours vôtre.",
-      "openFormat": "Format ouvert — sans lock-in. Folyn utilise le Markdown standard comme seul format de stockage, traité par le pipeline remark/rehype pour GFM et directives personnalisées. N'importe quel éditeur de texte peut ouvrir vos notes ; export HTML en local ou hébergé sur stockage distant à tout moment ; après désinstallation de Folyn, vos données restent entièrement lisibles.",
-      "extensible": "Extensible — ouvert de bout en bout, du noyau de l'éditeur aux backends de stockage. Le micronoyau + le SDK de extensions supporte 13 directives de conteneur (callout, tabs, mermaid, etc.) et les extensions tiers ; l'abstraction de l'adaptateur CLI rend 6 outils IA (Claude Code, Codex, Gemini, Opencode, Pi, Qoder) plug-and-play ; pnpm workspaces laisse container-extensions, vault-provider, cli-adapter, extension-host et extension-sdk évoluer comme des packages indépendants.",
-      "privacy": "Confidentialité d'abord — le chat IA et la génération de code passent par les outils CLI locaux ; vos clés API et le contenu des conversations ne touchent jamais les serveurs de Folyn. La politique CSP et la couche sandbox des extensions offrent une défense en profondeur, avec les couches trusted et sandbox exécutées séparément ; les extensions tiers tournent sous permissions restreintes."
-    },
-    "features": {
-      "label": "Fonctionnalités",
-      "localFirst": {
-        "title": "Local-first",
-        "description": "Les données vivent entièrement sur votre appareil, avec des backends plug-and-play : système de fichiers local, GitHub"
-      },
-      "openFormat": {
-        "title": "Format ouvert",
-        "description": "Fichiers Markdown simples, sans lock-in — export Markdown ou HTML à tout moment"
-      },
-      "ai": {
-        "title": "Assisté par IA",
-        "description": "Panneau IA latéral intégré qui discute avec les outils CLI comme Claude Code pour l'aide à l'écriture, le codegen et la révision de diffs"
-      },
-      "extensions": {
-        "title": "Écosystème de extensions",
-        "description": "Micronoyau + SDK de extensions — supporte les directives de conteneur (callout, tabs, etc.) et les extensions tiers"
-      },
-      "pet": {
-        "title": "Pet de bureau",
-        "description": "Compagnon de bureau optionnel qui vous tient compagnie pendant que vous écrivez"
-      },
-      "builtInTools": {
-        "title": "Outils intégrés",
-        "description": "Diagrammes ER (DBML), calendrier, CLI, modèles de fichiers, saisie vocale — prêts à l'emploi"
-      }
-    },
-    "highlights": {
-      "label": "Points forts",
-      "items": {
-        "editor": {
-          "title": "Édition Markdown",
-          "description": "CodeMirror 6 avec coloration syntaxique, GFM, directives remark et commandes slash"
-        },
-        "preview": {
-          "title": "Aperçu en direct",
-          "description": "Rendu Markdown en temps réel, coloration de code (highlight.js), directives de conteneur"
-        },
-        "vault": {
-          "title": "Système Vault",
-          "description": "Gestion de documents local-first avec backends de stockage plug-and-play (local, GitHub, WebDAV, S3)"
-        },
-        "containerExtensions": {
-          "title": "Extensions de conteneur",
-          "description": "Système de directives extensible (:::callout, :::tabs, etc.) avec insertion par menu slash"
-        },
-        "export": {
-          "title": "Export multi-format",
-          "description": "Export Markdown ou HTML"
-        },
-        "crossPlatform": {
-          "title": "Multiplateforme",
-          "description": "Basé sur Tauri 2 — tourne sur macOS, Windows et Linux"
-        },
-        "themes": {
-          "title": "Thèmes et apparence",
-          "description": "Clair / Sombre / Système, police configurable, taille de police, barre d'état, visibilité du panneau IA"
-        },
-        "shortcuts": {
-          "title": "Raccourcis personnalisés",
-          "description": "Enregistrer, Gras, Italique, etc. tous remappables, avec un hotkey vocal global"
-        },
-        "i18n": {
-          "title": "Internationalisation",
-          "description": "i18next supporte zh, en, ja, de, fr, es — suit la langue du système"
-        }
-      }
-    },
-    "architecture": {
-      "label": "Couches d'architecture",
-      "description": "Folyn utilise une architecture en couches propre — du shell Tauri à l'adaptateur IA en haut, chaque couche a une seule responsabilité et peut évoluer indépendamment. pnpm workspaces package chaque capacité fondamentale pour réutilisation et tests.",
-      "layers": {
-        "shell": {
-          "name": "Shell",
-          "tech": "Tauri 2 (Rust)",
-          "description": "Shell de l'app desktop — fenêtres, barre système, accès au système de fichiers, presse-papiers, notifications natives"
-        },
-        "frontend": {
-          "name": "Frontend",
-          "tech": "React 18 + Vite 6 + TypeScript",
-          "description": "Rendu UI — shell basé composants, éditeur, panneau IA, barre latérale, réglages"
-        },
-        "editor": {
-          "name": "Éditeur",
-          "tech": "CodeMirror 6",
-          "description": "Noyau d'édition — extensions pour la syntaxe Markdown, GFM, commandes slash, autocomplétion"
-        },
-        "markdown": {
-          "name": "Pipeline Markdown",
-          "tech": "unified / remark / rehype",
-          "description": "Pipeline de parsing et rendu — GFM, directives de conteneur, coloration de code, scroll synchronisé"
-        },
-        "state": {
-          "name": "État",
-          "tech": "Zustand 5",
-          "description": "État léger — stores séparés pour appearance, editorPrefs, prefs, nav, vault"
-        },
-        "styling": {
-          "name": "Styling",
-          "tech": "Tailwind CSS 3",
-          "description": "CSS atomique — combiné aux variables CSS pour le changement de thème et le contrôle de taille de police"
-        },
-        "extensions": {
-          "name": "Système de extensions",
-          "tech": "extension-host + extension-sdk",
-          "description": "Micronoyau — couches trusted et sandbox exécutées séparément ; directives de conteneur + extensions tierces"
-        },
-        "storage": {
-          "name": "Abstraction de stockage",
-          "tech": "vault-provider",
-          "description": "Gestionnaire Vault + interface Provider — backends plug-and-play (FS local, GitHub, etc.)"
-        },
-        "ai": {
-          "name": "Adaptateurs IA",
-          "tech": "cli-adapter",
-          "description": "Abstraction CLI — accès unifié à Claude Code, Codex, Gemini, Opencode, Pi, Qoder"
-        }
-      }
-    },
-    "projectStructure": {
-      "label": "Structure du projet",
-      "description": "Folyn est un monorepo pnpm — l'app desktop, l'adaptateur CLI, les extensions de conteneur, le Vault Provider et le Extension Host/SDK sont chacun des packages indépendants.",
-      "tree": "folyn/\n├── apps/\n│   └── desktop/              # App desktop Tauri\n│       ├── src/              # Frontend React\n│       │   ├── components/   # Composants UI (shell, éditeur, IA, sidebar, etc.)\n│       │   ├── editor/       # Extensions CodeMirror\n│       │   ├── hooks/        # Hooks React\n│       │   ├── store/        # Stores Zustand\n│       │   └── utils/        # Modules utilitaires\n│       └── src-tauri/        # Backend Rust (commandes Tauri)\n├── packages/\n│   ├── cli-adapter/          # Abstraction de l'adaptateur CLI IA (Claude/Codex/Gemini/Opencode/Pi/Qoder)\n│   ├── container-extensions/    # Extensions de directives de conteneur Markdown (13)\n│   ├── vault-provider/       # Abstraction du provider de stockage Vault\n│   ├── extension-host/         # Runtime de l'hôte de extensions\n│   ├── extension-sdk/          # SDK de développement de extensions\n│   └── create-folyn-extension/ # Outil de scaffold\n├── package.json\n├── pnpm-workspace.yaml\n└── tsconfig.base.json"
-    },
-    "storageBackends": {
-      "label": "Backends de stockage",
-      "description": "Le système Vault supporte des backends plug-and-play via la couche d'abstraction vault-provider. Le système de fichiers local et GitHub sont intégrés ; WebDAV et S3 peuvent être ajoutés en implémentant l'interface Provider.",
-      "items": {
-        "localFs": {
-          "title": "Système de fichiers local",
-          "description": "Stockage par défaut — tauriProvider lit/écrit les fichiers Markdown locaux directement"
-        },
-        "github": {
-          "title": "Dépôt GitHub",
-          "description": "githubProvider synchronise avec un dépôt GitHub avec versioning et historique automatiques"
-        },
-        "s3": {
-          "title": "Compatible S3 (extensible)",
-          "description": "Implémentez l'interface Provider pour utiliser S3 / MinIO / R2, avec chiffrement de bout en bout"
-        }
-      }
-    },
-    "aiIntegration": {
-      "label": "Intégration IA",
-      "description": "Via l'abstraction cli-adapter, Folyn supporte uniformément 6 outils IA basés sur CLI. Après avoir configuré le chemin du CLI dans Réglages → Model Services, utilisez le panneau latéral pour discuter, générer du texte, appliquer des éditions de code et réviser les diffs. Les clés API et le contenu des conversations ne circulent qu'entre l'outil CLI local et le service IA correspondant — jamais par les serveurs de Folyn.",
-      "adapters": {
-        "label": "Adaptateurs CLI intégrés",
-        "items": {
-          "claudeCode": {
-            "name": "Claude Code",
-            "description": "CLI officiel d'Anthropic — chat, codegen, édition de fichiers, révision de diffs"
-          },
-          "codex": {
-            "name": "Codex CLI",
-            "description": "CLI d'OpenAI Codex — génération de code et refactoring"
-          },
-          "gemini": {
-            "name": "Gemini CLI",
-            "description": "CLI de Google Gemini — chat multimodal et génération"
-          },
-          "opencode": {
-            "name": "Opencode",
-            "description": "CLI IA open-source — basculement multi-backend"
-          },
-          "pi": {
-            "name": "Pi CLI",
-            "description": "CLI d'Inflection Pi — collaboration conversationnelle"
-          },
-          "qoder": {
-            "name": "Qoder",
-            "description": "CLI de Qoder — génération et édition de code"
-          }
-        }
-      }
-    },
-    "extensionSystem": {
-      "label": "Système de extensions",
-      "description": "Architecture micronoyau + SDK de extensions. Les extensions sont divisés en couche Trusted (appelle les capacités de l'hôte directement) et couche Sandbox (tourne sous permissions restreintes) — chargés par le runtime extension-host. Les extensions tiers peuvent être scaffoldisés rapidement via create-folyn-extension.",
-      "tiers": {
-        "label": "Couches d'exécution",
-        "trusted": {
-          "name": "Couche Trusted",
-          "description": "Appelle les capacités de l'hôte directement — pour les extensions intégrés ou de confiance qui nécessitent système de fichiers, réseau ou APIs natives"
-        },
-        "sandbox": {
-          "name": "Couche Sandbox",
-          "description": "Tourne sous permissions restreintes — extension-sdk expose une API à liste blanche, pour les extensions tiers"
-        }
-      },
-      "containerExtensions": {
-        "label": "Extensions de directives de conteneur (14)",
-        "list": "AiResult · Button · Callout · Card · Collapsible · FilePreview · Graphviz · Grid · Mermaid · PlantUml · StatusTag · Steps · Tabs · Timeline"
-      }
-    },
-    "fileTypeSupport": {
-      "label": "Support de types de fichiers",
-      "description": "Enregistrés via HandlerRegistry, Folyn peut prévisualiser et éditer plus de 15 types de fichiers.",
-      "items": "Markdown · Code · CSV · JSON · HTML · Image · DBML (diagramme ER) · Mermaid · Graphviz · PlantUML · Drawio · Excalidraw · Mindmap (markmap) · Docs Office"
-    },
-    "techStack": {
-      "label": "Stack technique",
-      "items": "Tauri 2 · React 18 · CodeMirror 6 · unified / remark · Zustand 5 · Tailwind 3 · pnpm workspaces"
-    },
-    "quickStart": {
-      "label": "Démarrage rapide",
-      "prerequisites": "Prérequis : Node.js ≥ 20 · pnpm ≥ 9 · Rust latest stable · dépendances système Tauri 2 (voir v2.tauri.app/start/prerequisites)",
-      "install": "Installer les dépendances",
-      "dev": "Lancer dev (frontend + fenêtre Tauri)",
-      "build": "Builder l'app desktop",
-      "buildFrontend": "Builder le frontend uniquement"
-    },
-    "configuration": {
-      "label": "Configuration",
-      "description": "Tous les réglages sont accessibles depuis la page Réglages dans l'app, groupés en trois catégories :",
-      "groups": {
-        "general": {
-          "name": "Général",
-          "items": "Appearance, Editor, Shortcuts, File templates, Pet, Notifications, Extensions, CSP, Storage & sharing"
-        },
-        "ai": {
-          "name": "IA",
-          "items": "CLI tools, Model services, Voice input"
-        },
-        "about": {
-          "name": "About",
-          "items": "Cette page"
-        }
-      }
-    },
-    "license": "Licence MIT",
-    "viewOnGithub": "Voir sur GitHub",
-    "reportIssue": "Signaler un problème"
-  },
   "extensions": {
     "title": "Extensions",
     "description": "Installer, approuver, activer ou désinstaller des extensions tiers (micro-noyau + SDK extension)",
@@ -754,8 +548,21 @@
       "installing": "Installation…",
       "refresh": "Actualiser",
       "refreshing": "Chargement…",
-      "empty": "Aucune extension disponible dans la boutique"
-    }
+      "empty": "Aucune extension disponible dans la boutique",
+      "error": "Échec du chargement du store",
+      "installFromUrl": "Installer depuis une URL",
+      "urlPlaceholder": "Collez le lien direct du zip de release github.com…"
+    },
+    "builtin": "Intégré",
+    "searchPlaceholder": "Rechercher par nom, ID ou description",
+    "filters": {
+      "all": "Toutes",
+      "active": "Actives",
+      "inactive": "Inactives",
+      "attention": "À vérifier"
+    },
+    "noResults": "Aucune extension correspondante",
+    "clearFilters": "Effacer les filtres"
   },
   "voice": {
     "title": "Saisie vocale",
@@ -818,15 +625,27 @@
   },
   "templates": {
     "title": "Modèles de fichiers",
-    "description": "Configurer le modèle par défaut pour les nouveaux fichiers par extension. Variables : {{title}}, {{filename}}, {{date}}, {{ext}}",
-    "empty": "(vide)",
-    "emptyState": "Aucun modèle configuré",
-    "deleteTitle": "Supprimer le modèle",
+    "description": "Contenu par défaut des nouveaux fichiers, par extension.",
+    "scopeNote": "S’applique à tous les vaults. Supprimer un modèle intégré réactive celui de l’extension.",
+    "builtinGroup": "Intégrés",
+    "customGroup": "Personnalisés",
+    "emptyValue": "Modèle vide",
+    "emptyState": "Aucun modèle",
+    "lineCount": "{{count}} lignes",
+    "lineCountOne": "1 ligne",
+    "deleteLabel": "Supprimer le modèle .{{ext}}",
+    "listLabel": "Liste des modèles",
+    "editTitle": "Modifier le modèle",
+    "autosaved": "Enregistré auto.",
+    "placeholders": "Insérer une variable",
+    "restoreDefault": "Rétablir l’intégré",
+    "extPlaceholder": "extension, ex. csv",
+    "extInvalid": "Minuscules, chiffres, - et _ uniquement",
+    "extExists": "Cette extension a déjà un modèle — ouvert",
+    "deleted": "Modèle .{{ext}} supprimé",
+    "undo": "Annuler",
     "add": "Ajouter un modèle",
-    "editTitle": "Éditer le modèle",
-    "save": "Enregistrer",
-    "cancel": "Annuler",
-    "extPlaceholder": "ext"
+    "editorLabel": "Contenu du modèle .{{ext}}"
   },
   "pet": {
     "title": "Pet",
@@ -874,7 +693,9 @@
       "copy": "Copier curl",
       "copied": "Copié",
       "test": "Tester",
-      "testing": "Envoyé"
+      "testing": "Envoyé",
+      "doc": "Voir la doc de l’API",
+      "docClose": "Fermer"
     },
     "templates": {
       "title": "Style de bulle",
@@ -1036,7 +857,12 @@
       "imageMenuDesc": "Téléverse l'image actuelle directement vers l'hébergement d'images cloud et renvoie un lien public direct",
       "fileMenu": "Téléverser le fichier source vers le cloud",
       "fileMenuDesc": "Téléverse le fichier actuel directement vers le cloud et renvoie un lien public direct"
-    }
+    },
+    "empty": {
+      "title": "Aucun fournisseur de stockage disponible",
+      "description": "Installez une extension de stockage ou redémarrez l’application pour charger R2 / Qiniu / OSS intégrés."
+    },
+    "fallbackNotice": "Le fournisseur choisi n’existe plus ; celui par défaut est affiché."
   },
   "containers": {
     "title": "Directives de conteneur",

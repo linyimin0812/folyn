@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/v2/tooling/cli/schema.json",
   "identifier": "pet-panel",
-  "description": "Capabilities for the desktop pet quick-action panel window (launcher grid + embedded AI chat). The embedded chat self-hosts a CliAdapter that spawns the `claude` CLI via the shell plugin with a neutral workingDir under appData, so the panel needs its own shell + fs grant (ACL permissions are per-window-label; the main window's grant does NOT extend here). The panel search's path mode (PRD 11-28-open-external-path) resolves typed absolute paths in-realm — stat for the ✓/✗ status row and readDir for completions — so the grant carries fs:allow-stat / fs:allow-read-dir and an unrestricted fs:scope (subsumes the former appdata-recursive scope; the open itself still routes cross-window to openExternalPaths in the main window).",
+  "description": "Capabilities for the desktop pet quick-action panel window (uTools-style launcher + unified search). All window mutation (show/hide/position/size) goes through custom `pet_panel_*` invoke commands which bypass the ACL; the panel only needs event access (listen for the main window's broadcasts) plus fs. The search's path mode (PRD 11-28-open-external-path) resolves typed absolute paths in-realm — stat for the ✓/✗ status row and readDir for completions — and the panel persists its own store slices (position, width, recents, pins) to ~/.folyn/storage through storageClient (exists/mkdir/write-text-file). The grant therefore carries those commands plus an unrestricted fs:scope; the open itself still routes cross-window to openExternalPaths in the main window.",
   "windows": ["pet-panel"],
   "permissions": [
     "core:default",
@@ -17,100 +17,6 @@
     "core:window:allow-is-maximized",
     "core:event:allow-emit",
     "core:event:allow-listen",
-    {
-      "identifier": "shell:allow-spawn",
-      "allow": [
-        {
-          "name": "claude-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "codex-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "qoder-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "qoder-cli-cn",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "opencode-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "gemini-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "pi-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "win-detect",
-          "cmd": "cmd.exe",
-          "args": true
-        }
-      ]
-    },
-    {
-      "identifier": "shell:allow-execute",
-      "allow": [
-        {
-          "name": "claude-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "codex-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "qoder-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "qoder-cli-cn",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "opencode-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "gemini-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "pi-cli",
-          "cmd": "/bin/sh",
-          "args": true
-        },
-        {
-          "name": "win-detect",
-          "cmd": "cmd.exe",
-          "args": true
-        }
-      ]
-    },
-    "shell:allow-stdin-write",
-    "shell:allow-kill",
-    "dialog:allow-confirm",
-    "clipboard-manager:allow-write-text",
     "opener:default",
     "fs:allow-mkdir",
     "fs:allow-exists",

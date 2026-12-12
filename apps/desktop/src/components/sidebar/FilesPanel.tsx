@@ -52,6 +52,10 @@ export function FilesPanel(): React.JSX.Element {
   const pinnedPaths = useVaultStore((state) => state.pinnedPaths);
   const togglePin = useVaultStore((state) => state.togglePin);
 
+  const externalFolders = useExternalFolderStore((state) => state.folders);
+  const externalFiles = useExternalFileStore((state) => state.files);
+  const hasExternals = externalFolders.length > 0 || externalFiles.length > 0;
+
   const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
   const isCompact = width < 260;
@@ -536,7 +540,13 @@ export function FilesPanel(): React.JSX.Element {
           tree's scroll container so it never scrolls away with a long tree.
           Own scroll when the external tree is huge; the section header is
           sticky inside this container. Hidden when nothing is registered. */}
-      <div className="shrink-0 max-h-[45%] overflow-y-auto [scrollbar-width:none] hover:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-0 [&:hover::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-t4 [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar-track]:bg-transparent">
+      {/* The hairlines live on the pinned scroll container, not on the
+          section inside it, so they stay put while the external list scrolls
+          (the top one divides search from externals, the bottom one divides
+          externals from the vault tree). */}
+      <div
+        className={`flex shrink-0 flex-col ${hasExternals ? 'mt-1 max-h-[45%] border-y border-brd bg-surf' : ''}`}
+      >
         <ExternalSection onExternalDragStart={handleExternalMouseDown} />
       </div>
 

@@ -262,7 +262,7 @@ export function BubbleTemplateAIChatModal({
     // only an attachment is sent). The actual prompt sent to rig wraps the
     // HTML so the AI sees "adapt this HTML" rather than a raw blob; for
     // images, the text is sent as-is and the image travels as a separate
-    // content block via `images`. Mirrors PetChat's split (visible text ≠
+    // content block via `images`. Mirrors AiPanel's split (visible text ≠
     // what the backend receives).
     const visibleContent = userText
       || (pending?.kind === 'html'
@@ -389,7 +389,7 @@ export function BubbleTemplateAIChatModal({
 
   const attachmentsRow = pending ? (
     <div className="flex flex-wrap gap-1.5 mb-2">
-      <div className="flex items-center gap-1 py-0.5 px-1.5 bg-surf border border-brd rounded-md text-[11px] text-t2 max-w-[200px]">
+      <div className="flex items-center gap-1 py-0.5 px-1.5 bg-surf border border-brd rounded-md text-[length:var(--fs-meta)] text-t2 max-w-[200px]">
         {pending.kind === 'image' && pending.previewUrl ? (
           <img src={pending.previewUrl} alt="" className="w-5 h-5 object-cover rounded-sm" />
         ) : null}
@@ -461,7 +461,7 @@ export function BubbleTemplateAIChatModal({
               {t('settings:pet.templates.ai.title')}
             </h2>
             <select
-              className="text-[11px] bg-surf2 border border-brd rounded px-1.5 py-1.5 min-w-0 max-w-[220px] truncate disabled:opacity-40"
+              className="text-[length:var(--fs-meta)] bg-surf2 border border-brd rounded px-1.5 py-1.5 min-w-0 max-w-[220px] truncate disabled:opacity-40"
               value={sessionId ?? ''}
               onChange={(e) => switchSession(e.target.value)}
               disabled={streaming || !loaded}
@@ -483,7 +483,7 @@ export function BubbleTemplateAIChatModal({
               aria-label={t('settings:pet.templates.ai.newSession')}
             ><Plus className="w-[14px] h-[14px]" /></button>
             <button
-              className={`px-1 disabled:opacity-40 ${confirmingDelete ? 'text-[#e53935] hover:text-[#e53935] text-[11px]' : 'text-t3 hover:text-t1'}`}
+              className={`px-1 disabled:opacity-40 ${confirmingDelete ? 'text-[var(--red)] hover:text-[var(--red)] text-[length:var(--fs-meta)]' : 'text-t3 hover:text-t1'}`}
               onClick={handleClear}
               disabled={streaming || (activeMessages.length === 0 && sessions.length === 1)}
               title={t('settings:pet.templates.ai.clear')}
@@ -498,13 +498,13 @@ export function BubbleTemplateAIChatModal({
         </div>
         {unconfigured ? (
           <div className="flex-1 flex items-center justify-center px-6 text-center">
-            <div className="text-[12px] text-t3">
+            <div className="text-[length:var(--fs-desc)] text-t3">
               {t('settings:pet.templates.ai.unconfigured')}
             </div>
           </div>
         ) : !loaded ? (
           <div className="flex-1 flex items-center justify-center">
-            <div className="text-[12px] text-t3">{t('settings:pet.templates.ai.loading')}</div>
+            <div className="text-[length:var(--fs-desc)] text-t3">{t('settings:pet.templates.ai.loading')}</div>
           </div>
         ) : (
           <>
@@ -518,7 +518,7 @@ export function BubbleTemplateAIChatModal({
               />
             </div>
             {error && (
-              <div className="px-5 py-1.5 text-[11px] text-[#e53935] border-t border-brd">
+              <div className="px-5 py-1.5 text-[length:var(--fs-meta)] text-[var(--red)] border-t border-brd">
                 {error}
               </div>
             )}

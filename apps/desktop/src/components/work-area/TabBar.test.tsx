@@ -1,7 +1,13 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, renderHook, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { TabBar } from './TabBar';
-import type { FileTab } from '@/store/editorStore';
+import { useEditorStore, type FileTab } from '@/store/editorStore';
+import { useNavStore } from '@/store/navStore';
+import { useAppearanceStore } from '@/store/appearanceStore';
+import { bindDocLinkHistory, useDocLinkHistory } from '@/store/docLinkHistory';
+import { useExtensionPageStore } from '@/store/extensionPageStore';
+import { openLinkByMode } from '@/services/externalLinks';
+import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts';
 
 vi.mock('@/components/file-types/web/WebViewer', () => ({
   hideWebviewsForOverlay: vi.fn(),
@@ -35,6 +41,77 @@ function openPanel() {
 }
 
 afterEach(() => cleanup());
+
+describe('TabBar extension navigation', () => {
+  function renderHistoryTabs() {
+    const { tabs, activeTabId, mruOrder } = useEditorStore.getState();
+    return render(<TabBar tabs={tabs} activeTabId={activeTabId} mruOrder={mruOrder}
+      onSelectTab={vi.fn()} onCloseTab={vi.fn()} onCloseOthers={vi.fn()} onTogglePin={vi.fn()} />);
+  }
+
+  const page = 'ext:reader.feed';
+  const url = 'https://example.com/article';
+  beforeEach(() => {
+    useEditorStore.setState({ tabs: [], activeTabId: null });
+    const stop = bindDocLinkHistory();
+    const { linkOpenMode } = useAppearanceStore.getState();
+    useAppearanceStore.setState({ linkOpenMode: 'internal' });
+    useExtensionPageStore.getState().register({ id: page, title: 'Feed', icon: null, component: () => null, order: 1 });
+    useNavStore.getState().setCurrentPage(page);
+    useDocLinkHistory.setState({ trails: {} });
+    return () => {
+      stop();
+      useNavStore.setState({ currentPage: 'editor' });
+      useEditorStore.setState({ tabs: [], activeTabId: null });
+      useAppearanceStore.setState({ linkOpenMode });
+      useExtensionPageStore.getState().unregister(page);
+      useDocLinkHistory.setState({ trails: {} });
+    };
+  });
+
+  it('names the extension on Back and returns to it without closing the web tab', () => {
+    openLinkByMode(url, 'Article');
+    renderHistoryTabs();
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    const back = screen.getByRole('button', { name: /后退.*Feed/ });
+    const forward = screen.getByRole('button', { name: /前进/ });
+    const strip = screen.getByText('Article').closest('[data-tab-id]')!.parentElement!;
+    expect(strip.previousElementSibling).toBe(back.parentElement);
+    expect(forward.parentElement).toBe(back.parentElement);
+    fireEvent.click(back);
+    expect(useNavStore.getState().currentPage).toBe(page);
+    expect(useEditorStore.getState().activeTabId).toBe('web:' + url);
+    expect(useEditorStore.getState().tabs).toHaveLength(1);
+  });
+
+  it('drops the return destination on tab close or extension deactivation', () => {
+    openLinkByMode(url, 'Article');
+    useEditorStore.setState({ tabs: [], activeTabId: null });
+    openLinkByMode(url, 'Article');
+    renderHistoryTabs();
+    const back = () => screen.getByRole<HTMLButtonElement>('button', { name: /后退/ });
+    expect(back().disabled).toBe(true);
+    act(() => {
+      useNavStore.getState().setCurrentPage(page);
+      openLinkByMode(url, 'Article');
+    });
+    expect(back().disabled).toBe(false);
+    act(() => useExtensionPageStore.getState().unregister(page));
+    expect(back().disabled).toBe(true);
+  });
+
+  it('returns from a Markdown tab with the history shortcut or mouse side button', () => {
+    renderHook(() => useGlobalShortcuts());
+    const doc = tab('doc', 'doc.md');
+    useEditorStore.setState({ tabs: [doc], activeTabId: doc.id });
+    useDocLinkHistory.getState().showOpenedTab(page, doc.path);
+    fireEvent.keyDown(document.body, { metaKey: true, key: '[' });
+    expect(useNavStore.getState().currentPage).toBe(page);
+    useDocLinkHistory.getState().showOpenedTab(page, doc.path);
+    fireEvent.mouseUp(document.body, { button: 3 });
+    expect(useNavStore.getState().currentPage).toBe(page);
+  });
+});
 
 describe('TabBar tab list panel', () => {
   it('opens the in-editor panel from the dropdown icon', () => {

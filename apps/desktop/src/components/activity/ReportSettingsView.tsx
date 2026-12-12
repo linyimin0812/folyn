@@ -84,7 +84,7 @@ export function ReportSettingsView() {
             <span className="block text-[13px] text-t1">{t('activity:reportSettings.notifyLabel')}</span>
             <span className="block text-[11px] text-t3">{t('activity:reportSettings.notifyDescription')}</span>
           </div>
-          <Toggle value={notifyPet} onChange={(v) => setNotifyPet(v)} />
+          <Toggle label={t('activity:reportSettings.notifyLabel')} value={notifyPet} onChange={(v) => setNotifyPet(v)} />
         </div>
       </div>
 

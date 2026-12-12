@@ -50,7 +50,7 @@ export function ModelAvatar({ id }: { id: string }) {
   const char = (id[0] ?? '?').toUpperCase();
   return (
     <span
-      className="shrink-0 inline-flex items-center justify-center rounded-full text-white text-[11px] font-bold"
+      className="shrink-0 inline-flex items-center justify-center rounded-full text-white text-[length:var(--fs-meta)] font-bold"
       style={{ width: 24, height: 24, background: avatarColor(id) }}
     >
       {char}

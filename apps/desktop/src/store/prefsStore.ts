@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { registerPersistSlice } from './settingsPersistence';
 import { isMacPlatform } from '@/utils/shellSidecar';
+import { isTauri } from '@/utils/platform';
 
 // ponytail: prefsStore owns ShortcutItem / DEFAULT_SHORTCUTS /
 // backfillDefaultShortcuts (PR2 migrated from legacy settingsStore).
@@ -90,7 +91,7 @@ function translateModifiers(keys: string[]): string[] {
  * the new entry appear automatically without resetting their other rebindings,
  * and so a config persisted on another OS (or by a pre-platform-aware build
  * that hardcoded `⌘`) loads as bindable here. Mirrors the
- * `backfillBuiltinExcludePatterns` pattern.
+ * template/backfill pattern.
  */
 export function backfillDefaultShortcuts(saved: ShortcutItem[]): ShortcutItem[] {
   if (!Array.isArray(saved) || saved.length === 0) {
@@ -107,12 +108,17 @@ export function backfillDefaultShortcuts(saved: ShortcutItem[]): ShortcutItem[] 
 
 export const PERSIST_KEYS_PREFS = [
   'fileTemplates',
+  'deletedDefaultTemplates',
   'shortcuts',
   'disabledContainers',
 ] as const;
 
 export interface PrefsState {
   fileTemplates: Record<string, string>;
+  /** Built-in template keys the user deleted on purpose. Without this the
+   *  hydrate backfill resurrects them on every launch, so deleting a default
+   *  would be a lie. */
+  deletedDefaultTemplates: string[];
   shortcuts: ShortcutItem[];
   /** Directive names the user has disabled in Settings → Containers. A
    *  disabled `:::name` won't render in the doc preview / slash menu / export
@@ -121,8 +127,17 @@ export interface PrefsState {
   disabledContainers: string[];
 
   setFileTemplates: (v: Record<string, string>) => void;
+  /** Delete one template. Deleting a built-in also records a tombstone so the
+   *  default does not come back on next launch. */
+  removeFileTemplate: (ext: string) => void;
+  /** Restore a template's content (undo) or its built-in default, clearing any
+   *  tombstone for that key. */
+  restoreFileTemplate: (ext: string, content?: string) => void;
   updateShortcut: (id: string, keys: string[]) => void;
   resetShortcuts: () => void;
+  /** Restore a captured snapshot of the shortcut list (undo path). Re-registers
+   *  the OS-global accelerator so the system state matches the UI. */
+  replaceShortcuts: (items: ShortcutItem[]) => void;
   /** Toggle whether a container directive is enabled (name = directive).
    *  Idempotent: enabling an already-enabled directive is a no-op. */
   toggleContainerEnabled: (name: string) => void;
@@ -155,20 +170,69 @@ export const DEFAULT_FILE_TEMPLATES: Record<string, string> = {
  * automatically without resetting their other templates. Mirrors the
  * `backfillDefaultShortcuts` pattern.
  */
-export function backfillDefaultFileTemplates(saved: Record<string, string>): Record<string, string> {
+export function backfillDefaultFileTemplates(
+  saved: Record<string, string>,
+  deleted: readonly string[] = [],
+): Record<string, string> {
   const result = { ...(saved ?? {}) };
   for (const [ext, content] of Object.entries(DEFAULT_FILE_TEMPLATES)) {
-    if (result[ext] === undefined) result[ext] = content;
+    if (result[ext] === undefined && !deleted.includes(ext)) result[ext] = content;
   }
   return result;
 }
 
-export const usePrefsStore = create<PrefsState>((set) => ({
+/**
+ * Push the OS-global shortcut (currently only `togglePetPanel`) back to the
+ * system after a list-wide change. Without this, "restore defaults" would only
+ * rewrite the store: the UI would show the default combo while the OS kept
+ * the old binding until the next restart.
+ */
+function reRegisterGlobalShortcuts(items: ShortcutItem[]): void {
+  if (!isTauri()) return;
+  const global = items.find((s) => s.id === 'togglePetPanel');
+  if (!global) return;
+  void (async () => {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const { keysToAccelerator } = await import('@/utils/shortcutAccelerator');
+      await invoke('pet_panel_set_shortcut', { accelerator: keysToAccelerator(global.keys) });
+    } catch (err) {
+      console.warn('[prefs] failed to re-register global shortcut:', err);
+    }
+  })();
+}
+
+export const usePrefsStore = create<PrefsState>((set, get) => ({
   fileTemplates: { ...DEFAULT_FILE_TEMPLATES },
+  deletedDefaultTemplates: [],
   shortcuts: [...DEFAULT_SHORTCUTS],
   disabledContainers: [],
 
   setFileTemplates: (v) => { set({ fileTemplates: v }); persist(); },
+
+  removeFileTemplate: (ext) => {
+    const { fileTemplates, deletedDefaultTemplates } = get();
+    const next = { ...fileTemplates };
+    delete next[ext];
+    const isDefault = Object.hasOwn(DEFAULT_FILE_TEMPLATES, ext);
+    set({
+      fileTemplates: next,
+      deletedDefaultTemplates: isDefault && !deletedDefaultTemplates.includes(ext)
+        ? [...deletedDefaultTemplates, ext]
+        : deletedDefaultTemplates,
+    });
+    persist();
+  },
+
+  restoreFileTemplate: (ext, content) => {
+    const { fileTemplates, deletedDefaultTemplates } = get();
+    const restored = content ?? DEFAULT_FILE_TEMPLATES[ext] ?? '';
+    set({
+      fileTemplates: { ...fileTemplates, [ext]: restored },
+      deletedDefaultTemplates: deletedDefaultTemplates.filter((k) => k !== ext),
+    });
+    persist();
+  },
 
   updateShortcut: (id, keys) => {
     set((state) => ({
@@ -180,6 +244,13 @@ export const usePrefsStore = create<PrefsState>((set) => ({
   resetShortcuts: () => {
     set({ shortcuts: [...DEFAULT_SHORTCUTS] });
     persist();
+    reRegisterGlobalShortcuts(DEFAULT_SHORTCUTS);
+  },
+
+  replaceShortcuts: (items) => {
+    set({ shortcuts: items });
+    persist();
+    reRegisterGlobalShortcuts(items);
   },
 
   toggleContainerEnabled: (name) => {
@@ -202,7 +273,14 @@ export const usePrefsStore = create<PrefsState>((set) => ({
       // intentionally cleared content) are preserved — only missing extension
       // keys are added from the defaults. Mirrors the backfillDefaultShortcuts
       // path.
-      patch.fileTemplates = backfillDefaultFileTemplates(blob.fileTemplates as Record<string, string>);
+      const deleted = Array.isArray(blob.deletedDefaultTemplates)
+        ? (blob.deletedDefaultTemplates as unknown[]).filter((k): k is string => typeof k === 'string')
+        : [];
+      patch.deletedDefaultTemplates = deleted;
+      patch.fileTemplates = backfillDefaultFileTemplates(
+        blob.fileTemplates as Record<string, string>,
+        deleted,
+      );
     }
     if (blob.shortcuts !== undefined) {
       // Backfill: append any DEFAULT_SHORTCUTS entry whose id is missing from

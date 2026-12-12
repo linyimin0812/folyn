@@ -91,8 +91,7 @@ export interface PetState {
   petPanelY: number;
   /** Saved panel width (logical points), `-1` = unset. The ONLY user-variable
    *  panel dimension: the height is always `PET_PANEL_COMPACT_HEIGHT` (the
-   *  panel has a single body state — chat opens the `extension-tool-panel`
-   *  popup instead). Written by the panel's persist poll. */
+   *  panel has a single body state). Written by the panel's persist poll. */
   petPanelWidth: number;
   petPosVersion: number;
   petIconSource: PetIconSource;
@@ -148,12 +147,9 @@ export interface PetState {
    *  reinstalling / re-enabling the extension puts it back in its original
    *  slot instead of silently dropping the pin.
    *
-   *  Defaults to `['builtin:ai-chat']`: AI chat is an ordinary builtin tool
-   *  (it opens the `extension-tool-panel` popup), so the launcher ships with
-   *  it already pinned. `hydrate` only overrides the field when the blob
-   *  ACTUALLY carries the key, so (a) an existing user whose blob predates
-   *  this default keeps it, and (b) a user who unpinned it persists `[]` and
-   *  is never given it back. */
+   *  Defaults to `[]` (no shipped pins). `hydrate` only overrides the field
+   *  when the blob ACTUALLY carries the key, so a user who has never pinned
+   *  anything keeps the empty default. */
   pinnedExtensionIds: string[];
 
   setPetModeEnabled: (enabled: boolean) => void;
@@ -254,10 +250,8 @@ export const usePetStore = create<PetState>((set, get) => ({
   bubbleAppWhitelist: [],
   inboxItems: [],
   recentExtensionIds: [],
-  // Default pinned tile: AI chat, the builtin tool popup (PRD 12-11). Kept as
-  // a literal (not a derive-from-`BUILTIN_TOOL_FALLBACKS` helper) so the
-  // default is visible where the state lives.
-  pinnedExtensionIds: ['builtin:ai-chat'],
+  // No shipped pins — the launcher starts with an empty 已固定 row.
+  pinnedExtensionIds: [],
 
   setPetModeEnabled: (enabled) => { set({ petModeEnabled: enabled }); persist(); },
 
@@ -603,15 +597,17 @@ export const usePetStore = create<PetState>((set, get) => ({
       RECENT_EXTENSIONS_MAX,
     );
     // `saved` only carries keys the blob ACTUALLY had. Coercing an ABSENT
-    // `pinnedExtensionIds` would overwrite the store DEFAULT
-    // (`['builtin:ai-chat']`) with `[]`, and the default would never survive a
-    // launch — so only a key the blob carried is coerced. An explicit `[]` (the
-    // user unpinned everything) IS honoured and never re-seeded.
+    // `pinnedExtensionIds` would still be a no-op against today's `[]` default,
+    // but an explicit `[]` (user unpinned everything) must stay honoured, so
+    // only a key the blob carried is touched.
     if ('pinnedExtensionIds' in saved) {
+      // Drop the retired AI chat tool id (feature removed 2026-12-12): it no
+      // longer resolves to a tile, but a kept id would still count against
+      // PINNED_EXTENSIONS_MAX — an invisible pin the user cannot unpin.
       saved.pinnedExtensionIds = coerceExtensionIdList(
         saved.pinnedExtensionIds,
         PINNED_EXTENSIONS_MAX,
-      );
+      ).filter((id) => id !== 'builtin:ai-chat');
     }
 
     // Apply the migrated working copy as a patch. The cast is safe — every

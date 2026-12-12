@@ -18,7 +18,6 @@ import { usePetStore } from '@/store/petStore';
 import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
-import { useAiStore } from '@/store/aiStore';
 import { useExtensionPageStore } from '@/store/extensionPageStore';
 import * as editorIoService from './editorIoService';
 
@@ -148,17 +147,17 @@ export async function routePetMenuAction(
       await focusMain();
       break;
     case 'open-ai-settings':
-      // Secondary windows (voice-orb caption link, pet-panel chat CTA) emit
-      // this because they cannot touch the main window's navStore directly
-      // (separate JS realm). Routing here in the main window sets the page
+      // Secondary windows (e.g. the voice-orb caption link) emit this because
+      // they cannot touch the main window's navStore directly (separate JS
+      // realm). Routing here in the main window sets the page
       // + tab and focuses the editor so the user lands on model-services
-      // settings (the chat/LLM tab — pet/voice CTAs are about chat config).
+      // settings (the chat/LLM tab — voice CTAs are about chat config).
       useNavStore.getState().setCurrentPage('settings');
       useNavStore.getState().setSettingsTab('models');
       await focusMain();
       break;
     case 'open-cli-settings':
-      // pet-panel AiPanel banner emits this when Ask/Agent mode has no CLI
+      // AiPanel's embedded banner emits this when Ask/Agent mode has no CLI
       // path configured. Same shape as open-ai-settings but lands on the
       // CLI tab so the user can set the adapter binary path.
       useNavStore.getState().setCurrentPage('settings');
@@ -243,29 +242,9 @@ export async function routePetMenuAction(
           await runCommand('action.open-inbox');
           break;
         }
-        // AI chat is a builtin TOOL with no on-disk extension either (PRD
-        // 12-11-pet-chat-tool-popup): the pet-panel launcher's pinned tile
-        // emits `open-extension-tool builtin:ai-chat` and the popup renders
-        // PetChatToolHost instead of an iframe. NOT recorded as recently used
-        // — it is a default-pinned tile, and the recents row would then show
-        // the same tool twice.
-        if (extensionId === 'builtin:ai-chat') {
-          try {
-            const { invoke } = await import('@tauri-apps/api/core');
-            await invoke('open_extension_tool_window', {
-              extensionId: 'builtin:ai-chat',
-              toolId: 'chat',
-              entry: 'builtin',
-              title: 'AI Chat',
-            });
-          } catch (err) {
-            console.warn('[pet-host] open builtin AI chat tool failed:', err);
-          }
-          break;
-        }
         // Builtin PANELS (activity / sessions / knowledge — the built-in
         // extensions in `extensionStore.BUILTIN_PANEL_DEFS`) are on-disk-less
-        // entities like the three special cases above, but unlike them they are
+        // entities like the two special cases above, but unlike them they are
         // opened by a plain `panel.<name>` command in the MAIN window (the same
         // command `PetPanelSearchResults` emits via `run-command`). Without this
         // channel a builtin panel sitting in `recentExtensionIds` would fall
@@ -329,7 +308,7 @@ export async function routePetMenuAction(
 /** Route a `pet://bubble-action` jump. Handles four event types:
  *  - `navigate`: title click with a target → main-window navigation.
  *  - `action`: named action button → caller-defined behavior (the main window
- *    routes by `target.kind` to chat/file).
+ *    routes by `target.kind` to file / task / external-path / extension-page).
  *  - `launch`: open an external URL or macOS app via `open_external`. If the
  *    app isn't on the whitelist, the Rust command returns `not_in_whitelist`
  *    and we emit `pet://bubble-authorize-request` so the bubble shows its
@@ -356,25 +335,6 @@ export async function routePetBubbleAction(
     return;
   }
   switch (target.kind) {
-    case 'chat':
-      // A notification bubble targeting a pet-chat session: switch the session
-      // in-store, then open the AI chat TOOL popup — the chat is no longer a
-      // pet-panel body mode (PRD 12-11-pet-chat-tool-popup), so this is the
-      // same path the 已固定 tile takes. No focusMain: the popup surfaces
-      // itself without activating Folyn.
-      useAiStore.getState().switchSession(target.id);
-      try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('open_extension_tool_window', {
-          extensionId: 'builtin:ai-chat',
-          toolId: 'chat',
-          entry: 'builtin',
-          title: 'AI Chat',
-        });
-      } catch {
-        // Non-fatal — session still switched in-store.
-      }
-      break;
     case 'file':
     case 'task': {
       const name = target.id.split('/').pop() || target.id;

@@ -23,6 +23,7 @@ mod extension_web;
 mod extension_web_render;
 mod extension_rpc;
 mod chat;
+mod http_client;
 mod list_models;
 mod voice;
 mod pet_api;

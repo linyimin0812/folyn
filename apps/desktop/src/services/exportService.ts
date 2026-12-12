@@ -479,6 +479,7 @@ export const HTML_STYLES = `
        as the in-app preview. The export DOM strips .resize-handle but keeps
        the wrapper with its inline width style. */
     .resizable-media { position: relative; display: block; width: fit-content; max-width: 100%; margin: 8px auto; line-height: 0; }
+    .resizable-media[data-kind="fence"] { width: 100%; }
     .resizable-media > *:not(.resize-handle) { display: block; width: 100%; }
     .resizable-media img,
     .resizable-media svg { width: 100% !important; height: auto !important; display: block; margin: 0; max-width: none !important; }
@@ -529,10 +530,7 @@ export const CONTAINER_INTERACT_SCRIPT = `
  * In the preview such images fill the .md-preview width because the img's
  * max-width:100% caps against the 720px parent. This override switches the
  * wrapper to width:100% — but ONLY for wrappers whose direct child is an
- * <img> (`:has(> img)`). Diagram fences (plantuml/mermaid/graphviz/markmap)
- * render inline <svg> with intrinsic dimensions inside nested divs, so they
- * must keep fit-content to render at their natural size — the same as the
- * in-app preview. Uses !important to win against the app CSS dump.
+ * <img> (`:has(> img)`). Diagram fences already fill the column by default.
 */
 export const RESIZABLE_MEDIA_OVERRIDE = `
     .md-preview .resizable-media:not([style*="width"]):has(> img) { width: 100% !important; }

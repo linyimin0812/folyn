@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Info } from 'lucide-react';
+import { Select } from '@/components/common/Select';
+import { Check, Info, Trash2 } from 'lucide-react';
 import {
   usePetStore,
   type NotificationForm,
@@ -9,7 +10,7 @@ import {
 } from '@/store/petStore';
 import { isTauri } from '@/utils/platform';
 import { invoke } from '@tauri-apps/api/core';
-import { BUILT_IN_TEMPLATES, type BubbleTemplate } from '@/components/pet/bubbleTemplate';
+import { BUILT_IN_TEMPLATES, renderTemplate, sanitizeBubbleHtml, type BubbleTemplate } from '@/components/pet/bubbleTemplate';
 import { BubbleTemplateAIChatModal } from './BubbleTemplateAIChatModal';
 
 const CORNERS: CornerPlacement[] = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
@@ -34,72 +35,62 @@ export function NotificationsSettings() {
   return (
     <div className="mb-8">
       <div className="pb-3 mb-5 border-b border-brd2 flex items-baseline gap-2">
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">{t('settings:notifications.title')}</div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3">{t('settings:notifications.description')}</div>
+        <div className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em]">{t('settings:notifications.title')}</div>
+        <div className="text-[length:var(--fs-sub)] text-t3">{t('settings:notifications.description')}</div>
       </div>
-      <PetExternalApiBlock />
-      <div className="tr flex items-center justify-between py-2.5 border-b border-brd">
+      <div className="tr tr-compact">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-0.5">{t('settings:notifications.form.title')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-normal">{t('settings:notifications.form.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-0.5">{t('settings:notifications.form.title')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-normal">{t('settings:notifications.form.desc')}</p>
         </div>
-        <select
-          className="settings-select"
-          style={{ maxWidth: 200 }}
+        <Select
+          className="max-w-[200px]"
+          aria-label={t('settings:notifications.form.title')}
           value={notificationForm}
-          onChange={(e) => setNotificationForm(e.target.value as NotificationForm)}
-        >
-          {formOptions.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
+          onChange={(v) => setNotificationForm(v as NotificationForm)}
+          options={formOptions}
+        />
       </div>
       {notificationForm === 'corner' && (
-        <div className="tr flex items-center justify-between py-2.5 border-b border-brd">
+        <div className="tr tr-compact">
           <div className="tr-info">
-            <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-0.5">{t('settings:notifications.cornerPlacement.title')}</h4>
-            <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-normal">{t('settings:notifications.cornerPlacement.desc')}</p>
+            <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-0.5">{t('settings:notifications.cornerPlacement.title')}</h4>
+            <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-normal">{t('settings:notifications.cornerPlacement.desc')}</p>
           </div>
-          <select
-            className="settings-select"
-            style={{ maxWidth: 200 }}
+          <Select
+            className="max-w-[200px]"
+            aria-label={t('settings:notifications.cornerPlacement.title')}
             value={cornerPlacement}
-            onChange={(e) => setCornerPlacement(e.target.value as CornerPlacement)}
-          >
-            {CORNERS.map((c) => (
-              <option key={c} value={c}>{t(`settings:notifications.cornerPlacement.options.${c}`)}</option>
-            ))}
-          </select>
+            onChange={(v) => setCornerPlacement(v as CornerPlacement)}
+            options={CORNERS.map((c) => ({ value: c, label: t(`settings:notifications.cornerPlacement.options.${c}`) }))}
+          />
         </div>
       )}
-      <div className="tr flex items-center justify-between py-2.5 border-b border-brd">
+      <div className="tr tr-compact">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-0.5">{t('settings:notifications.cornerTtlMs.title')}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-normal">{t('settings:notifications.cornerTtlMs.desc')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-0.5">{t('settings:notifications.cornerTtlMs.title')}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-normal">{t('settings:notifications.cornerTtlMs.desc')}</p>
         </div>
-        <select
-          className="settings-select"
-          style={{ maxWidth: 200 }}
+        <Select
+          className="max-w-[200px]"
+          aria-label={t('settings:notifications.cornerTtlMs.title')}
           value={typeof cornerTtlMs === 'number' ? String(cornerTtlMs) : 'never'}
-          onChange={(e) => {
-            const v = e.target.value;
-            setCornerTtlMs(v === 'never' ? 'never' : Number(v));
-          }}
-        >
-          {TTL_PRESETS.map((p) => {
-            const value = typeof p === 'number' ? String(p) : 'never';
-            const label = typeof p === 'number'
+          onChange={(v) => setCornerTtlMs(v === 'never' ? 'never' : Number(v))}
+          options={TTL_PRESETS.map((p) => ({
+            value: typeof p === 'number' ? String(p) : 'never',
+            label: typeof p === 'number'
               ? t('settings:notifications.cornerTtlMs.seconds', { seconds: p / 1000 })
-              : t('settings:notifications.cornerTtlMs.never');
-            return (
-              <option key={value} value={value}>{label}</option>
-            );
-          })}
-        </select>
+              : t('settings:notifications.cornerTtlMs.never'),
+          }))}
+        />
       </div>
 
       <BubbleTemplateBlock />
       <BubbleAppWhitelistBlock />
+
+      {/* Inbound HTTP API for external tools. Kept last: it is a developer
+          integration, not the notification behaviour most people came for. */}
+      <PetExternalApiBlock />
     </div>
   );
 }
@@ -180,10 +171,10 @@ function PetExternalApiBlock() {
   if (!info || !info.enabled || info.port == null) return null;
 
   return (
-    <div className="tr flex items-center justify-between py-3.5 border-b border-brd mt-3.5">
+    <div className="tr mt-3.5">
       <div className="tr-info">
         <div className="flex items-center gap-1.5 mb-1">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0">{t('settings:pet.api.title')}</h4>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0">{t('settings:pet.api.title')}</h4>
           <button
             className="text-t3 hover:text-t1 transition-colors p-0.5"
             aria-label={t('settings:pet.api.doc')}
@@ -192,10 +183,10 @@ function PetExternalApiBlock() {
             <Info size={13} />
           </button>
         </div>
-        <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">
+        <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">
           {t('settings:pet.api.desc', { port: info.port })}
         </p>
-        <code className="block mt-1.5 text-[10.5px] text-t3 bg-surf2 rounded px-1.5 py-1 break-all">{curl}</code>
+        <code className="block mt-1.5 text-[length:var(--fs-meta)] text-t3 bg-surf2 rounded px-1.5 py-1 break-all">{curl}</code>
       </div>
       <div className="flex flex-col gap-1.5 items-center shrink-0">
         <button
@@ -245,15 +236,15 @@ function PetApiDocModal({ port, onClose }: { port: number; onClose: () => void }
         className="bg-panel border border-brd rounded-lg p-4 max-w-2xl w-[90vw] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="text-[length:calc(var(--ui-font-size)+1px)] font-bold text-t1 mb-2">
+        <div className="text-[length:var(--fs-lead)] font-bold text-t1 mb-2">
           {t('settings:pet.api.title')}
         </div>
-        <code className="block text-[11px] text-t2 bg-surf2 rounded px-2 py-1.5 mb-3 break-all">
+        <code className="block text-[length:var(--fs-meta)] text-t2 bg-surf2 rounded px-2 py-1.5 mb-3 break-all">
           POST 127.0.0.1:{port}/pet/action
         </code>
-        <div className="text-[11px] font-semibold text-t2 mb-1.5">字段</div>
+        <div className="text-[length:var(--fs-meta)] font-semibold text-t2 mb-1.5">字段</div>
         <div className="bg-surf2 border border-brd2 rounded-md p-2 mb-3">
-          <table className="text-[11px] text-t2 w-full">
+          <table className="text-[length:var(--fs-meta)] text-t2 w-full">
             <tbody>
               {PET_API_FIELDS.map((f, i) => (
                 <tr key={i}>
@@ -264,13 +255,71 @@ function PetApiDocModal({ port, onClose }: { port: number; onClose: () => void }
             </tbody>
           </table>
         </div>
-        <div className="text-[11px] font-semibold text-t2 mb-1.5">示例 payload</div>
-        <pre className="text-[10.5px] text-t2 bg-surf2 border border-brd2 rounded-md p-2 mb-3 whitespace-pre-wrap break-all overflow-x-auto">{SAMPLE_NOTIFY_BODY}</pre>
+        <div className="text-[length:var(--fs-meta)] font-semibold text-t2 mb-1.5">示例 payload</div>
+        <pre className="text-[length:var(--fs-meta)] text-t2 bg-surf2 border border-brd2 rounded-md p-2 mb-3 whitespace-pre-wrap break-all overflow-x-auto">{SAMPLE_NOTIFY_BODY}</pre>
         <div className="flex justify-end">
           <button className="btn btn-g btn-sm" onClick={onClose}>
             {t('settings:pet.api.docClose')}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Render one bubble template into a real DOM subtree, isolated by a shadow
+ *  root. An iframe was the obvious choice, but scaled iframes paint a white
+ *  backing layer in some engines (and WKWebView has its own transparent-frame
+ *  quirks); a shadow root gives the same CSS isolation without a canvas. */
+function TemplatePreview({ css, html, width, height }: { css: string; html: string; width: number; height: number }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+
+  // Fit the template to whatever width the card gives us: measure the wrapper
+  // and scale the fixed-size render down (or up). Filling the width instead of
+  // rendering at 100% keeps the template's own proportions — otherwise its
+  // fixed px type looked oversized in a narrower card.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const update = () => setScale(wrap.clientWidth / width);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [width]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+    // Templates may only load data: assets — a remote url()/import in a
+    // user-supplied template must not fire a request from the app window.
+    const safeCss = css
+      .replace(/@import[^;]+;/gi, '')
+      .replace(/url\((?!\s*['"]?data:)[^)]*\)/gi, 'none');
+    root.innerHTML = `<style>${safeCss}</style>${html}`;
+  }, [css, html]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative w-full overflow-hidden"
+      style={{ aspectRatio: `${width} / ${height}` }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width,
+          height,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+        }}
+      >
+        <div ref={hostRef} style={{ position: 'relative', width, height, background: 'transparent' }} />
       </div>
     </div>
   );
@@ -401,46 +450,67 @@ function BubbleTemplateBlock() {
   }, [parseTemplate, t]);
 
   return (
-    <div className="tr flex flex-col gap-3 py-3.5 border-b border-brd mt-3.5">
+    <div className="tr tr-col gap-3 mt-3.5">
       <div className="tr-info">
-        <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.templates.title')}</h4>
-        <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{t('settings:pet.templates.desc')}</p>
+        <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.templates.title')}</h4>
+        <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{t('settings:pet.templates.desc')}</p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         {allTemplates.map((tpl) => {
           const isActive = activeTemplateId === tpl.id;
           const isBuiltin = BUILT_IN_TEMPLATES.some((b) => b.id === tpl.id);
+          const displayName = tpl.nameKey ? t(tpl.nameKey) : tpl.name;
+          // Render the real template into a sandboxed iframe so the card shows
+          // what the bubble actually looks like, not just its name. CSS is the
+          // template's own; the CSP mirrors the bubble window (no remote loads).
+          const payload = {
+            text: t('settings:pet.templates.previewSample.text'),
+            title: t('settings:pet.templates.previewSample.title'),
+            kind: 'info' as const,
+            actions: [{ id: 'view', label: t('settings:pet.templates.previewSample.actionLabel'), kind: 'primary' as const }],
+          };
+          const docHtml = sanitizeBubbleHtml(renderTemplate(tpl, payload));
+          const boxW = tpl.size?.width ?? 320;
+          const boxH = tpl.size?.height ?? 120;
           return (
             <div
               key={tpl.id}
-              className={`rounded-md border p-2 text-[11px] flex flex-col gap-1.5 ${isActive ? 'border-acc bg-accdim' : 'border-brd bg-surf'}`}
+              className={`flex w-[360px] max-w-full flex-col overflow-hidden rounded-lg border bg-surf ${isActive ? 'border-acc' : 'border-brd'}`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-ui font-semibold text-t1">{tpl.nameKey ? t(tpl.nameKey) : tpl.name}</span>
-                <span className="text-[9px] px-1 rounded bg-surf2 text-t3">
+              <TemplatePreview css={tpl.css} html={docHtml} width={boxW} height={boxH} />
+
+              <div className="flex items-center gap-1.5 border-t border-brd px-2.5 py-1.5">
+                <span className="min-w-0 truncate text-[length:var(--fs-sub)] font-semibold text-t1">{displayName}</span>
+                <span className="shrink-0 text-[length:var(--fs-meta)] text-t3">
                   {isBuiltin ? t('settings:pet.templates.builtin') : t('settings:pet.templates.custom')}
                 </span>
-              </div>
-              <div className="flex gap-1">
-                {!isActive && (
-                  <button
-                    className="btn btn-g btn-sm flex-1 justify-center"
-                    onClick={() => setActive(tpl.id)}
-                  >{t('settings:pet.templates.activate')}</button>
-                )}
                 {isActive && (
-                  <span className="text-[10px] text-acc flex-1 text-center self-center">{t('settings:pet.templates.active')}</span>
+                  <span className="flex shrink-0 items-center gap-0.5 text-[length:var(--fs-meta)] font-medium text-acc">
+                    <Check size={11} aria-hidden="true" />
+                    {t('settings:pet.templates.active')}
+                  </span>
                 )}
-                <button
-                  className="btn btn-g btn-sm"
-                  onClick={() => void emitPreview(tpl.id)}
-                >{t('settings:pet.templates.preview')}</button>
-                {!isBuiltin && (
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  {!isActive && (
+                    <button
+                      className="btn btn-g btn-sm"
+                      onClick={() => setActive(tpl.id)}
+                    >{t('settings:pet.templates.activate')}</button>
+                  )}
                   <button
                     className="btn btn-g btn-sm"
-                    onClick={() => removeTemplate(tpl.id)}
-                  >{t('settings:pet.templates.delete')}</button>
-                )}
+                    onClick={() => void emitPreview(tpl.id)}
+                  >{t('settings:pet.templates.preview')}</button>
+                  {!isBuiltin && (
+                    <button
+                      type="button"
+                      className="flex h-6 w-6 items-center justify-center rounded text-t3 transition-colors hover:bg-hov hover:text-[var(--red)]"
+                      onClick={() => removeTemplate(tpl.id)}
+                      aria-label={t('settings:pet.templates.delete')}
+                      title={t('settings:pet.templates.delete')}
+                    ><Trash2 size={13} aria-hidden="true" /></button>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -462,7 +532,7 @@ function BubbleTemplateBlock() {
       {pasteOpen && (
         <div className="flex flex-col gap-2">
           <textarea
-            className="border border-brd rounded p-2 text-[11px] font-mono h-24 bg-surf"
+            className="border border-brd rounded p-2 text-[length:var(--fs-meta)] font-mono h-24 bg-surf"
             placeholder={t('settings:pet.templates.pastePlaceholder')}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
@@ -479,7 +549,7 @@ function BubbleTemplateBlock() {
           </div>
         </div>
       )}
-      {error && <div className="text-[11px] text-[#e53935]">{error}</div>}
+      {error && <div className="text-[length:var(--fs-meta)] text-[var(--red)]">{error}</div>}
       <BubbleTemplateAIChatModal
         open={aiOpen}
         onClose={() => setAiOpen(false)}
@@ -504,39 +574,39 @@ function BubbleAppWhitelistBlock() {
   };
 
   return (
-    <div className="tr flex flex-col gap-2 py-3.5 border-b border-brd">
+    <div className="tr tr-col gap-2">
       <div className="tr-info">
-        <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.whitelist.title')}</h4>
-        <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{t('settings:pet.whitelist.desc')}</p>
+        <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:pet.whitelist.title')}</h4>
+        <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{t('settings:pet.whitelist.desc')}</p>
       </div>
       <div className="flex h-[32px]">
         <input
           type="text"
-          className="flex-1 border border-brd border-r-0 rounded-l px-2.5 text-[length:calc(var(--ui-font-size)-2px)] bg-inp focus:outline-none focus:border-acc h-full"
+          className="flex-1 border border-brd border-r-0 rounded-l px-2.5 text-[length:var(--fs-desc)] bg-inp focus:outline-none focus:border-acc h-full"
           placeholder={t('settings:pet.whitelist.placeholder')}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }}
         />
         <button
-          className="rounded-r px-3 text-[length:calc(var(--ui-font-size)-2px)] bg-acc text-white hover:opacity-90 transition-colors h-full"
+          className="rounded-r px-3 text-[length:var(--fs-desc)] bg-acc text-white hover:opacity-90 transition-colors h-full"
           onClick={handleAdd}
         >
           {t('settings:pet.whitelist.add')}
         </button>
       </div>
       {whitelist.length === 0 ? (
-        <div className="text-[11px] text-t3">{t('settings:pet.whitelist.empty')}</div>
+        <div className="text-[length:var(--fs-meta)] text-t3">{t('settings:pet.whitelist.empty')}</div>
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {whitelist.map((app) => (
             <div
               key={app}
-              className="flex items-center gap-1 rounded border border-brd bg-surf2 px-1.5 py-0.5 text-[11px]"
+              className="flex items-center gap-1 rounded border border-brd bg-surf2 px-1.5 py-0.5 text-[length:var(--fs-meta)]"
             >
               <span>{app}</span>
               <button
-                className="text-t3 hover:text-[#e53935] text-[10px] leading-none"
+                className="text-t3 hover:text-[var(--red)] text-[length:var(--fs-meta)] leading-none"
                 onClick={() => remove(app)}
                 aria-label={t('settings:pet.whitelist.remove')}
               >×</button>

@@ -233,9 +233,9 @@ html.is-pet-menu-window #root {
  * stay transparent — an opaque body bg painted the editor gray into the
  * corner slivers outside the root's radius, reading as a gray square behind
  * the rounded popup. main.tsx tags <html> with `.is-pet-panel-window` for
- * the `/#/pet-panel` route only. The panel opens on the COMPACT launcher
- * (`.pet-panel-compact`) and expands into the embedded chat on demand — see
- * PetPanelApp.tsx / PRD 12-11-pet-panel-utools-look. */
+ * the `/#/pet-panel` route only. The panel's body is the COMPACT launcher
+ * (`.pet-panel-compact`) — see PetPanelApp.tsx / PRD
+ * 12-11-pet-panel-utools-look. */
 html.is-pet-panel-window,
 html.is-pet-panel-window body {
   /* Transparent so the rounded root floats over the desktop — the root's
@@ -261,11 +261,11 @@ html.is-pet-panel-window body {
   border-radius: 16px;
   box-shadow: inset 0 0 0 1px var(--pet-panel-ring);
   overflow: hidden;
-  /* ponytail: panel-root no longer sets user-select — message body must be
-     selectable so users can copy chat text; the header stays non-select
-     because it's a drag handle. The old blanket `user-select: none` here
-     was historical (inherited from the transparent pet window's no-interact
-     assumption) and silently broke text selection in the chat body. */
+  /* ponytail: panel-root no longer sets user-select — search results and file
+     names must stay selectable so users can copy them; the header stays
+     non-select because it's a drag handle. The old blanket `user-select:
+     none` here was historical (inherited from the transparent pet window's
+     no-interact assumption) and silently broke text selection in the body. */
   font-family: var(--ui-font, system-ui, sans-serif);
   font-size: 14px;
   /* Fade-in on every show. The webview persists across shows, so the
@@ -423,8 +423,7 @@ html.is-pet-panel-window body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  /* Keep the 12px top spacing the body padding used to provide (body's top
-     padding was removed so the chat header can sit flush under the tabs).
+  /* Keep the 12px top spacing the body padding used to provide.
      The bottom 12px now lives here too: the body carries no bottom padding
      any more (the compact launcher brings its own 10px inset, PRD 12-11 R7). */
   padding: 12px 0;
@@ -948,7 +947,7 @@ html.is-pet-panel-window body {
 
 /* ── Launcher grid (PR2) ──
  * 8 buttons in a 2-column × 4-row grid. Each button is a vertical stack of
- * icon + label. Fits the 600×840 panel with room below for the chat slot. */
+ * icon + label. */
 .pet-launcher {
   display: flex;
   flex-direction: column;
@@ -1094,16 +1093,6 @@ html.is-pet-panel-window body {
   opacity: 0.5;
   cursor: default;
 }
-
-/* ── Embedded AI chat (PR3, PRD R6/R7) ──
- * Vault-free mini chat in the pet-panel. Self-hosted CliAdapter (no
- * aiStore), messages persisted in `pet-chat:messages` namespace.
- *
- * PR3: the chat UI (message list, bubbles, copy button, input box, clear
- * button, empty-state hint, unconfigured-CTA) is now rendered by the
- * shared `components/chat/*` components, which style themselves with
- * Tailwind tokens. All `.pet-chat-*` BEM rules were deleted from this
- * file; only the `.pet-panel-*` window-chrome rules above remain. */
 
 /* ── Pet bubble notification window (`pet-bubble`) ──
  * A transparent NSPanel window (320x120) that pops a speech-bubble card

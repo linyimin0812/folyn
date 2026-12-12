@@ -10,8 +10,10 @@ const t = tags;
 
 export const folynHighlightStyle = HighlightStyle.define([
   { tag: t.meta, color: 'var(--cm-meta)' },
-  { tag: t.link, textDecoration: 'underline' },
-  { tag: t.heading, textDecoration: 'underline', fontWeight: 'bold' },
+  // Markdown source is intentionally unstyled (no syntaxHighlighting there);
+  // for the remaining code editors a link reads as an accent, not as the
+  // browser's blue underline.
+  { tag: t.link, color: 'var(--cm-md-link)' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strong, fontWeight: 'bold' },
   { tag: t.strikethrough, textDecoration: 'line-through' },

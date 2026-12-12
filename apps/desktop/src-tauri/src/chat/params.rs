@@ -63,6 +63,11 @@ pub struct ChatParams {
     ///   xAI → `{"reasoning": true}` (on/off, no budget concept)
     ///   Cohere / HuggingFace / Ollama / OpenAI-compat family → not applied
     ///     (provider doesn't support reasoning, silently skipped)
+    ///
+    /// `Some(0)` is the explicit "off" switch, needed because some models
+    /// reason by default when the parameter is absent (Anthropic `thinking`
+    /// defaults to enabled on reasoning models, which costs seconds of
+    /// latency before the first token). `None` keeps the provider default.
     #[serde(default)]
     pub thinking_budget: Option<u32>,
     /// Output token ceiling for this turn. Applied via rig's NATIVE
@@ -149,15 +154,24 @@ pub(super) fn resolve_adapter_family(params: &ChatParams) -> &str {
 /// None when the provider doesn't support reasoning (silently skip per the
 /// ticket's "non-reasoning silently ignores" rule). Pure function — unit
 /// tested below.
+///
+/// `budget == 0` means "turn reasoning off". Anthropic needs the explicit
+/// `thinking.type = "disabled"` (omitting the parameter leaves reasoning on
+/// for reasoning models), Gemini uses `thinkingBudget: 0`, xAI flips
+/// `reasoning` to false. OpenAI/Azure have no off switch
+/// (`reasoning_effort` only goes down to "low"), so they send nothing.
 pub(super) fn thinking_params(
     provider: &str,
     thinking_budget: Option<u32>,
 ) -> Option<serde_json::Value> {
     let budget = thinking_budget?;
     match provider {
-        "anthropic" | "anthropic-compatible" => Some(json!({
-            "thinking": {"type": "enabled", "budget_tokens": budget}
-        })),
+        "anthropic" | "anthropic-compatible" => Some(if budget == 0 {
+            json!({"thinking": {"type": "disabled"}})
+        } else {
+            json!({"thinking": {"type": "enabled", "budget_tokens": budget}})
+        }),
+        "openai" | "azure-openai" if budget == 0 => None,
         "openai" | "azure-openai" => {
             let effort = if budget < 2000 { "low" } else if budget < 8000 { "medium" } else { "high" };
             Some(json!({"reasoning_effort": effort}))
@@ -165,7 +179,7 @@ pub(super) fn thinking_params(
         "gemini" => Some(json!({
             "generationConfig": {"thinkingConfig": {"thinkingBudget": budget}}
         })),
-        "xai" => Some(json!({"reasoning": true})),
+        "xai" => Some(json!({"reasoning": budget > 0})),
         _ => None,
     }
 }
@@ -261,8 +275,28 @@ mod tests {
     }
 
     #[test]
+    fn thinking_params_zero_disables_reasoning() {
+        // Anthropic: explicit disabled — omitting the param would leave the
+        // model's default (reasoning on) and cost seconds of first-token delay.
+        let p = thinking_params("anthropic", Some(0)).unwrap();
+        assert_eq!(p["thinking"]["type"], "disabled");
+        assert!(p["thinking"].get("budget_tokens").is_none());
+        // Gemini: 0 is the documented "off" budget.
+        let g = thinking_params("gemini", Some(0)).unwrap();
+        assert_eq!(g["generationConfig"]["thinkingConfig"]["thinkingBudget"], 0);
+        // xAI: boolean toggle.
+        let x = thinking_params("xai", Some(0)).unwrap();
+        assert_eq!(x["reasoning"], false);
+        // OpenAI/Azure have no off switch; send nothing rather than "low".
+        assert!(thinking_params("openai", Some(0)).is_none());
+        assert!(thinking_params("azure-openai", Some(0)).is_none());
+        // Absent budget = provider default, unchanged.
+        assert!(thinking_params("anthropic", None).is_none());
+    }
+
+    #[test]
     fn thinking_params_openai_effort_buckets() {
-        assert_eq!(thinking_params("openai", Some(0)).unwrap()["reasoning_effort"], "low");
+        assert_eq!(thinking_params("openai", Some(1)).unwrap()["reasoning_effort"], "low");
         assert_eq!(thinking_params("openai", Some(1999)).unwrap()["reasoning_effort"], "low");
         assert_eq!(thinking_params("openai", Some(2000)).unwrap()["reasoning_effort"], "medium");
         assert_eq!(thinking_params("openai", Some(7999)).unwrap()["reasoning_effort"], "medium");

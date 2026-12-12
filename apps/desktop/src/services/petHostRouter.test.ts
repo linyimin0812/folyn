@@ -8,7 +8,6 @@ import { usePetStore } from '@/store/petStore';
 import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
-import { useAiStore } from '@/store/aiStore';
 import { useExtensionPageStore } from '@/store/extensionPageStore';
 import * as editorIoService from '@/services/editorIoService';
 import { clearCommands } from '@/services/commandRegistry';
@@ -358,40 +357,6 @@ describe('routePetMenuAction', () => {
     for (const d of disposables) d.dispose();
   });
 
-  it('open-extension-tool for builtin:ai-chat invokes open_extension_tool_window without recording a recent', async () => {
-    // AI chat is a builtin TOOL with no on-disk extension (PRD
-    // 12-11-pet-chat-tool-popup). It is a DEFAULT-PINNED tile, so the open must
-    // NOT touch the MRU list — otherwise the same tool would appear twice in
-    // the launcher (已固定 + 最近使用).
-    const { registerCommand } = await import('@/services/commandRegistry');
-    const decoy = vi.fn(async () => undefined);
-    const disposable = registerCommand({
-      id: 'extension.openTool.builtin:ai-chat.chat',
-      title: 'Open: Decoy',
-      category: 'action',
-      run: decoy,
-    });
-    usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: ['builtin:ai-chat'] });
-    await routePetMenuAction(
-      'open-extension-tool',
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      'builtin:ai-chat',
-    );
-    expect(invokeMock).toHaveBeenCalledWith('open_extension_tool_window', {
-      extensionId: 'builtin:ai-chat',
-      toolId: 'chat',
-      entry: 'builtin',
-      title: 'AI Chat',
-    });
-    expect(decoy).not.toHaveBeenCalled();
-    expect(showMock).not.toHaveBeenCalled();
-    expect(usePetStore.getState().recentExtensionIds).toEqual([]);
-    disposable.dispose();
-  });
-
   it('open-extension-tool for builtin:inbox runs the action.open-inbox command (no command lookup fallback)', async () => {
     // The inbox popup is a builtin tool with no on-disk extension and no
     // extension.openTool.* command — the router routes to the registered
@@ -444,31 +409,6 @@ describe('routePetBubbleAction', () => {
     await routePetBubbleAction({ type: 'navigate' });
     expect(showSpy).toHaveBeenCalledTimes(1);
     expect(invokeMock).not.toHaveBeenCalled();
-  });
-
-  it('chat target switches the session and opens the AI chat TOOL popup', async () => {
-    useAiStore.setState({
-      sessions: [
-        { id: 's0', messages: [] },
-        { id: 's1', messages: [] },
-      ] as never,
-      activeSessionId: 's0',
-    });
-    await routePetBubbleAction({ type: 'navigate', target: { kind: 'chat', id: 's1' } });
-    // Chat is no longer a pet-panel body mode (PRD 12-11-pet-chat-tool-popup):
-    // the jump opens the builtin:ai-chat popup — the same path the 已固定 tile
-    // takes — and never shows/expands the panel.
-    expect(useAiStore.getState().activeSessionId).toBe('s1');
-    expect(invokeMock).toHaveBeenCalledWith('open_extension_tool_window', {
-      extensionId: 'builtin:ai-chat',
-      toolId: 'chat',
-      entry: 'builtin',
-      title: 'AI Chat',
-    });
-    expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_show');
-    expect(emitMock.mock.calls).toEqual([]);
-    // The popup surfaces itself — no app switch.
-    expect(showMock).not.toHaveBeenCalled();
   });
 
   it('file target opens the file in the editor and focuses main', async () => {

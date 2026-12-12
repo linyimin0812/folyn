@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import type { EditorView } from '@codemirror/view';
+import { useTranslation } from 'react-i18next';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import {
   computeOutlineSource,
@@ -19,6 +20,31 @@ interface OutlineSidebarProps {
   minAreaWidth: number;
 }
 
+/** Indent step per heading level, and the rail's left inset. */
+const INDENT_STEP = 14;
+const INDENT_BASE = 8;
+/** Deepest level that still earns an indent step; h4–h6 share the last one. */
+const MAX_INDENT_LEVEL = 4;
+
+/** Title / section / item — the three roles the rail's type scale encodes. */
+function headingRole(level: number): 'title' | 'section' | 'item' {
+  if (level <= 1) return 'title';
+  if (level === 2) return 'section';
+  return 'item';
+}
+
+const ROLE_SIZE = {
+  title: 'text-[length:var(--fs-outline-title)]',
+  section: 'text-[length:var(--fs-outline-section)]',
+  item: 'text-[length:var(--fs-outline-item)]',
+} as const;
+
+const ROLE_WEIGHT = {
+  title: 'font-semibold',
+  section: 'font-semibold',
+  item: 'font-normal',
+} as const;
+
 /**
  * Markdown outline (大纲 / TOC) sidebar — refactor spec Phase 4. Rendered as
  * a shrink-0 flex sibling of the editor + preview at the split-container
@@ -34,6 +60,17 @@ interface OutlineSidebarProps {
  * 150ms debounce) re-merges when React flips panels/collapsibles or the
  * windowed chunker mounts content.
  *
+ * Reading the list: depth is the indent, role is the type (document title /
+ * section / item), and ink carries position — the active heading is the only
+ * row with the accent tint, and its ancestors step one ink darker so the
+ * branch the reader is inside stays legible while the list scrolls. Hover
+ * stays a neutral wash, never the accent: no side bars, so a hovered row can
+ * never read as the active one.
+ *
+ * Keyboard: one tab stop (the active row, or the first) with ↑ ↓ Home End
+ * moving between headings; every row is a real button, so Enter/Space arrive
+ * for free.
+ *
  * Scroll-spy: the preview body's passive scroll listener (rAF-throttled)
  * recomputes the active heading; the active entry is scrolled into view
  * within the sidebar (`nearest`). ResizeObserver on the split area drops
@@ -46,6 +83,7 @@ interface OutlineSidebarProps {
  * reading chrome, not a titled panel.
  */
 export function OutlineSidebar({ panelRef, content, previewBodyRef, getEditorView, onHeadingClick, minAreaWidth }: OutlineSidebarProps) {
+  const { t } = useTranslation();
   const visible = useEditorViewStateStore((s) => s.outlineVisible);
   const [width, setWidth] = useState(300);
   const [isDragging, setIsDragging] = useState(false);
@@ -66,6 +104,29 @@ export function OutlineSidebar({ panelRef, content, previewBodyRef, getEditorVie
   useEffect(() => {
     if (!getEditorView) setPreviewItems(mergeOutlineVisibility(source, previewBodyRef.current));
   }, [source, previewBodyRef, getEditorView]);
+
+  // Lines between the active heading and the document root: they keep the
+  // section the reader is inside visible in the rail.
+  const ancestorLines = useMemo(() => {
+    const lines = new Set<number>();
+    const index = items.findIndex((item) => item.line === activeLine);
+    if (index <= 0) return lines;
+    let level = items[index].level;
+    for (let i = index - 1; i >= 0 && level > 1; i--) {
+      const candidate = items[i];
+      if (candidate.level < level) {
+        lines.add(candidate.line);
+        level = candidate.level;
+      }
+    }
+    return lines;
+  }, [items, activeLine]);
+
+  // Single tab stop: the row the reader is on, else the first one.
+  const tabLine = useMemo(() => {
+    if (activeLine != null && items.some((item) => item.line === activeLine)) return activeLine;
+    return items[0]?.line ?? null;
+  }, [items, activeLine]);
 
   // Re-merge when React flips panels/collapsibles or chunks mount/unmount.
   useEffect(() => {
@@ -183,6 +244,23 @@ export function OutlineSidebar({ panelRef, content, previewBodyRef, getEditorVie
     };
   }, []);
 
+  // ↑ ↓ Home End walk the rail; the browser owns Enter/Space on the button.
+  const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const list = listRef.current;
+    if (!list) return;
+    const rows = Array.from(list.querySelectorAll<HTMLButtonElement>('button[data-line]'));
+    const index = rows.indexOf(document.activeElement as HTMLButtonElement);
+    if (index < 0) return;
+    let next = index;
+    if (e.key === 'ArrowDown') next = Math.min(rows.length - 1, index + 1);
+    else if (e.key === 'ArrowUp') next = Math.max(0, index - 1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = rows.length - 1;
+    else return;
+    e.preventDefault();
+    rows[next]?.focus();
+  };
+
   return (
     <div
       ref={panelRef}
@@ -202,33 +280,69 @@ export function OutlineSidebar({ panelRef, content, previewBodyRef, getEditorVie
           document.documentElement.classList.add('is-resizing');
         }}
       />
-      <div ref={listRef} className="pt-2 pb-2 px-1.5 flex-1 overflow-y-auto">
-        {items.length === 0 ? (
-          <p className="text-[11px] text-t3 py-5 px-3 text-center leading-[1.6]">暂无标题</p>
-        ) : (
-          items.map((item) => {
-            const lvl = item.level;
-            const size = lvl <= 1 ? 'text-[12.5px]' : lvl === 2 ? 'text-[11.5px]' : 'text-[11px]';
-            const weight = lvl <= 2 ? 'font-semibold' : 'font-normal';
-            const active = item.line === activeLine;
-            const color = active ? 'text-t1' : lvl <= 1 ? 'text-t1' : lvl === 2 ? 'text-t2' : 'text-t3';
-            return (
-              <div
-                key={item.line}
-                data-line={item.line}
-                className={`${size} ${weight} ${color} py-[5px] px-2.5 cursor-pointer transition-all duration-[120ms] rounded border-l-2 overflow-hidden text-ellipsis whitespace-nowrap my-px relative ${
-                  active ? 'border-l-acc bg-hov' : 'border-l-transparent hover:bg-hov hover:text-t1 hover:border-l-acc'
-                }`}
-                style={{ paddingLeft: `${8 + (lvl - 1) * 12}px` }}
-                title={`Ln ${item.line}`}
-                onClick={() => onHeadingClick(item.line)}
-              >
-                {item.text}
-              </div>
-            );
-          })
-        )}
-      </div>
+      {items.length === 0 ? (
+        <p className="m-0 px-3 py-4 text-center text-[length:var(--fs-outline-item)] leading-[1.6] text-t3">
+          {t('editor:outline.empty')}
+        </p>
+      ) : (
+        <nav aria-label={t('editor:outline.nav')} className="flex min-h-0 flex-1 flex-col">
+          <div
+            ref={listRef}
+            className="outline-scroll flex-1 select-none overflow-y-auto px-1.5 pb-3 pt-2"
+            onKeyDown={handleListKeyDown}
+          >
+            <ul role="list" className="m-0 list-none p-0">
+              {items.map((item, index) => {
+                const role = headingRole(item.level);
+                const depth = Math.min(item.level, MAX_INDENT_LEVEL);
+                const active = item.line === activeLine;
+                const onPath = ancestorLines.has(item.line);
+                const prev = items[index - 1];
+                const next = items[index + 1];
+                // Air follows the document structure: a new part (h1) gets
+                // room above it, a section that follows an item block gets
+                // room above it, and the table of contents under a document
+                // title starts below a gap instead of hugging it.
+                const gapAbove = index === 0
+                  ? 0
+                  : item.level === 1
+                    ? 10
+                    : item.level === 2 && prev.level > 2
+                      ? 6
+                      : 0;
+                const gapBelow = role === 'title' && next && next.level > 1 ? 6 : 0;
+                const ink = active
+                  ? 'text-t1'
+                  : onPath
+                    ? role === 'item' ? 'text-t2' : 'text-t1'
+                    : role === 'title' ? 'text-t1' : role === 'section' ? 'text-t2' : 'text-t3';
+                const surface = active
+                  ? 'bg-accdim'
+                  : 'bg-transparent hover:bg-hov hover:text-t1';
+                // Only an item row gains weight when active — title/section
+                // already carry it, and the tint marks them just as clearly.
+                const weight = active && role === 'item' ? 'font-medium' : ROLE_WEIGHT[role];
+                return (
+                  <li key={item.line} style={{ marginTop: index === 0 ? 0 : gapAbove || 1, marginBottom: gapBelow }}>
+                    <button
+                      type="button"
+                      data-line={item.line}
+                      tabIndex={item.line === tabLine ? 0 : -1}
+                      aria-current={active ? 'location' : undefined}
+                      title={item.text}
+                      onClick={() => onHeadingClick(item.line)}
+                      className={`${ROLE_SIZE[role]} ${weight} ${ink} ${surface} flex w-full cursor-pointer items-center rounded-[5px] py-[5px] pr-2 text-left leading-[1.45] transition-colors duration-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-acc`}
+                      style={{ paddingLeft: `${INDENT_BASE + (depth - 1) * INDENT_STEP}px` }}
+                    >
+                      <span className="min-w-0 truncate">{item.text}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

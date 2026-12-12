@@ -12,6 +12,18 @@ import { activeContainerBlocks } from './markdownLiveContainers';
 
 type MarkdownNode = ReturnType<ReturnType<typeof syntaxTree>['resolveInner']>;
 
+/** The source and widget must agree on which fences have a numbered gutter. */
+export function liveFence(state: EditorState, node: MarkdownNode) {
+  if (node.name !== 'FencedCode') return null;
+  const marks = node.getChildren('CodeMark');
+  if (marks.length !== 2) return null;
+  const info = node.getChild('CodeInfo');
+  const language = info ? state.sliceDoc(info.from, info.to).trim().split(/\s+/, 1)[0] : '';
+  const closing = state.doc.lineAt(marks[1].from);
+  if (language.toLowerCase() === 'mermaid') return { kind: 'mermaid' as const, closing };
+  return node.parent?.name === 'Document' ? { kind: 'code' as const, language, closing } : null;
+}
+
 const inlineStyles = new Map([
   ['Emphasis', { marker: 'EmphasisMark', style: 'cm-live-emphasis' }],
   ['StrongEmphasis', { marker: 'EmphasisMark', style: 'cm-live-strong' }],
@@ -163,9 +175,13 @@ export function buildMarkdownLiveDecorations(
         if (ref.name === 'FencedCode' || ref.name === 'CodeBlock') {
           const first = state.doc.lineAt(ref.from).number;
           const last = state.doc.lineAt(ref.to).number;
+          const numbered = liveFence(state, ref.node)?.kind === 'code';
           for (let number = Math.max(first, firstVisible); number <= Math.min(last, lastVisible); number++) {
-            const className = `cm-live-code-source${number === first ? ' cm-live-code-start' : ''}${number === last ? ' cm-live-code-end' : ''}`;
-            marks.push(Decoration.line({ class: className }).range(state.doc.line(number).from));
+            let className = `cm-live-code-source${number === first ? ' cm-live-code-start' : ''}${number === last ? ' cm-live-code-end' : ''}`;
+            if (numbered) className += ' cm-live-code-numbered';
+            const attributes = numbered && number > first && number < last
+              ? { 'data-code-line': String(number - first) } : undefined;
+            marks.push(Decoration.line({ class: className, attributes }).range(state.doc.line(number).from));
           }
           return false;
         }

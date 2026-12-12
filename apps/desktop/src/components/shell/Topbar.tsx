@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useEditorStore, type ViewMode } from '@/store/editorStore';
+import { detectFileType, useEditorStore, type ViewMode } from '@/store/editorStore';
 import { getHandlerById, getSupportedModes } from "@/components/file-types/registry";
 import { toolbarResolver, resolvedFileType } from '@/services/toolbarResolver';
 import type { ToolbarContext } from 'folyn-extension-sdk';
@@ -15,13 +15,12 @@ import { ExportMenu } from '@/components/editor/ExportMenu';
 import { MoveDialog } from '@/components/sidebar/SidebarActions';
 import { LanguageSwitcher } from '@/components/shell/LanguageSwitcher';
 import { useTranslation } from 'react-i18next';
-import { Sun, Moon, FolderInput, History, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Sun, Moon, FolderInput, History } from 'lucide-react';
 import { TerminalIcon } from '@/components/icons/TerminalIcon';
 import { WindowControls } from '@/components/shell/WindowControls';
 import { isVersionableTab } from '@/components/work-area/VersionHistoryPanel';
-import { VIEW_MODE_ICONS } from '@/components/shell/viewModeIcons';
+import { MARKDOWN_MODE_ICONS, VIEW_MODE_ICONS } from '@/components/shell/viewModeIcons';
 import { useExtensionFileViewStore } from '@/store/extensionFileViewStore';
-import { useDocLinkHistory } from '@/store/docLinkHistory';
 
 interface TopbarProps {
   isMobile?: boolean;
@@ -78,16 +77,6 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   const setCurrentPage = useNavStore((state) => state.setCurrentPage);
   const currentPage = useNavStore((state) => state.currentPage);
   const terminalOpen = terminalPanelVisible || terminalInRightDock;
-  // A trail left in another vault doesn't count (the store clears it on
-  // next use); and the trail that counts is the ACTIVE TAB's (Phase 4.5:
-  // each tab owns an independent back/forward trail).
-  const linkVaultId = useDocLinkHistory((s) => s.vaultId);
-  const activeTabId = useEditorStore((state) => state.activeTabId);
-  const linkBack = useDocLinkHistory((s) => (activeTabId ? (s.trails[activeTabId]?.back.length ?? 0) > 0 : false));
-  const linkForward = useDocLinkHistory((s) => (activeTabId ? (s.trails[activeTabId]?.forward.length ?? 0) > 0 : false));
-  const activeVaultId = useVaultStore((state) => state.activeVaultId);
-  const canBack = linkBack && linkVaultId === activeVaultId;
-  const canForward = linkForward && linkVaultId === activeVaultId;
   // In-document find (spec 5.3): the ACTIVE tab's bar state, for the
   // magnifier's tint. Markdown-only — the pane guards the rest.
 
@@ -101,6 +90,10 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   const extensionModes = useExtensionFileViewStore((s) => s.modes);
   const extensionMode = useExtensionFileViewStore((s) => s.mode);
   const setExtensionMode = useExtensionFileViewStore((s) => s.setMode);
+  // The document the page shows decides the glyph set + labels: a markdown
+  // document keeps 源码 / 实时编辑 / 阅读 and the markdown icons, exactly as
+  // the same document does in the Vault editor.
+  const extensionPath = useExtensionFileViewStore((s) => s.current?.path);
   const onExtensionPage = currentPage.startsWith('ext:');
   const showExtensionModes = onExtensionPage && extensionModes.length > 1;
   const activeModes = showExtensionModes ? extensionModes : providerModes;
@@ -117,7 +110,8 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   const toolbarState = toolbarResolver.resolve(toolbarCtx);
   const modes = (showExtensionModes ? activeModes : toolbarState.modes) as ViewMode[];
   const showViewMode = modes.length > 1;
-  const markdownModes = !showExtensionModes && activeTab?.fileType === 'markdown';
+  const extensionIsMarkdown = !!extensionPath && detectFileType(extensionPath) === 'markdown';
+  const markdownModes = showExtensionModes ? extensionIsMarkdown : activeTab?.fileType === 'markdown';
   const showTerminalAction = toolbarState.showTerminal;
 
   return (
@@ -181,32 +175,6 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
       <div className="tb-right flex items-center gap-0.5 shrink-0">
         {currentPage !== 'settings' && (
         <>
-        {/* Back/forward along followed document links (Cmd/Ctrl+[ / ]).
-            Always shown on the editor page — greyed when there is nowhere to
-            go — so the affordance is discoverable before the first link. */}
-        {currentPage === 'editor' && (
-          <>
-            <button
-              className="tb-btn w-[30px] h-[30px] flex items-center justify-center rounded-[5px] text-sm text-t3 transition-all duration-150 enabled:hover:bg-hov enabled:hover:text-t1 disabled:opacity-30 disabled:cursor-default"
-              disabled={!canBack}
-              onClick={() => useDocLinkHistory.getState().goBack()}
-              title={t('topbar:docLink.back')}
-              aria-label={t('topbar:docLink.back')}
-            >
-              <ArrowLeft size={14} />
-            </button>
-            <button
-              className="tb-btn w-[30px] h-[30px] flex items-center justify-center rounded-[5px] text-sm text-t3 transition-all duration-150 enabled:hover:bg-hov enabled:hover:text-t1 disabled:opacity-30 disabled:cursor-default"
-              disabled={!canForward}
-              onClick={() => useDocLinkHistory.getState().goForward()}
-              title={t('topbar:docLink.forward')}
-              aria-label={t('topbar:docLink.forward')}
-            >
-              <ArrowRight size={14} />
-            </button>
-        <div className="top-div w-px h-[18px] bg-brd2 mx-[3px] shrink-0" />
-      </>
-        )}
         {/* View mode segment -- shown only for multi-mode file types */}
         {showViewMode && (
         <div className="view-seg flex items-center gap-px shrink-0">
@@ -222,7 +190,7 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
                 aria-label={label}
                 aria-pressed={activeMode === mode}
               >
-                {VIEW_MODE_ICONS[displayMode]}
+                {markdownModes ? MARKDOWN_MODE_ICONS[mode] : VIEW_MODE_ICONS[mode]}
               </button>
             );
           })}

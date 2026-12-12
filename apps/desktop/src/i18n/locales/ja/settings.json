@@ -1,13 +1,15 @@
 {
   "nav": {
-    "backToEditor": "エディタに戻る"
+    "backToEditor": "エディタに戻る",
+    "ariaLabel": "設定ナビゲーション",
+    "search": "設定を検索",
+    "noResults": "一致する設定がありません",
+    "skip": "設定内容へスキップ"
   },
   "groups": {
-    "general": "一般",
-    "editor": "エディタ",
-    "ai": "AI",
-    "extensions": "拡張",
-    "about": "情報"
+    "workspace": "ワークスペース",
+    "integrations": "連携",
+    "app": "アプリ"
   },
   "tabs": {
     "appearance": "外観",
@@ -17,16 +19,22 @@
     "models": "モデルサービス",
     "voice": "音声入力",
     "templates": "ファイルテンプレート",
-    "pet": "桌宠",
+    "pet": "デスクトップペット",
     "notifications": "通知",
     "extensions": "拡張機能",
-    "storage": "ストレージと共有",
-    "about": "情報",
-    "containers": "コンテナ指令"
+    "storage": "ストレージ"
   },
   "appearance": {
     "title": "外観",
     "description": "UIテーマとフォント表示を調整",
+    "sections": {
+      "text": "テキスト",
+      "panels": "画面パネル",
+      "fileTree": "ファイルツリー",
+      "system": "システム",
+      "fileTreeScope": "現在のVault「{{vault}}」のファイルツリーとGit表示にのみ適用されます。",
+      "fileTreeScopeNone": "Vaultを開くと、これらのルールはそのファイルツリーとGit表示に適用されます。"
+    },
     "theme": {
       "label": "UIテーマ",
       "dark": "ダーク",
@@ -35,14 +43,21 @@
     },
     "fontSize": {
       "label": "UIフォントサイズ",
-      "compact": "12px（コンパクト）",
-      "default": "14px（デフォルト）",
-      "comfortable": "16px（快適）"
+      "presets": {
+        "compact": "コンパクト",
+        "default": "標準",
+        "comfortable": "ゆったり"
+      },
+      "custom": "カスタムサイズ（px）"
     },
     "fontFamily": {
       "label": "UIフォント",
       "description": "インターフェースに使用するフォント。中国語文字はシステムフォントにフォールバックします。",
-      "system": "システム標準"
+      "system": "システム標準",
+      "options": {
+        "notoSansSC": "Noto Sans SC",
+        "lxgwWenkai": "LXGW WenKai"
+      }
     },
     "panels": {
       "ai": {
@@ -61,10 +76,6 @@
         "label": "スケジュールパネル",
         "description": "スケジュール（Plan My Day）機能のエントリ"
       },
-      "daily": {
-        "label": "デイリーノートパネル",
-        "description": "サイドバーにカレンダーとデイリーノートエントリを表示（無効化すると⌘Dも無効）"
-      },
       "activity": {
         "label": "アクティビティパネル",
         "description": "アクティビティ収集：タイムライン・指標・エンティティグラフ・レポート"
@@ -79,7 +90,13 @@
       },
       "tray": {
         "label": "トレイアイコンを表示",
-        "description": "システムトレイにアプリアイコンを表示。クリックで桌宠の右クリックメニューと同じクイックアクションメニュー"
+        "description": "システムトレイにアプリアイコンを表示。クリックで桌宠の右クリックメニューと同じクイックアクションメニュー",
+        "savedOn": "トレイアイコンを表示しました",
+        "savedOff": "トレイアイコンを非表示にしました"
+      },
+      "translation": {
+        "label": "翻訳パネル",
+        "description": "2カラム翻訳（原文 → 訳文）、翻訳モデルは任意"
       }
     },
     "excludePatterns": {
@@ -87,7 +104,37 @@
       "description": "一致したファイル/フォルダをファイルツリーから非表示。*と?のワイルドカードをサポート。",
       "add": "追加",
       "prompt": "フィルタパターンを入力（*と?のワイルドカードをサポート）",
-      "empty": "フィルタルールなし"
+      "empty": "フィルタルールなし",
+      "delete": "ルール {{pattern}} を削除"
+    }
+  },
+  "editor": {
+    "title": "エディタ",
+    "description": "エディタの挙動と表示オプションを設定",
+    "font": {
+      "label": "エディタフォント"
+    },
+    "fontSize": {
+      "label": "フォントサイズ"
+    },
+    "tabSize": {
+      "2": "2スペース",
+      "4": "4スペース",
+      "label": "タブ幅"
+    },
+    "showLineNumbers": {
+      "label": "行番号を表示",
+      "description": "エディタ左に行番号を表示"
+    },
+    "autoSave": {
+      "label": "自動保存",
+      "description": "現在のドキュメントを5秒ごとに自動保存"
+    },
+    "linkOpenMode": {
+      "label": "リンクを開く方式",
+      "description": "リンククリック時のデフォルト挙動",
+      "external": "外部ブラウザ",
+      "internal": "アプリ内で開く"
     },
     "codeTheme": {
       "label": "コードハイライトテーマ",
@@ -127,35 +174,6 @@
       "tomorrow-night-bright": "Tomorrow Night Bright"
     }
   },
-  "editor": {
-    "title": "エディタ",
-    "description": "エディタの挙動と表示オプションを設定",
-    "font": {
-      "label": "エディタフォント"
-    },
-    "fontSize": {
-      "label": "フォントサイズ"
-    },
-    "tabSize": {
-      "2": "2スペース",
-      "4": "4スペース",
-      "label": "タブ幅"
-    },
-    "showLineNumbers": {
-      "label": "行番号を表示",
-      "description": "エディタ左に行番号を表示"
-    },
-    "autoSave": {
-      "label": "自動保存",
-      "description": "現在のドキュメントを5秒ごとに自動保存"
-    },
-    "linkOpenMode": {
-      "label": "リンクを開く方式",
-      "description": "リンククリック時のデフォルト挙動",
-      "external": "外部ブラウザ",
-      "internal": "アプリ内で開く"
-    }
-  },
   "shortcuts": {
     "title": "ショートカット",
     "description": "ショートカットフィールドをクリックして再記録。新しいキーコンボを押して変更",
@@ -171,7 +189,7 @@
       "strikethrough": "取り消し線",
       "code": "インラインコード",
       "link": "リンクを挿入",
-      "togglePetPanel": "桌宠パネルを開く",
+      "togglePetPanel": "ペットパネルを開く",
       "presentationMode": "プレゼンテーションモード",
       "cycleViewMode": "表示モード切替",
       "previewZoomIn": "プレビュー拡大",
@@ -182,8 +200,20 @@
       "focusMode": "フォーカスモード切替",
       "globalSearch": "ファイル内検索",
       "commandPalette": "コマンドパレット",
-      "schedule": "スケジュールへ移動",
       "selectAll": "すべて選択"
+    },
+    "sections": {
+      "fixed": "固定ショートカット"
+    },
+    "fixedHint": "システムメニューが処理するため変更できません。",
+    "resetConfirm": "もう一度クリックして確認",
+    "resetDone": "ショートカットを初期化しました",
+    "undo": "元に戻す",
+    "groups": {
+      "editing": "編集",
+      "viewing": "表示",
+      "global": "グローバル",
+      "other": "その他"
     }
   },
   "cli": {
@@ -225,6 +255,9 @@
     "usage": {
       "title": "使用方法",
       "description": "AIツールはローカルCLI（例: Claude Code）を呼び出してドキュメントを編集します。該当するCLIがインストールされていることを確認。編集は差分として表示し、確認後に適用。"
+    },
+    "result": {
+      "copy": "結果をコピー"
     }
   },
   "scriptRuntime": {
@@ -455,254 +488,6 @@
       "copy": "クリップボードへの書き込みに失敗しました。"
     }
   },
-  "about": {
-    "tagline": "v0.1.0-alpha · ローカルファーストMarkdownエディタ",
-    "groups": {
-      "capabilities": "機能",
-      "architecture": "アーキテクチャと実装",
-      "developer": "開発とコントリビュート"
-    },
-    "description": "Tauri 2 + React + CodeMirror 6 をベースに、Folyn はローカルファーストの Markdown エディタです。AI チャット、デスクトップペット、拡張機能システム、ER 図、スケジュール管理、CLI ツールを統合し、データはあなたのデバイス上に標準 Markdown で保存され、ロックインはありません。",
-    "philosophy": {
-      "label": "設計理念",
-      "localFirst": "ローカルファースト —— あなたのノートはあなたのもの。すべてのドキュメントはローカルのファイルシステムにプレーン Markdown ファイルとして保存され、クラウドアカウント不要、オフラインで完全に利用可能、自由に移行できます。Vault システムは vault-provider 抽象レイヤーで着脱可能なバックエンドをサポートしますが、データの所有権は常にあなたにあります。",
-      "openFormat": "オープンフォーマット —— ロックインなし。Folyn は標準 Markdown を唯一の保存形式として使い、GFM と独自ディレクティブのために remark/rehype パイプラインで処理します。どんなテキストエディタでもノートを開け、HTML をローカルへ、またはリモートストレージへいつでもエクスポートでき、Folyn をアンインストールした後もデータは完全に読めます。",
-      "extensible": "拡張可能 —— エディタコアからストレージバックエンドまでエンドツーエンドで開いています。マイクロカーネル + 拡張機能 SDK は 13 種のコンテナディレクティブ（callout、tabs、mermaid 等）とサードパーティ拡張機能をサポートし、CLI アダプター抽象は 6 種の AI ツール（Claude Code、Codex、Gemini、Opencode、Pi、Qoder）を着脱可能にし、pnpm workspaces は container-extensions、vault-provider、cli-adapter、extension-host、extension-sdk を独立パッケージとして進化させます。",
-      "privacy": "プライバシーファースト —— AI チャットとコード生成はローカル CLI ツール経由で行われ、あなたの API キーと会話内容は Folyn のサーバーを通りません。CSP ポリシーと拡張機能サンドボックス層が多層防御を提供し、trusted 層と sandbox 層は分離実行され、サードパーティ拡張機能は制限付き権限下で動きます。"
-    },
-    "features": {
-      "label": "機能",
-      "localFirst": {
-        "title": "ローカルファースト",
-        "description": "データは完全にあなたのデバイス上にあり、着脱可能なバックエンド（ローカルファイルシステム、GitHub）をサポート"
-      },
-      "openFormat": {
-        "title": "オープンフォーマット",
-        "description": "プレーン Markdown ファイル、ロックインなし —— いつでも Markdown、HTML にエクスポート"
-      },
-      "ai": {
-        "title": "AI 支援",
-        "description": "内蔵の AI サイドパネルが Claude Code などの CLI ツールと話し、執筆支援、コード生成、差分レビューを行います"
-      },
-      "extensions": {
-        "title": "拡張機能エコシステム",
-        "description": "マイクロカーネル + 拡張機能 SDK —— コンテナディレクティブ（callout、tabs 等）とサードパーティ拡張機能をサポート"
-      },
-      "pet": {
-        "title": "デスクトップペット",
-        "description": "執筆中に寄り添うオプションのデスクトップ companion"
-      },
-      "builtInTools": {
-        "title": "組み込みツール",
-        "description": "ER 図（DBML）、スケジュール、CLI、ファイルテンプレート、音声入力 —— すぐ使える"
-      }
-    },
-    "highlights": {
-      "label": "ハイライト",
-      "items": {
-        "editor": {
-          "title": "Markdown 編集",
-          "description": "CodeMirror 6、シンタックスハイライト、GFM、remark ディレクティブ、スラッシュコマンド"
-        },
-        "preview": {
-          "title": "ライブプレビュー",
-          "description": "リアルタイム Markdown レンダリング、コードハイライト（highlight.js）、コンテナディレクティブ"
-        },
-        "vault": {
-          "title": "Vault システム",
-          "description": "ローカルファーストのドキュメント管理、着脱可能なストレージバックエンド（ローカル、GitHub、WebDAV、S3）"
-        },
-        "containerExtensions": {
-          "title": "コンテナ拡張機能",
-          "description": "拡張可能なディレクティブシステム（:::callout、:::tabs 等）、スラッシュメニューから挿入"
-        },
-        "export": {
-          "title": "マルチフォーマットエクスポート",
-          "description": "Markdown、HTML にエクスポート"
-        },
-        "crossPlatform": {
-          "title": "クロスプラットフォーム",
-          "description": "Tauri 2 ベース —— macOS、Windows、Linux で動作"
-        },
-        "themes": {
-          "title": "テーマと外観",
-          "description": "ライト / ダーク / システム、フォント、フォントサイズ、ステータスバー、AI パネル表示を設定可能"
-        },
-        "shortcuts": {
-          "title": "カスタムショートカット",
-          "description": "保存、太字、斜体などすべて再割り当て可能、グローバル音声ホットキー付き"
-        },
-        "i18n": {
-          "title": "国際化",
-          "description": "i18next が zh、en、ja、de、fr、es をサポート —— システム言語に追従"
-        }
-      }
-    },
-    "architecture": {
-      "label": "アーキテクチャレイヤー",
-      "description": "Folyn はクリーンなレイヤードアーキテクチャを採用し、Tauri シェルから最上位の AI アダプターまで、各レイヤーは単一責任を持ち、独立に進化できます。pnpm workspaces は各コア機能を再利用とテストのためにパッケージ化します。",
-      "layers": {
-        "shell": {
-          "name": "シェル",
-          "tech": "Tauri 2 (Rust)",
-          "description": "デスクトップアプリシェル —— ウィンドウ、システムトレイ、ファイルシステムアクセス、クリップボード、ネイティブ通知"
-        },
-        "frontend": {
-          "name": "フロントエンド",
-          "tech": "React 18 + Vite 6 + TypeScript",
-          "description": "UI レンダリング —— コンポーネントベースのシェル、エディタ、AI パネル、サイドバー、設定"
-        },
-        "editor": {
-          "name": "エディタ",
-          "tech": "CodeMirror 6",
-          "description": "編集カーネル —— Markdown シンタックス、GFM、スラッシュコマンド、自動補完の拡張"
-        },
-        "markdown": {
-          "name": "Markdown パイプライン",
-          "tech": "unified / remark / rehype",
-          "description": "パースとレンダリングパイプライン —— GFM、コンテナディレクティブ、コードハイライト、同期スクロール"
-        },
-        "state": {
-          "name": "状態",
-          "tech": "Zustand 5",
-          "description": "軽量な状態 —— appearance、editorPrefs、prefs、nav、vault に別々のストア"
-        },
-        "styling": {
-          "name": "スタイリング",
-          "tech": "Tailwind CSS 3",
-          "description": "アトミック CSS —— テーマ切替とフォントサイズ制御のために CSS 変数と組み合わせ"
-        },
-        "extensions": {
-          "name": "拡張機能システム",
-          "tech": "extension-host + extension-sdk",
-          "description": "マイクロカーネル —— trusted と sandbox 層は分離実行、コンテナディレクティブ + サードパーティ拡張"
-        },
-        "storage": {
-          "name": "ストレージ抽象",
-          "tech": "vault-provider",
-          "description": "Vault マネージャ + Provider インターフェース —— 着脱可能なバックエンド（ローカル FS、GitHub 等）"
-        },
-        "ai": {
-          "name": "AI アダプター",
-          "tech": "cli-adapter",
-          "description": "CLI 抽象 —— Claude Code、Codex、Gemini、Opencode、Pi、Qoder への統一アクセス"
-        }
-      }
-    },
-    "projectStructure": {
-      "label": "プロジェクト構成",
-      "description": "Folyn は pnpm モノレポであり、デスクトップアプリ、CLI アダプター、コンテナ拡張機能、Vault Provider、Extension Host/SDK がそれぞれ独立パッケージです。",
-      "tree": "folyn/\n├── apps/\n│   └── desktop/              # Tauri デスクトップアプリ\n│       ├── src/              # React フロントエンド\n│       │   ├── components/   # UI コンポーネント（シェル、エディタ、AI、サイドバー等）\n│       │   ├── editor/       # CodeMirror 拡張\n│       │   ├── hooks/        # React hooks\n│       │   ├── store/        # Zustand ストア\n│       │   └── utils/        # ユーティリティモジュール\n│       └── src-tauri/        # Rust バックエンド（Tauri コマンド）\n├── packages/\n│   ├── cli-adapter/          # AI CLI アダプター抽象（Claude/Codex/Gemini/Opencode/Pi/Qoder）\n│   ├── container-extensions/    # Markdown コンテナディレクティブ拡張機能（13）\n│   ├── vault-provider/       # Vault ストレージ Provider 抽象\n│   ├── extension-host/         # 拡張機能ホストランタイム\n│   ├── extension-sdk/          # 拡張機能開発 SDK\n│   └── create-folyn-extension/ # Scaffold ツール\n├── package.json\n├── pnpm-workspace.yaml\n└── tsconfig.base.json"
-    },
-    "storageBackends": {
-      "label": "ストレージバックエンド",
-      "description": "Vault システムは vault-provider 抽象レイヤーで着脱可能なバックエンドをサポートします。ローカルファイルシステムと GitHub が内蔵で、WebDAV と S3 は Provider インターフェースを実装して追加できます。",
-      "items": {
-        "localFs": {
-          "title": "ローカルファイルシステム",
-          "description": "デフォルトストレージ —— tauriProvider がローカル Markdown ファイルを直接読み書き"
-        },
-        "github": {
-          "title": "GitHub リポジトリ",
-          "description": "githubProvider が GitHub リポジトリと同期し、自動バージョニングと履歴を提供"
-        },
-        "s3": {
-          "title": "S3 互換（拡張可能）",
-          "description": "Provider インターフェースを実装して S3 / MinIO / R2 を利用、エンドツーエンド暗号化付き"
-        }
-      }
-    },
-    "aiIntegration": {
-      "label": "AI 連携",
-      "description": "cli-adapter 抽象を通じて、Folyn は 6 つの CLI ベースの AI ツールを一様にサポートします。設定 → Model Services で CLI パスを設定したら、サイドパネルでチャット、テキスト生成、コード編集の適用、差分レビューを行えます。API キーと会話内容はローカル CLI ツールと対応する AI サービス間のみで流れ、Folyn のサーバーは経由しません。",
-      "adapters": {
-        "label": "内蔵 CLI アダプター",
-        "items": {
-          "claudeCode": {
-            "name": "Claude Code",
-            "description": "Anthropic 公式 CLI —— チャット、コード生成、ファイル編集、差分レビュー"
-          },
-          "codex": {
-            "name": "Codex CLI",
-            "description": "OpenAI Codex CLI —— コード生成とリファクタリング"
-          },
-          "gemini": {
-            "name": "Gemini CLI",
-            "description": "Google Gemini CLI —— マルチモーダルチャットと生成"
-          },
-          "opencode": {
-            "name": "Opencode",
-            "description": "オープンソース AI コーディング CLI —— マルチバックエンド切替"
-          },
-          "pi": {
-            "name": "Pi CLI",
-            "description": "Inflection Pi CLI —— 会話型コラボレーション"
-          },
-          "qoder": {
-            "name": "Qoder",
-            "description": "Qoder CLI —— コード生成と編集"
-          }
-        }
-      }
-    },
-    "extensionSystem": {
-      "label": "拡張機能システム",
-      "description": "マイクロカーネル + 拡張機能 SDK アーキテクチャ。拡張機能は Trusted 層（ホスト機能を直接呼ぶ）と Sandbox 層（制限付き権限下で動く）に分かれ、extension-host ランタイムが読み込みます。サードパーティ拡張機能は create-folyn-extension で素早く scaffold できます。",
-      "tiers": {
-        "label": "実行階層",
-        "trusted": {
-          "name": "Trusted 層",
-          "description": "ホスト機能を直接呼ぶ —— ファイルシステム、ネットワーク、ネイティブ API が必要な内蔵または信頼できる拡張機能向け"
-        },
-        "sandbox": {
-          "name": "Sandbox 層",
-          "description": "制限付き権限下で動く —— extension-sdk がホワイトリスト API を提供、サードパーティ拡張機能向け"
-        }
-      },
-      "containerExtensions": {
-        "label": "コンテナディレクティブ拡張機能（13）",
-        "list": "AiResult · Button · Callout · Card · Collapsible · FilePreview · Graphviz · Grid · Mermaid · PlantUml · StatusTag · Steps · Tabs · Timeline"
-      }
-    },
-    "fileTypeSupport": {
-      "label": "ファイルタイプ対応",
-      "description": "HandlerRegistry に登録され、Folyn は 15 種以上のファイルタイプをプレビュー・編集できます。",
-      "items": "Markdown · コード · CSV · JSON · HTML · 画像 · DBML（ER 図） · Mermaid · Graphviz · PlantUML · Drawio · Excalidraw · Mindmap（markmap） · Office ドキュメント"
-    },
-    "techStack": {
-      "label": "技術スタック",
-      "items": "Tauri 2 · React 18 · CodeMirror 6 · unified / remark · Zustand 5 · Tailwind 3 · pnpm workspaces"
-    },
-    "quickStart": {
-      "label": "クイックスタート",
-      "prerequisites": "前提条件：Node.js ≥ 20 · pnpm ≥ 9 · Rust latest stable · Tauri 2 システム依存（v2.tauri.app/start/prerequisites 参照）",
-      "install": "依存関係をインストール",
-      "dev": "dev を起動（フロントエンド + Tauri ウィンドウ）",
-      "build": "デスクトップアプリをビルド",
-      "buildFrontend": "フロントエンドのみビルド"
-    },
-    "configuration": {
-      "label": "設定",
-      "description": "すべての設定はアプリ内の設定ページからアクセスでき、3 つのカテゴリに分かれます：",
-      "groups": {
-        "general": {
-          "name": "一般",
-          "items": "Appearance, Editor, Shortcuts, File templates, Pet, Notifications, Extensions, CSP, Storage & sharing"
-        },
-        "ai": {
-          "name": "AI",
-          "items": "CLI tools, Model services, Voice input"
-        },
-        "about": {
-          "name": "About",
-          "items": "このページ"
-        }
-      }
-    },
-    "license": "MIT ライセンス",
-    "viewOnGithub": "GitHub で見る",
-    "reportIssue": "Issue を報告"
-  },
   "extensions": {
     "title": "拡張機能",
     "description": "サードパーティ拡張機能のインストール、承認、有効化、アンインストール（マイクロカーネル＋拡張機能SDK）",
@@ -763,8 +548,21 @@
       "installing": "インストール中…",
       "refresh": "更新",
       "refreshing": "読み込み中…",
-      "empty": "ストアに利用可能な拡張機能がありません"
-    }
+      "empty": "ストアに利用可能な拡張機能がありません",
+      "error": "ストアの読み込みに失敗しました",
+      "installFromUrl": "URL からインストール",
+      "urlPlaceholder": "github.com の Release zip の直リンクを貼り付け…"
+    },
+    "builtin": "内蔵",
+    "searchPlaceholder": "名前・ID・説明で検索",
+    "filters": {
+      "all": "すべて",
+      "active": "有効",
+      "inactive": "無効",
+      "attention": "要対応"
+    },
+    "noResults": "一致する拡張機能はありません",
+    "clearFilters": "フィルターを解除"
   },
   "voice": {
     "title": "音声入力",
@@ -827,15 +625,27 @@
   },
   "templates": {
     "title": "ファイルテンプレート",
-    "description": "拡張子ごとに新規ファイルのデフォルトテンプレート内容を設定。変数: {{title}}, {{filename}}, {{date}}, {{ext}}",
-    "empty": "（空）",
-    "emptyState": "テンプレート未設定",
-    "deleteTitle": "テンプレートを削除",
-    "add": "テンプレートを追加",
+    "description": "新規ファイルの既定の内容を拡張子ごとに設定します。",
+    "scopeNote": "すべてのVaultに適用されます。組み込みテンプレートを削除すると、拡張機能または組み込みの既定内容に戻ります。",
+    "builtinGroup": "組み込み",
+    "customGroup": "カスタム",
+    "emptyValue": "空のテンプレート",
+    "emptyState": "テンプレートがありません",
+    "lineCount": "{{count}} 行",
+    "lineCountOne": "1 行",
+    "deleteLabel": ".{{ext}} テンプレートを削除",
+    "listLabel": "テンプレート一覧",
     "editTitle": "テンプレートを編集",
-    "save": "保存",
-    "cancel": "キャンセル",
-    "extPlaceholder": "拡張子"
+    "autosaved": "自動保存",
+    "placeholders": "変数を挿入",
+    "restoreDefault": "組み込みに戻す",
+    "extPlaceholder": "拡張子（例: csv）",
+    "extInvalid": "小文字・数字・-・_ のみ使用できます",
+    "extExists": "この拡張子のテンプレートは既にあります（開きました）",
+    "deleted": ".{{ext}} テンプレートを削除しました",
+    "undo": "元に戻す",
+    "add": "テンプレートを追加",
+    "editorLabel": ".{{ext}} テンプレートの内容"
   },
   "pet": {
     "title": "桌宠",
@@ -883,7 +693,9 @@
       "copy": "curlをコピー",
       "copied": "コピーしました",
       "test": "テスト",
-      "testing": "送信しました"
+      "testing": "送信しました",
+      "doc": "API ドキュメントを表示",
+      "docClose": "閉じる"
     },
     "templates": {
       "title": "バブルスタイル",
@@ -1045,7 +857,12 @@
       "imageMenuDesc": "現在の画像をクラウド画像ホストに直接アップロードし、公開直リンクを返します",
       "fileMenu": "ソースファイルをクラウドにアップロード",
       "fileMenuDesc": "現在のファイルをクラウドに直接アップロードし、公開直リンクを返します"
-    }
+    },
+    "empty": {
+      "title": "利用できるストレージプロバイダーがありません",
+      "description": "ストレージを提供する拡張をインストールするか、アプリを再起動して組み込みの R2 / Qiniu / OSS を読み込んでください。"
+    },
+    "fallbackNotice": "以前に選択したプロバイダーが利用できないため、既定のものを表示しています。"
   },
   "containers": {
     "title": "コンテナ指令",

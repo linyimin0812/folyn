@@ -6,7 +6,6 @@
  * thing.
  */
 import { useTranslation } from 'react-i18next';
-import { CloudCog } from 'lucide-react';
 import { useStorageConfigStore } from '@/services/storage/storageConfigStore';
 import { getAllProviders } from '@/services/storage/registry';
 import { StorageProviderIcon } from '@/components/icons/StorageProviderIcon';
@@ -22,21 +21,36 @@ export function StorageSharingSettings() {
   const saveProviderConfig = useStorageConfigStore((s) => s.saveProviderConfig);
   const removeProviderConfig = useStorageConfigStore((s) => s.removeProviderConfig);
 
-  const activeEntry = providers.find((p) => p.id === activeProvider) ?? providers[0];
+  // Falling back to the first provider is right for rendering, but the user
+  // must know their selection disappeared rather than silently edit another
+  // provider's credentials.
+  const selectedEntry = providers.find((p) => p.id === activeProvider) ?? null;
+  const activeEntry = selectedEntry ?? providers[0] ?? null;
+  const fellBack = selectedEntry === null && activeEntry !== null;
   const activeCfg = activeEntry ? (configs[activeEntry.id] ?? activeEntry.defaultConfig) : null;
   const Form = activeEntry?.configForm;
 
   return (
     <div className="mb-8">
       <div className="pb-3 mb-5 border-b border-brd2 flex items-baseline gap-2">
-        <CloudCog size={20} className="text-acc" />
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">{t('settings:storage.title')}</div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3">{t('settings:storage.description')}</div>
+        <h1 className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em] m-0">{t('settings:storage.title')}</h1>
+        <div className="text-[length:var(--fs-sub)] text-t3">{t('settings:storage.description')}</div>
       </div>
+
+      {providers.length === 0 && (
+        <div className="rounded-lg border border-brd2 bg-[color-mix(in_srgb,var(--surf2)_40%,transparent)] p-4">
+          <p className="m-0 mb-1 text-[length:var(--fs-row)] font-semibold text-t1">{t('settings:storage.empty.title')}</p>
+          <p className="m-0 text-[length:var(--fs-desc)] leading-relaxed text-t3">{t('settings:storage.empty.description')}</p>
+        </div>
+      )}
+
+      {fellBack && (
+        <p className="m-0 mb-3 text-[length:var(--fs-desc)] text-[var(--amber)]">{t('settings:storage.fallbackNotice')}</p>
+      )}
 
       {/* Provider selector */}
       <div className="mb-5">
-        <div className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2 mb-[5px]">{t('settings:storage.provider.label')}</div>
+        <div className="text-[length:var(--fs-field)] font-semibold text-t2 mb-[5px]">{t('settings:storage.provider.label')}</div>
         <IconSelect
           value={activeEntry?.id ?? ''}
           onChange={setActiveProvider}

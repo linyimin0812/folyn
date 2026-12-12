@@ -231,9 +231,9 @@ export interface AiConfigState {
   // User can override binaryPath per runtime via Editor settings tab.
   scriptRuntimes: RuntimeConfig[];
   // Per-caller (provider, model) pairs. Null until the user picks one in
-  // each caller's settings page. AiPanel / pet / bubble use session-scoped
-  // pair fields (see aiStore.AiSession / petChatStore.PetChatSession /
-  // bubbleTemplateChatStore.BtSession) — NOT these globals. voice/extension
+  // each caller's settings page. AiPanel / bubble use session-scoped
+  // pair fields (see aiStore.AiSession / bubbleTemplateChatStore.BtSession)
+  // — NOT these globals. voice/extension
   // have no session to hang a pair on, so they stay here. kb likewise: the
   // knowledge base follows the global chat pair until the user overrides it.
   voicePair: ProviderModelPair | null;
@@ -678,9 +678,9 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
     patch.scriptRuntimes = mergeScriptRuntimes(blob.scriptRuntimes);
 
     // Per-caller pairs: null when absent or malformed (legacy blobs hydrate
-    // to null without a migration pass). petPair/bubblePair removed in
-    // Phase 2 — they live on petChatStore/bubbleTemplateChatStore sessions
-    // now; any leftover persisted values are silently dropped here.
+    // to null without a migration pass). petPair/petChatStore were removed
+    // with the pet AI chat feature; bubblePair lives on bubbleTemplateChatStore
+    // sessions now. Any leftover persisted values are silently dropped here.
     patch.voicePair = isProviderModelPair(blob.voicePair) ? blob.voicePair : null;
     patch.extensionPair = isProviderModelPair(blob.extensionPair) ? blob.extensionPair : null;
     patch.kbPair = isProviderModelPair(blob.kbPair) ? blob.kbPair : null;

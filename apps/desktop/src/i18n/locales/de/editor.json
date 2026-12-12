@@ -310,7 +310,9 @@
     "normal": "Normale Ansicht"
   },
   "outline": {
-    "toggle": "Gliederung"
+    "toggle": "Gliederung",
+    "nav": "Gliederungsnavigation",
+    "empty": "Noch keine Überschriften"
   },
   "markdownPaste": {
     "convertTitle": "Markdown erkannt",

@@ -12,6 +12,7 @@ use rig_core::providers::{
 use tauri::ipc::Channel;
 
 use crate::errors::AppError;
+use crate::http_client::provider_client;
 
 use super::drain::drain_loop;
 use super::params::{
@@ -53,9 +54,14 @@ pub(super) async fn run_provider_stream(
     // fall back to `provider.as_str()` (bundled providers). Custom and
     // bundled now route through the same line.
     let resolved: &str = resolve_adapter_family(params);
+    // One client per turn. LAN-hosted provider gateways bypass the system
+    // proxy (see `crate::http_client`); public providers keep it.
+    let http = provider_client(params.base_url.as_deref()).await;
     let (full, assistant_images): (String, Vec<AssistantImage>) = match resolved {
         "anthropic" | "anthropic-compatible" => {
-            let mut b = anthropic::Client::builder().api_key(params.api_key.clone());
+            let mut b = anthropic::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url {
                 b = b.base_url(url.clone());
             }
@@ -76,7 +82,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "gemini" => {
-            let mut b = gemini::Client::builder().api_key(params.api_key.clone());
+            let mut b = gemini::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url {
                 b = b.base_url(url.clone());
             }
@@ -99,7 +107,9 @@ pub(super) async fn run_provider_stream(
             // endpoint `https://api.moonshot.cn/v1` is set via user-supplied
             // base_url (catalog default is the China host without /v1, so
             // `ensure_v1_segment` adds it).
-            let mut b = moonshot::Client::builder().api_key(params.api_key.clone());
+            let mut b = moonshot::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url {
                 b = b.base_url(ensure_v1_segment(url));
             }
@@ -122,7 +132,9 @@ pub(super) async fn run_provider_stream(
         // eternalai have no rig module — they route through the
         // `openai-completions` arm below.
         "deepseek" => {
-            let mut b = deepseek::Client::builder().api_key(params.api_key.clone());
+            let mut b = deepseek::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -134,7 +146,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "groq" => {
-            let mut b = groq::Client::builder().api_key(params.api_key.clone());
+            let mut b = groq::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -146,7 +160,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "hyperbolic" => {
-            let mut b = hyperbolic::Client::builder().api_key(params.api_key.clone());
+            let mut b = hyperbolic::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -158,7 +174,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "mira" => {
-            let mut b = mira::Client::builder().api_key(params.api_key.clone());
+            let mut b = mira::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -170,7 +188,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "openrouter" => {
-            let mut b = openrouter::Client::builder().api_key(params.api_key.clone());
+            let mut b = openrouter::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -182,7 +202,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "perplexity" => {
-            let mut b = perplexity::Client::builder().api_key(params.api_key.clone());
+            let mut b = perplexity::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -194,7 +216,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "together" => {
-            let mut b = together::Client::builder().api_key(params.api_key.clone());
+            let mut b = together::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -206,7 +230,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "xai" => {
-            let mut b = xai::Client::builder().api_key(params.api_key.clone());
+            let mut b = xai::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url { b = b.base_url(ensure_v1_segment(url)); }
             let agent = with_model_params(
                 b.build().map_err(|e| e.to_string())?
@@ -236,6 +262,7 @@ pub(super) async fn run_provider_stream(
                 .unwrap_or_else(|| params.model.clone());
             let client = azure::Client::builder()
                 .api_key(params.api_key.clone())
+                .http_client(http.clone())
                 .azure_endpoint(endpoint)
                 .api_version(&api_version)
                 .build()
@@ -251,7 +278,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "cohere" => {
-            let mut b = cohere::Client::builder().api_key(params.api_key.clone());
+            let mut b = cohere::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url {
                 b = b.base_url(url.clone());
             }
@@ -270,7 +299,9 @@ pub(super) async fn run_provider_stream(
             drain_loop(&mut stream, on_event).await?
         }
         "huggingface" => {
-            let mut b = huggingface::Client::builder().api_key(params.api_key.clone());
+            let mut b = huggingface::Client::builder()
+                .api_key(params.api_key.clone())
+                .http_client(http.clone());
             if let Some(url) = &params.base_url {
                 b = b.base_url(url.clone());
             }
@@ -290,11 +321,16 @@ pub(super) async fn run_provider_stream(
                 .base_url
                 .clone()
                 .unwrap_or_else(|| "http://localhost:11434/v1".to_string());
+            // ollama defaults to localhost, which `params.base_url` doesn't
+            // name — derive the client from the resolved base so the system
+            // proxy is skipped for the default too.
+            let http = provider_client(Some(&base)).await;
             // ponytail: ollama has no api_key — `Nothing` is rig's marker for
             // "no auth". Skipping the empty-key guard above lets this arm run.
             let client = ollama::Client::builder()
                 .api_key(Nothing)
                 .base_url(base)
+                .http_client(http)
                 .build()
                 .map_err(|e| e.to_string())?;
             let agent = with_model_params(
@@ -328,6 +364,7 @@ pub(super) async fn run_provider_stream(
             let base = ensure_v1_segment(&base_raw);
             let client = openai::Client::builder()
                 .api_key(params.api_key.clone())
+                .http_client(http.clone())
                 .base_url(base)
                 .build()
                 .map_err(|e| e.to_string())?
@@ -358,6 +395,7 @@ pub(super) async fn run_provider_stream(
             );
             let client = openai::Client::builder()
                 .api_key(params.api_key.clone())
+                .http_client(http.clone())
                 .base_url(base)
                 .build()
                 .map_err(|e| e.to_string())?

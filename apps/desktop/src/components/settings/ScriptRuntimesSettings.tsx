@@ -23,10 +23,10 @@ export function ScriptRuntimesSettings() {
   return (
     <div className="mb-8 mt-4">
       <div className="pb-4 mb-5 border-b border-brd2 flex flex-wrap items-baseline gap-2">
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">
+        <div className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em]">
           {t('settings:scriptRuntime.title')}
         </div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3 whitespace-normal">
+        <div className="text-[length:var(--fs-sub)] text-t3 whitespace-normal">
           {t('settings:scriptRuntime.description')}
         </div>
       </div>
@@ -120,15 +120,15 @@ function RuntimeRow({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="tr py-3.5 border-b border-brd gap-3 flex flex-col">
+    <div className="tr tr-col gap-3">
       <div className="flex items-center justify-between gap-3">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">{runtime.label}</h4>
-          <p className="text-[length:calc(var(--ui-font-size)-3px)] text-t3 m-0 leading-relaxed">{runtime.languageAliases.join(' / ')}</p>
+          <h4 className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{runtime.label}</h4>
+          <p className="text-[length:var(--fs-meta)] text-t3 m-0 leading-relaxed">{runtime.languageAliases.join(' / ')}</p>
         </div>
         <div className="flex gap-1.5 items-center shrink-0">
           <input
-            className="fi2 py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc w-[220px]"
+            className="fi2 py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc w-[220px]"
             value={runtime.binaryPath}
             onChange={(e) => onPathChange(e.target.value)}
             placeholder={runtime.defaultBinaryPath}

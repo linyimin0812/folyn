@@ -122,7 +122,7 @@ interface ChatInputBoxProps {
   disabled?: boolean; placeholder?: string; textareaRows?: number;
   // keyboard gate for consumers that intercept keys before base (e.g. @-mention nav)
   onBeforeKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean;
-  // slots — AiPanel fills these; PetChat leaves them undefined
+  // slots — AiPanel fills these; a minimal consumer can leave them undefined
   leadingSlot?: React.ReactNode;     // file-picker btn + input-mode dropdown
   attachmentsRow?: React.ReactNode;  // attachment chips
   overlayLayer?: React.ReactNode;    // @-mention popup + mode-menu (absolutely positioned)
@@ -133,7 +133,8 @@ interface ChatInputBoxProps {
 - AiPanel's `ChatInput` is a thin wrapper that builds the slots from its own
   attachment/mention/mode state (vault-coupled logic stays in the wrapper, NOT in the
   shared component) and forwards `onBeforeKeyDown` so @-mention nav can gate base Enter.
-- PetChat passes only base props + `onClear`. No slots, no `onBeforeKeyDown`.
+- `BubbleTemplateAIChatModal` (a settings sub-feature) passes only the slots it
+  needs — the attachment picker + attachments row — and no `onBeforeKeyDown`.
 
 The same shape applies to `ChatMessageList`: `plaintext?` / `showCopy?` / `onClear?` /
 `onSaveToWiki?` / `streamingIndicator?` / `renderMessage?` are all optional — the minimal
@@ -158,12 +159,11 @@ build or pull main-window-only state into it.
 **Rule**: shared chat components may import only `react`, `@folyn/cli-adapter` types,
 fellow `components/chat/*` / `components/icons/*`, and platform guards (`isTauri`).
 Anything vault/editor/main-window-coupled (file-tree for @-mention, `aiStore.inputMode`,
-attachment blob-saving) belongs in the **consumer wrapper** (`ChatInput.tsx`,
-`PetChat.tsx`), injected via props/slots. Verify with a grep before adding an import to
-`components/chat/`:
+attachment blob-saving) belongs in the **consumer wrapper** (`ChatInput.tsx`), injected
+via props/slots. Verify with a grep before adding an import to `components/chat/`:
 
 ```bash
-grep -nE "from '@/store/(aiStore|vaultStore|editorStore|petChatStore)'" \
+grep -nE "from '@/store/(aiStore|vaultStore|editorStore)'" \
   apps/desktop/src/components/chat/*.tsx   # must return nothing
 ```
 
@@ -178,15 +178,14 @@ grep -nE "from '@/store/(aiStore|vaultStore|editorStore|petChatStore)'" \
 ### Pattern: extracting a shared helper from a vault-coupled consumer
 
 When a main-window consumer (e.g. `components/ai/ChatInput.tsx`) holds logic you want to
-reuse in a vault-free secondary window (e.g. pet-panel's `PetChat`), extract the
+reuse in a vault-free consumer (e.g. the bubble-template chat modal), extract the
 **vault-free** core into a shared helper under `components/chat/` and keep the
 **vault-coupled** part in each consumer's wrapper.
 
 Canonical example: `components/chat/attachments.ts` holds the attachment lifecycle
 (`PendingAttachment`, `addFiles`, `handlePaste`, `saveBlobs`, `buildReadInstructions`,
 `validateFile`, `revokeUrls`) — none of which touch the vault. AiPanel's `ChatInput`
-uses it AND layers `@mention` (which needs `vaultStore.flattenFileTree`) locally;
-PetChat uses it with no `@mention` layer.
+uses it AND layers `@mention` (which needs `vaultStore.flattenFileTree`) locally.
 
 - The helper follows the same no-store-import rule as shared components: grep-verify
   `grep -nE "from '@/store/(vaultStore|editorStore|aiStore)'" apps/desktop/src/components/chat/*.ts` is empty.

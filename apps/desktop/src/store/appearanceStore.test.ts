@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useAppearanceStore, backfillBuiltinExcludePatterns } from './appearanceStore';
+import { useAppearanceStore } from './appearanceStore';
 import { storageClient } from '@/utils/storageClient';
 import { markSettingsHydrated } from './settingsPersistence';
 
@@ -24,6 +24,8 @@ function resetAppearanceDefaults() {
     showHiddenFiles: true,
     excludePatterns:
       'node_modules\n.git\n.DS_Store\ndist\n.next\n.folyn-tmp\n__reports__\n__attachments__\n__study__',
+    excludePatternsVaultId: null,
+    excludePatternsByVault: {},
     linkOpenMode: 'external',
     vaultName: 'my-vault',
   });
@@ -138,12 +140,17 @@ describe('useAppearanceStore.hydrate', () => {
     expect(s.showStatusBar).toBe(false);
   });
 
-  it('backfills excludePatterns with built-in dirs', () => {
-    useAppearanceStore.getState().hydrate({ excludePatterns: 'node_modules\n__reports__' });
-    const lines = useAppearanceStore.getState().excludePatterns.split('\n');
-    expect(lines).toContain('node_modules');
-    expect(lines).toContain('__reports__');
-    expect(lines).toContain('__attachments__');
+  it('keeps a saved exclude list verbatim — deleted rules do not come back', () => {
+    useAppearanceStore.getState().hydrate({ excludePatterns: 'node_modules' });
+    expect(useAppearanceStore.getState().excludePatterns).toBe('node_modules');
+  });
+
+  it('keeps a per-vault deletion verbatim on hydrate', () => {
+    useAppearanceStore.getState().hydrate({
+      excludePatternsByVault: { v1: 'node_modules' },
+      excludePatternsVaultId: 'v1',
+    });
+    expect(useAppearanceStore.getState().excludePatterns).toBe('node_modules');
   });
 
   it('applies theme + font side effects', () => {
@@ -169,26 +176,33 @@ describe('useAppearanceStore.hydrate', () => {
   });
 });
 
-describe('backfillBuiltinExcludePatterns', () => {
-  const BUILTIN_DIRS = [
-    '__reports__',
-    '__attachments__',
-    '__study__',
-  ];
+describe('excludePatterns scope', () => {
+  const DEFAULT_LIST =
+    'node_modules\n.git\n.DS_Store\ndist\n.next\n.folyn-tmp\n__reports__\n__attachments__\n__study__';
 
-  it('leaves an already-complete persisted value unchanged (no duplication)', () => {
-    const raw = BUILTIN_DIRS.join('\n');
-    expect(backfillBuiltinExcludePatterns(raw)).toBe(raw);
+  beforeEach(resetAppearanceDefaults);
+
+  it('keeps a deletion when switching away and back', () => {
+    const store = useAppearanceStore.getState();
+    store.applyVaultScope('v1');
+    store.setExcludePatterns('node_modules');
+    store.applyVaultScope('v2');
+    expect(useAppearanceStore.getState().excludePatterns).toBe(DEFAULT_LIST);
+    useAppearanceStore.getState().applyVaultScope('v1');
+    expect(useAppearanceStore.getState().excludePatterns).toBe('node_modules');
   });
 
-  it('preserves user-defined custom patterns without duplicating them', () => {
-    const result = backfillBuiltinExcludePatterns('node_modules\n__reports__');
-    const lines = result.split('\n');
-    expect(lines).toContain('node_modules');
-    expect(lines).toContain('__reports__');
-    for (const d of BUILTIN_DIRS) {
-      expect(lines).toContain(d);
-    }
-    expect(lines.filter((l) => l === 'node_modules').length).toBe(1);
+  it('carries edits made before a vault is active into the first scope', () => {
+    useAppearanceStore.setState({ excludePatterns: 'custom', excludePatternsVaultId: null, excludePatternsByVault: {} });
+    useAppearanceStore.getState().applyVaultScope('v1');
+    expect(useAppearanceStore.getState().excludePatterns).toBe('custom');
+  });
+
+  it('does not leak one vault\'s list into a new vault', () => {
+    const store = useAppearanceStore.getState();
+    store.applyVaultScope('v1');
+    store.setExcludePatterns('only-this');
+    store.applyVaultScope('v2');
+    expect(useAppearanceStore.getState().excludePatterns).toBe(DEFAULT_LIST);
   });
 });

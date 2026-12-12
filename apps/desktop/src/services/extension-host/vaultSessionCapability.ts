@@ -11,6 +11,7 @@ import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useVaultStore } from '@/store/vaultStore';
 import { useNavStore } from '@/store/navStore';
+import { useDocLinkHistory } from '@/store/docLinkHistory';
 import { resolveBasePath } from '@/utils/pathResolver';
 import { openFile } from '@/services/editorIoService';
 import { readEditedNoteText, appendNoteInEditor } from '@/services/editorNoteService';
@@ -96,11 +97,12 @@ export function buildVaultSessions(manifest: ExtensionManifest): VaultSessions {
         async assetUrl(path) { return convertFileSrc(`${await capturedRoot}/${relativePath(path)}`); },
         async open(path) {
           assertCurrent();
+          const sourcePage = useNavStore.getState().currentPage;
           const content = await snapshot.readText(path);
           assertCurrent();
           await openFile(relativePath(path), path.split('/').pop() || path, { expectedVaultId: capturedId, readText: async () => content });
           assertCurrent();
-          useNavStore.getState().setCurrentPage('editor');
+          useDocLinkHistory.getState().showOpenedTab(sourcePage, path);
         },
         async readNote(path) {
           assertCurrent();

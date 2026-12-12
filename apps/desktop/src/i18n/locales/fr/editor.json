@@ -310,7 +310,9 @@
     "normal": "Vue normale"
   },
   "outline": {
-    "toggle": "Plan"
+    "toggle": "Plan",
+    "nav": "Navigation du plan",
+    "empty": "Aucun titre pour le moment"
   },
   "markdownPaste": {
     "convertTitle": "Markdown détecté",

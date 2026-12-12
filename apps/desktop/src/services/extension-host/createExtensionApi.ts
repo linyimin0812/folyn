@@ -49,6 +49,7 @@ import type { Disposable as Disp, ExtensionVaultFile } from 'folyn-extension-sdk
 import type { VaultEntry } from '@folyn/vault-provider';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useNavStore } from '@/store/navStore';
+import { useDocLinkHistory } from '@/store/docLinkHistory';
 import { useVaultStore } from '@/store/vaultStore';
 import { useVaultConfigStore } from '@/store/vaultConfigStore';
 import { storageClient } from '@/utils/storageClient';
@@ -245,11 +246,12 @@ function createStorageApi(manifest: ExtensionManifest): ExtensionStorageApi {
 function createFilesApi(): FileApi {
   return {
     async open(path) {
+      const sourcePage = useNavStore.getState().currentPage;
       const { exists } = await import('@tauri-apps/plugin-fs');
       if (!(await exists(await resolveVaultPath(path)))) throw new Error(`[extension-api] file not found: ${path}`);
       const name = path.split('/').pop() || path;
       await openFile(path, name);
-      useNavStore.getState().setCurrentPage('editor');
+      useDocLinkHistory.getState().showOpenedTab(sourcePage, path);
     },
   };
 }

@@ -1,7 +1,7 @@
 /**
  * Shared per-message (provider, model) tag — the small meta line rendered
- * above assistant bubbles (AiPanel + PetChat both used to inline duplicate
- * copies of this). Provider name is emphasized (semibold t2) to distinguish
+ * above assistant bubbles (AiPanel used to inline a duplicate copy of this).
+ * Provider name is emphasized (semibold t2) to distinguish
  * it from the model id (regular t3), separated by a dim pipe.
  *
  * Presentational only (services + icons, no store imports) so it stays safe

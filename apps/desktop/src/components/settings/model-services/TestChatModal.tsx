@@ -56,18 +56,18 @@ export function TestChatModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 pt-4 pb-2">
-          <div className="text-[length:calc(var(--ui-font-size)+1px)] font-bold text-t1">
+          <div className="text-[length:var(--fs-lead)] font-bold text-t1">
             {t('settings:models.test.label')}
           </div>
         </div>
         <div className="h-px bg-brd mx-4" />
         <div className="px-4 py-4 flex flex-col gap-3">
           <label className="flex flex-col gap-1">
-            <span className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2">
+            <span className="text-[length:var(--fs-field)] font-semibold text-t2">
               {t('settings:models.test.selectModel') || 'Select model'}
             </span>
             <select
-              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+              className="fi2 h-[34px] py-[7px] px-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
               value={testModelId}
               onChange={(e) => setTestModelId(e.target.value)}
             >

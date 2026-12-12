@@ -167,8 +167,9 @@ describe('settingsPersistence fan-out from legacy settings:all blob', () => {
     expect(useAppearanceStore.getState().showAiPanel).toBe(false);
     expect(useAppearanceStore.getState().linkOpenMode).toBe('internal');
     expect(useAppearanceStore.getState().vaultName).toBe('legacy-vault');
-    // backfill applied
-    expect(useAppearanceStore.getState().excludePatterns.split('\n')).toContain('__reports__');
+    // Exclude rules are honoured verbatim: a deleted default must not be
+    // re-added on the way in.
+    expect(useAppearanceStore.getState().excludePatterns).toBe('node_modules\n__wiki__');
 
     // Editor prefs
     expect(useEditorPrefsStore.getState().editorFont).toBe('JetBrains Mono');
@@ -231,10 +232,8 @@ describe('settingsPersistence fan-out from legacy settings:all blob', () => {
 
     hydrateAllStores(oldBlob);
 
-    // appearanceStore: backfill appended every missing built-in dir.
-    const excludeLines = useAppearanceStore.getState().excludePatterns.split('\n');
-    expect(excludeLines).toContain('__reports__');
-    expect(excludeLines).toContain('__wiki__');
+    // appearanceStore: the saved list is migrated as-is (no defaults re-added).
+    expect(useAppearanceStore.getState().excludePatterns).toBe('node_modules\n.git\n__wiki__');
     expect(useAppearanceStore.getState().vaultName).toBe('old-vault');
 
     // prefsStore: togglePetPanel backfilled.

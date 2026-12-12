@@ -47,13 +47,13 @@ export function ProviderListAside({
             placeholder={t('settings:models.searchPlaceholder')}
             value={search}
             onChange={(e) => onSearch(e.target.value)}
-            className="fi2 w-full h-[30px] py-1 pl-2.5 pr-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:calc(var(--ui-font-size)-2px)] outline-none font-ui"
+            className="fi2 w-full h-[30px] py-1 pl-2.5 pr-2.5 rounded-md border border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui"
           />
         </div>
       </div>
       <div className="flex-1 overflow-y-auto py-1.5 px-1.5 min-h-0 relative">
         {filtered.length === 0 ? (
-          <div className="text-[10.5px] text-t3 italic px-2 py-3 text-center">{t('settings:models.searchPlaceholder')}</div>
+          <div className="text-[length:var(--fs-meta)] text-t3 italic px-2 py-3 text-center">{t('settings:models.searchPlaceholder')}</div>
         ) : (
           filtered.map((p) => {
             const isActive = p.id === chatProvider;
@@ -65,7 +65,7 @@ export function ProviderListAside({
                 onClick={() => onSelectProvider(p.id)}
               >
                 <Avatar entry={p} t={t} />
-                <span className={`flex-1 truncate text-[length:calc(var(--ui-font-size)-2px)] font-ui ${isActive ? 'text-acc font-semibold' : 'text-t2'}`}>
+                <span className={`flex-1 truncate text-[length:var(--fs-desc)] font-ui ${isActive ? 'text-acc font-semibold' : 'text-t2'}`}>
                   {providerDisplayName(p, t)}
                 </span>
                 {isCustomProvider(p) && (
@@ -95,7 +95,7 @@ export function ProviderListAside({
                   </button>
                 )}
                 {isEnabled && (
-                  <span className="text-[9px] font-bold px-1.5 h-[16px] inline-flex items-center rounded-full text-white" style={{ background: 'var(--green, #22a863)' }}>
+                  <span className="text-[length:var(--fs-meta)] font-bold px-1.5 h-[16px] inline-flex items-center rounded-full text-white" style={{ background: 'var(--green, #22a863)' }}>
                     {t('settings:models.activeBadge')}
                   </span>
                 )}
@@ -108,7 +108,7 @@ export function ProviderListAside({
         <button
           type="button"
           onClick={onAddCustom}
-          className="w-full h-[28px] flex items-center justify-center gap-1 rounded-md text-[11px] font-ui border border-dashed border-brd2 text-t2 hover:border-acc hover:text-acc transition-colors duration-100 bg-transparent"
+          className="w-full h-[28px] flex items-center justify-center gap-1 rounded-md text-[length:var(--fs-meta)] font-ui border border-dashed border-brd2 text-t2 hover:border-acc hover:text-acc transition-colors duration-100 bg-transparent"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 12h14"></path>

@@ -14,10 +14,6 @@
  * a separate bottom row cost 39px of height for one 11px line (PRD 12-11
  * R7), and the panel's height is content-fit.
  *
- * AI chat is NOT an entry here any more: it is an ordinary built-in tool tile
- * (`builtin:ai-chat`, pinned by default) that opens the extension-tool popup
- * like every other tool (PRD 12-11-pet-chat-tool-popup).
- *
  * Each tile re-opens an EXTENSION through the same path as a picked search
  * result (`emitOpenExtensionTool` → `pet://menu-action open-extension-tool` in
  * the main window), so the panel body needs no knowledge of the open

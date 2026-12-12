@@ -105,10 +105,10 @@ export function CapabilityEditModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 pt-4 pb-2">
-          <div className="text-[length:calc(var(--ui-font-size)+1px)] font-bold text-t1">
+          <div className="text-[length:var(--fs-lead)] font-bold text-t1">
             {t('settings:models.editCapabilities.title')}
           </div>
-          <div className="text-[length:calc(var(--ui-font-size)-2.5px)] text-t3 mt-0.5 truncate">
+          <div className="text-[length:var(--fs-field)] text-t3 mt-0.5 truncate">
             {modelId}
           </div>
         </div>
@@ -138,12 +138,12 @@ export function CapabilityEditModal({
                       <pill.Icon size={11} />
                     </span>
                   )}
-                  <span className="text-[length:calc(var(--ui-font-size)-2px)] font-ui text-t1">
+                  <span className="text-[length:var(--fs-desc)] font-ui text-t1">
                     {t(`settings:models.capability.${c}`)}
                   </span>
                 </span>
                 <span
-                  className={`text-[10px] font-bold px-1.5 h-[14px] inline-flex items-center rounded-full ${
+                  className={`text-[length:var(--fs-meta)] font-bold px-1.5 h-[14px] inline-flex items-center rounded-full ${
                     isOn ? 'text-white bg-acc' : 'text-t3 bg-hov'
                   }`}
                 >
@@ -160,7 +160,7 @@ export function CapabilityEditModal({
             <button
               type="button"
               onClick={() => setStreamOpen((v) => !v)}
-              className="w-full flex items-center gap-1.5 px-3 py-1.5 text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t2 hover:bg-hov"
+              className="w-full flex items-center gap-1.5 px-3 py-1.5 text-[length:var(--fs-field)] font-semibold text-t2 hover:bg-hov"
             >
               {streamOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               <span>{askAILoading ? t('settings:models.askAI.thinking') : t('settings:models.askAI.streamTitle')}</span>
@@ -175,7 +175,7 @@ export function CapabilityEditModal({
                 {(streamText || streamThinking || aiError) && (
                   <div
                     ref={streamRef}
-                    className="mb-2 max-h-[120px] overflow-y-auto text-[length:calc(var(--ui-font-size)-3px)] text-t3 font-mono whitespace-pre-wrap break-words"
+                    className="mb-2 max-h-[120px] overflow-y-auto text-[length:var(--fs-meta)] text-t3 font-mono whitespace-pre-wrap break-words"
                   >
                     {streamThinking && (
                       <div className="italic text-t3 opacity-70 whitespace-pre-wrap">{streamThinking}</div>
@@ -200,7 +200,7 @@ export function CapabilityEditModal({
                               type="button"
                               onClick={() => applySuggested(c)}
                               title={t('settings:models.askAI.clickToApply')}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold hover:opacity-80 transition-opacity"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[length:var(--fs-field)] font-semibold hover:opacity-80 transition-opacity"
                               style={{ background: pill?.bg ?? '#eee', color: pill?.color ?? '#333' }}
                             >
                               {pill && <pill.Icon size={11} />}
@@ -210,7 +210,7 @@ export function CapabilityEditModal({
                         })}
                       </div>
                     ) : (
-                      <div className="text-[length:calc(var(--ui-font-size)-2.5px)] font-semibold text-t3">
+                      <div className="text-[length:var(--fs-field)] font-semibold text-t3">
                         {t('settings:models.askAI.noSuggestion')}
                       </div>
                     )}

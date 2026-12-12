@@ -196,7 +196,7 @@ export function TranslationPanel({ embedded = false }: { embedded?: boolean } = 
         />
         <label className="flex items-center gap-1.5 cursor-pointer text-t2 text-[length:calc(var(--ui-font-size)-2px)]" title={t('settings:translation.markdownPreview')}>
           {!embedded && <span>{t('settings:translation.markdownPreviewLabel')}</span>}
-          <Toggle value={preview} onChange={setPreview} />
+          <Toggle label={t('settings:translation.markdownPreviewLabel')} value={preview} onChange={setPreview} />
         </label>
       </div>
 

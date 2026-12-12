@@ -8,11 +8,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // here. Upgrade: a Tauri-runtime vitest env or a Playwright smoke.
 
 const vaultState = vi.hoisted(() => ({
+  activeVaultId: 'v1',
   currentVault: { id: 'v1', name: 'Work', basePath: '/vault' } as { id: string; name: string; basePath: string } | null,
   isLoading: false,
   manager: { listFiles: vi.fn() },
 }));
-const openFile = vi.hoisted(() => vi.fn(async () => {}));
+const editor = vi.hoisted(() => ({ activeTabId: '', activePanel: 'files', tabs: [] as Array<{ id: string; path: string }> }));
+vi.mock('@/store/editorStore', () => ({ useEditorStore: { getState: () => editor } }));
+vi.mock('@/components/file-types/excalidraw/ExcalidrawPreview', () => ({ ExcalidrawPreview: () => null }));
+const openFile = vi.hoisted(() => vi.fn(async (path: string) => {
+  editor.activeTabId = 'v1:' + path;
+  editor.tabs = [{ id: editor.activeTabId, path }];
+}));
 const fileExists = vi.hoisted(() => vi.fn(async () => true));
 /** Bytes `open()` serves, handed out at most `chunk` per `read()` like a real file handle. */
 const openFile_ = vi.hoisted(() => ({ bytes: new Uint8Array(), chunk: 3, closed: 0, reads: 0 }));
@@ -84,6 +91,7 @@ vi.mock('@/utils/platform', () => ({ isTauri: () => false }));
 
 const { createExtensionApi } = await import('./createExtensionApi');
 const { useNavStore } = await import('@/store/navStore');
+const { useDocLinkHistory } = await import('@/store/docLinkHistory');
 
 function makeApi() {
   return createExtensionApi({ id: 'test', name: 'test', version: '0.0.1', main: 'x.js', tier: 'trusted', permissions: {} } as never).api;
@@ -215,12 +223,14 @@ describe('ExtensionApi / files.open', () => {
     openFile.mockClear();
     fileExists.mockResolvedValue(true);
     useNavStore.setState({ currentPage: 'ext:x.page' });
+    useDocLinkHistory.setState({ trails: {} });
   });
 
   it('opens the file and shows the editor page', async () => {
     await makeApi().files.open('docs/a.md');
     expect(openFile).toHaveBeenCalledWith('docs/a.md', 'a.md');
     expect(useNavStore.getState().currentPage).toBe('editor');
+    expect(useDocLinkHistory.getState().trails['v1:docs/a.md'].back).toEqual([{ extensionPage: 'ext:x.page' }]);
   });
 
   it('rejects a missing file and stays on the page', async () => {

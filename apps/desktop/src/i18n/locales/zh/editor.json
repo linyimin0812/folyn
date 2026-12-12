@@ -317,7 +317,9 @@
     "normal": "正常预览"
   },
   "outline": {
-    "toggle": "大纲"
+    "toggle": "大纲",
+    "nav": "大纲导航",
+    "empty": "暂无标题"
   },
   "markdownPaste": {
     "convertTitle": "检测到 Markdown",

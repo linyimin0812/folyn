@@ -21,6 +21,12 @@ function hiddenText(state: EditorState): string[] {
 }
 
 describe('Markdown live formatting', () => {
+  it('only hides an unescaped horizontal rule outside code', () => {
+    const doc = '第一段\n\\---\n第二段\n\n---\n\n行内 \\--- 示例\n\n```\n\\---\n```';
+    const state = EditorState.create({ doc, extensions: language });
+    expect(hiddenText(state)).toEqual(['---']);
+  });
+
   it('hides formatting syntax only outside all selections', () => {
     const doc = '## Plan\n\n**first** and *second*\n\nTitle\n=====\n\nDone';
     const state = EditorState.create({

@@ -24,13 +24,13 @@
  *     theme, and `bare` drops its 20px box chrome (which would render as a
  *     small chip inside the 34px slot).
  *  2. `tool.fallback` — builtin tool popups with no extension row
- *     (`builtin:inbox`, `builtin:ai-chat`) get a static lucide glyph.
+ *     (`builtin:inbox`) get a static lucide glyph.
  *  3. no icon at all → a first-letter block. The background hue is hashed from
  *     the id so a given tool always gets the same colour across restarts (a
  *     random or index-based hue would reshuffle the grid on every MRU change).
  */
 
-import { Inbox, MessageSquare, Pin } from 'lucide-react';
+import { Inbox, Pin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ExtensionIcon } from '@/components/settings/ExtensionsSettings';
 import type { PetPanelTool } from './petPanelRecents';
@@ -113,8 +113,6 @@ export function PetPanelToolTile({
             />
           ) : tool.fallback === 'inbox' ? (
             <Inbox size={18} />
-          ) : tool.fallback === 'ai-chat' ? (
-            <MessageSquare size={18} />
           ) : (
             <span className="pet-panel-tile-letter">{initial}</span>
           )}

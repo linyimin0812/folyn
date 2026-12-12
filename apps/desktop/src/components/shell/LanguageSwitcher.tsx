@@ -47,19 +47,20 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
 
   if (variant === 'row') {
     return (
-      <div className="tr flex items-center justify-between py-3.5 border-b border-brd">
+      <div className="tr">
         <div className="tr-info">
-          <h4 className="text-[length:calc(var(--ui-font-size)-1.5px)] font-semibold text-t1 m-0 mb-1">
+          <div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">
             {t('language.switcher.title')}
-          </h4>
+          </div>
         </div>
         <div className="flex items-center gap-1.5">
           {SUPPORTED_LOCALES.map((lg) => (
             <button
               key={lg}
               type="button"
-              className={`lang-btn px-2 py-1 rounded text-[length:calc(var(--ui-font-size)-3px)] transition-all duration-150 ${
-                locale === lg ? 'bg-accdim text-acc font-semibold' : 'text-t3 hover:bg-hov hover:text-t1'
+              aria-pressed={locale === lg}
+              className={`lang-btn px-2 py-1 rounded border text-[length:var(--fs-desc)] transition-all duration-150 ${
+                locale === lg ? 'border-acc bg-accdim text-acc font-semibold' : 'border-transparent text-t3 hover:bg-hov hover:text-t1'
               }`}
               onClick={() => setLocale(lg)}
             >
@@ -93,7 +94,7 @@ export function LanguageSwitcher({ variant = 'compact' }: LanguageSwitcherProps)
               type="button"
               role="menuitemradio"
               aria-checked={locale === lg}
-              className={`w-full text-left px-3 py-1.5 text-[length:calc(var(--ui-font-size)-2px)] transition-colors ${
+              className={`w-full text-left px-3 py-1.5 text-[length:var(--fs-desc)] transition-colors ${
                 locale === lg ? 'text-acc bg-accdim font-semibold' : 'text-t2 hover:bg-hov hover:text-t1'
               }`}
               onClick={() => {

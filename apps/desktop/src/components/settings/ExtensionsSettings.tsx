@@ -27,7 +27,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { TriangleAlert } from 'lucide-react';
+import { Trash2, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { isTauri } from '@/utils/platform';
@@ -45,7 +45,7 @@ function stateBadgeClass(state: ExtensionRow['state']): string {
     case 'inactive':
       return 'bg-surf2 text-t2 border-brd2';
     case 'failed':
-      return 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30';
+      return 'bg-[color-mix(in_srgb,var(--red)_15%,transparent)] text-[var(--red)] border-[color-mix(in_srgb,var(--red)_30%,transparent)]';
     default:
       return 'bg-accdim text-acc border-acc/30';
   }
@@ -236,49 +236,14 @@ function ExtensionRowCard({ row }: { row: ExtensionRow }) {
   const displayDesc = builtin && descKey ? t(descKey) : description;
 
   return (
-    <div className="tr-info border border-brd rounded-lg p-3 mb-2 bg-surf">
-      <div className="flex items-start justify-between gap-2 mb-1.5">
-        <div className="flex items-start gap-2 min-w-0">
-          <ExtensionIcon icon={icon} iconDark={row.iconDark} name={displayName} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[length:calc(var(--ui-font-size)-1px)] font-semibold text-t1 truncate">
-                {displayName}
-              </span>
-              {!builtin && (
-                <span className="text-[10px] text-t3 font-mono">{entry.version}</span>
-              )}
-              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${stateBadgeClass(state)}`}>
-                {stateLabel(state)}
-              </span>
-              {builtin ? (
-                <span className="text-[10px] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim">
-                  {t('settings:extensions.builtin')}
-                </span>
-              ) : (
-                <span className="text-[10px] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
-                  {tierLabel(entry.tier)}
-                </span>
-              )}
-              {!builtin && entry.trusted && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim">
-                  {t('settings:extensions.approved')}
-                </span>
-              )}
-            </div>
-            <div className="text-[10.5px] text-t3 font-mono mt-0.5 truncate">{entry.id}</div>
-            {displayDesc && (
-              <div
-                className="text-[11px] text-t2 mt-0.5 truncate"
-                title={displayDesc}
-              >
-                {displayDesc}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {needsApproval && (
+    <div className="ext-card flex flex-col gap-1.5 rounded-lg border border-brd bg-surf p-2.5">
+      <div className="flex items-center gap-2">
+        <ExtensionIcon icon={icon} iconDark={row.iconDark} name={displayName} size={18} />
+        <span className="min-w-0 flex-1 truncate text-[length:var(--fs-sub)] font-semibold text-t1" title={entry.id}>
+          {displayName}
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {needsApproval ? (
             <button
               className="btn btn-g btn-sm"
               disabled={anyBusy}
@@ -286,9 +251,9 @@ function ExtensionRowCard({ row }: { row: ExtensionRow }) {
             >
               {isApproveBusy ? t('settings:extensions.approving') : t('settings:extensions.approve')}
             </button>
-          )}
-          {(!needsApproval || builtin) && (
+          ) : (
             <Toggle
+              label={displayName}
               value={toggleValue}
               onChange={(v) => {
                 if (builtin) {
@@ -305,23 +270,55 @@ function ExtensionRowCard({ row }: { row: ExtensionRow }) {
           )}
           {!builtin && (
             <button
-              className="btn btn-g btn-sm"
+              type="button"
+              className="flex h-6 w-6 items-center justify-center rounded text-t3 transition-colors hover:bg-hov hover:text-[var(--red)] disabled:opacity-40"
               disabled={anyBusy}
               onClick={handleUninstall}
+              aria-label={t('settings:extensions.uninstall')}
               title={t('settings:extensions.uninstallTitle')}
             >
-              {isUninstallBusy ? t('settings:extensions.uninstalling') : t('settings:extensions.uninstall')}
+              <Trash2 size={13} aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
+
+      <div className="flex flex-wrap items-center gap-1">
+        <span className={`rounded border px-1.5 py-0.5 text-[length:var(--fs-meta)] ${stateBadgeClass(state)}`}>
+          {stateLabel(state)}
+        </span>
+        {builtin ? (
+          <span className="rounded border border-acc/30 bg-accdim px-1.5 py-0.5 text-[length:var(--fs-meta)] text-acc">
+            {t('settings:extensions.builtin')}
+          </span>
+        ) : entry.tier === 'trusted' ? (
+          <span className="rounded border border-brd2 bg-surf2 px-1.5 py-0.5 text-[length:var(--fs-meta)] text-t2">
+            {tierLabel(entry.tier)}
+          </span>
+        ) : null}
+        {!builtin && entry.trusted && (
+          <span className="rounded border border-acc/30 bg-accdim px-1.5 py-0.5 text-[length:var(--fs-meta)] text-acc">
+            {t('settings:extensions.approved')}
+          </span>
+        )}
+        {!builtin && (
+          <span className="ml-auto shrink-0 font-mono text-[length:var(--fs-meta)] text-t3">{entry.version}</span>
+        )}
+      </div>
+
+      {displayDesc && (
+        <p className="m-0 truncate text-[length:var(--fs-meta)] text-t3" title={displayDesc}>
+          {displayDesc}
+        </p>
+      )}
+
       {error && (
-        <div className="text-[11px] text-red-600 dark:text-red-400 mt-1 break-words">
+        <div className="text-[length:var(--fs-meta)] text-[var(--red)] break-words">
           {error}
         </div>
       )}
       {renderErrors?.length ? (
-        <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-1 flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 text-[length:var(--fs-meta)] text-amber-700 dark:text-amber-400">
           <TriangleAlert size={12} className="shrink-0" />
           <span className="truncate" title={renderErrors[renderErrors.length - 1].message}>
             {t('settings:extensions.renderError', { label: renderErrors[renderErrors.length - 1].label })}
@@ -369,43 +366,15 @@ export function StoreEntryCard({ entry }: { entry: CatalogEntry }) {
   const displayDesc = pickCatalogText(entry.description, lang);
 
   return (
-    <div className="tr-info border border-brd rounded-lg p-3 mb-2 bg-surf">
-      <div className="flex items-start justify-between gap-2 mb-1.5">
-        <div className="flex items-start gap-2 min-w-0">
-          <ExtensionIcon icon={entry.icon} name={displayName} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[length:calc(var(--ui-font-size)-1px)] font-semibold text-t1 truncate">
-                {displayName}
-              </span>
-              <span className="text-[10px] text-t3 font-mono">{entry.version}</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded border border-brd2 text-t2 bg-surf2">
-                {tierLabel(entry.tier)}
-              </span>
-              {(entry.contributesContainers ?? 0) > 0 && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim">
-                  {t('settings:extensions.store.containers')}
-                </span>
-              )}
-              {installed && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded border border-acc/30 text-acc bg-accdim">
-                  {t('settings:extensions.store.installed')}
-                </span>
-              )}
-            </div>
-            {entry.author && (
-              <div className="text-[10px] text-t3 mt-0.5 truncate">{entry.author}</div>
-            )}
-            {displayDesc && (
-              <div className="text-[11px] text-t2 mt-0.5 truncate" title={displayDesc}>
-                {displayDesc}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
+    <div className="ext-card flex flex-col gap-1.5 rounded-lg border border-brd bg-surf p-2.5">
+      <div className="flex items-center gap-2">
+        <ExtensionIcon icon={entry.icon} name={displayName} size={18} />
+        <span className="min-w-0 flex-1 truncate text-[length:var(--fs-sub)] font-semibold text-t1" title={entry.id}>
+          {displayName}
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
           {installed ? (
-            <span className="text-[11px] text-t3">{t('settings:extensions.store.installed')}</span>
+            <span className="text-[length:var(--fs-meta)] text-t3">{t('settings:extensions.store.installed')}</span>
           ) : (
             <button
               className="btn btn-p btn-sm"
@@ -419,16 +388,72 @@ export function StoreEntryCard({ entry }: { entry: CatalogEntry }) {
           )}
         </div>
       </div>
+
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="rounded border border-brd2 bg-surf2 px-1.5 py-0.5 text-[length:var(--fs-meta)] text-t2">
+          {tierLabel(entry.tier)}
+        </span>
+        {(entry.contributesContainers ?? 0) > 0 && (
+          <span className="rounded border border-acc/30 bg-accdim px-1.5 py-0.5 text-[length:var(--fs-meta)] text-acc">
+            {t('settings:extensions.store.containers')}
+          </span>
+        )}
+        {entry.author && (
+          <span className="truncate text-[length:var(--fs-meta)] text-t3">{entry.author}</span>
+        )}
+        <span className="ml-auto shrink-0 font-mono text-[length:var(--fs-meta)] text-t3">{entry.version}</span>
+      </div>
+
+      {displayDesc && (
+        <p className="m-0 truncate text-[length:var(--fs-meta)] text-t3" title={displayDesc}>
+          {displayDesc}
+        </p>
+      )}
     </div>
   );
 }
+
 
 export function ExtensionsSettings() {
   const { t } = useTranslation();
   const rows = useExtensionStore((s) => s.rows);
   // The Extensions tab excludes container extensions — they're managed in the
   // Containers tab, so don't duplicate them here.
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'attention'>('all');
   const installedRows = rows.filter((r) => (r.contributesContainers ?? 0) === 0);
+
+  // Search matches what people actually know an extension by: its current-
+  // language name, its id, and its one-line description.
+  const matchesQuery = useCallback((name: string, id: string, description: string) => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return true;
+    return name.toLowerCase().includes(needle)
+      || id.toLowerCase().includes(needle)
+      || description.toLowerCase().includes(needle);
+  }, [query]);
+
+  const rowStatus = useCallback((row: ExtensionRow): 'active' | 'inactive' | 'attention' => {
+    const needsApproval = !row.builtin && row.entry.tier === 'trusted' && !row.entry.trusted;
+    if (row.state === 'failed' || needsApproval) return 'attention';
+    return row.state === 'active' ? 'active' : 'inactive';
+  }, []);
+
+  const rowName = useCallback((row: ExtensionRow) => (row.builtin && row.nameKey ? t(row.nameKey) : row.entry.name), [t]);
+  const rowDesc = useCallback((row: ExtensionRow) => (row.builtin && row.descKey ? t(row.descKey) : row.description ?? ''), [t]);
+
+  const counts = {
+    all: installedRows.length,
+    active: installedRows.filter((r) => rowStatus(r) === 'active').length,
+    inactive: installedRows.filter((r) => rowStatus(r) === 'inactive').length,
+    attention: installedRows.filter((r) => rowStatus(r) === 'attention').length,
+  };
+
+  const visibleRows = installedRows.filter((row) => {
+    if (statusFilter !== 'all' && rowStatus(row) !== statusFilter) return false;
+    return matchesQuery(rowName(row), row.entry.id, rowDesc(row));
+  });
+
   const refreshing = useExtensionStore((s) => s.refreshing);
   const installing = useExtensionStore((s) => s.installing);
   const error = useExtensionStore((s) => s.error);
@@ -442,6 +467,8 @@ export function ExtensionsSettings() {
   const catalogError = useExtensionStore((s) => s.catalogError);
   const fetchCatalog = useExtensionStore((s) => s.fetchCatalog);
   const installFromRawUrl = useExtensionStore((s) => s.installFromRawUrl);
+  const catalogEntries = catalog.filter((e) => e.type !== 'collector');
+  const catalogVisible = catalogEntries.filter((e) => matchesQuery(e.name, e.id, e.description ?? ''));
   const [folderOpen, setFolderOpen] = useState(false);
   const [zipOpen, setZipOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -505,70 +532,113 @@ export function ExtensionsSettings() {
   return (
     <div className="mb-8">
       <div className="pb-3 mb-5 border-b border-brd2 flex items-baseline gap-2">
-        <div className="text-[length:calc(var(--ui-font-size)+3px)] font-bold text-t1 tracking-[-0.01em]">
+        <div className="text-[length:var(--fs-title)] font-bold text-t1 tracking-[-0.01em]">
           {t('settings:extensions.title')}
         </div>
-        <div className="text-[length:calc(var(--ui-font-size)-1px)] text-t3">
+        <div className="text-[length:var(--fs-sub)] text-t3">
           {t('settings:extensions.description')}
         </div>
       </div>
 
       <div className="flex items-center gap-1 mb-3 border-b border-brd2">
         <button
-          className={`px-3 py-1.5 text-[length:calc(var(--ui-font-size)-1px)] font-medium border-b-2 -mb-px ${tab === 'installed' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
+          className={`px-3 py-1.5 text-[length:var(--fs-sub)] font-medium border-b-2 -mb-px ${tab === 'installed' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
           onClick={() => setTab('installed')}
         >
           {t('settings:extensions.store.tabInstalled')}
         </button>
         <button
-          className={`px-3 py-1.5 text-[length:calc(var(--ui-font-size)-1px)] font-medium border-b-2 -mb-px ${tab === 'containers' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
+          className={`px-3 py-1.5 text-[length:var(--fs-sub)] font-medium border-b-2 -mb-px ${tab === 'containers' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
           onClick={() => setTab('containers')}
         >
           {t('settings:extensions.store.tabContainers')}
         </button>
         <button
-          className={`px-3 py-1.5 text-[length:calc(var(--ui-font-size)-1px)] font-medium border-b-2 -mb-px ${tab === 'store' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
+          className={`px-3 py-1.5 text-[length:var(--fs-sub)] font-medium border-b-2 -mb-px ${tab === 'store' ? 'border-acc text-t1' : 'border-transparent text-t3 hover:text-t2'}`}
           onClick={() => setTab('store')}
         >
           {t('settings:extensions.store.tabStore')}
         </button>
       </div>
 
+      {(tab === 'installed' || tab === 'store') && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <input
+            value={query}
+            aria-label={t('settings:extensions.searchPlaceholder')}
+            placeholder={t('settings:extensions.searchPlaceholder')}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setQuery(''); } }}
+            className="h-[28px] min-w-[180px] flex-1 rounded-md border border-[var(--inp-brd)] bg-inp px-2 text-[length:var(--fs-desc)] text-t1 outline-none placeholder:text-t3"
+          />
+          {tab === 'installed' && (
+            <>
+              <button
+                className="btn btn-g btn-sm"
+                disabled={!!installing || folderOpen || zipOpen || !isTauri()}
+                onClick={handleInstallFromFolder}
+              >
+                {installing ? t('settings:extensions.installing', { id: installing.id }) : t('settings:extensions.installFromFolder')}
+              </button>
+              <button
+                className="btn btn-g btn-sm"
+                disabled={!!installing || folderOpen || zipOpen || !isTauri()}
+                onClick={handleInstallFromZip}
+              >
+                {installing ? t('settings:extensions.installing', { id: installing.id }) : t('settings:extensions.installFromZip')}
+              </button>
+              <button className="btn btn-g btn-sm" disabled={refreshing} onClick={() => void refresh()}>
+                {refreshing ? t('settings:extensions.refreshing') : t('settings:extensions.refresh')}
+              </button>
+            </>
+          )}
+          {tab === 'store' && (
+            <button className="btn btn-g btn-sm" disabled={catalogLoading} onClick={() => void fetchCatalog()}>
+              {catalogLoading ? t('settings:extensions.store.refreshing') : t('settings:extensions.store.refresh')}
+            </button>
+          )}
+        </div>
+      )}
+
       {tab === 'installed' && (
         <>
-          <div className="flex items-center gap-2 mb-3">
-            <button
-              className="btn btn-p btn-sm"
-              disabled={!!installing || folderOpen || zipOpen || !isTauri()}
-              onClick={handleInstallFromFolder}
-            >
-              {installing ? t('settings:extensions.installing', { id: installing.id }) : t('settings:extensions.installFromFolder')}
-            </button>
-            <button
-              className="btn btn-p btn-sm"
-              disabled={!!installing || folderOpen || zipOpen || !isTauri()}
-              onClick={handleInstallFromZip}
-            >
-              {installing ? t('settings:extensions.installing', { id: installing.id }) : t('settings:extensions.installFromZip')}
-            </button>
-            <button className="btn btn-g btn-sm" disabled={refreshing} onClick={() => void refresh()}>
-              {refreshing ? t('settings:extensions.refreshing') : t('settings:extensions.refresh')}
-            </button>
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {(['all', 'active', 'inactive', 'attention'] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={statusFilter === key}
+                onClick={() => setStatusFilter(key)}
+                className={`rounded-md border px-2 py-1 text-[length:var(--fs-meta)] font-ui transition-colors ${statusFilter === key ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
+              >
+                {t(`settings:extensions.filters.${key}`)}
+                <span className={`ml-1.5 ${statusFilter === key ? 'text-acc' : 'text-t3'}`}>{counts[key]}</span>
+              </button>
+            ))}
           </div>
 
           {error && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] rounded-md p-2 mb-3 break-words">
+            <div className="bg-[color-mix(in_srgb,var(--red)_10%,transparent)] border border-[color-mix(in_srgb,var(--red)_30%,transparent)] text-[var(--red)] text-[length:var(--fs-meta)] rounded-md p-2 mb-3 break-words">
               {error}
             </div>
           )}
 
           {installedRows.length === 0 ? (
-            <div className="text-[12px] text-t3 bg-surf2 border border-brd2 rounded-md p-4 text-center">
+            <div className="text-[length:var(--fs-desc)] text-t3 bg-surf2 border border-brd2 rounded-md p-4 text-center">
               {t('settings:extensions.empty')}
             </div>
+          ) : visibleRows.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 rounded-md border border-brd2 bg-surf2 p-4 text-center">
+              <span className="text-[length:var(--fs-desc)] text-t3">{t('settings:extensions.noResults')}</span>
+              <button
+                type="button"
+                className="text-[length:var(--fs-meta)] text-acc hover:underline"
+                onClick={() => { setQuery(''); setStatusFilter('all'); }}
+              >{t('settings:extensions.clearFilters')}</button>
+            </div>
           ) : (
-            <div>
-              {installedRows.map((row) => (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {visibleRows.map((row) => (
                 <ExtensionRowCard key={row.entry.id} row={row} />
               ))}
             </div>
@@ -582,18 +652,13 @@ export function ExtensionsSettings() {
 
       {tab === 'store' && (
         <>
-          <div className="flex items-center gap-2 mb-3">
-            <button className="btn btn-g btn-sm" disabled={catalogLoading} onClick={() => void fetchCatalog()}>
-              {catalogLoading ? t('settings:extensions.store.refreshing') : t('settings:extensions.store.refresh')}
-            </button>
-          </div>
 
           {/* Install from URL — point-to-point sharing that bypasses the catalog.
               Paste a github.com Release zip URL; the id is resolved from the
               zip's manifest on the Rust side. */}
           <div className="flex items-center gap-2 mb-3">
             <input
-              className="flex-1 min-w-0 text-[length:calc(var(--ui-font-size)-1px)] bg-surf2 border border-brd2 rounded-md px-2 py-1 text-t1 placeholder:text-t3 focus:outline-none focus:border-acc"
+              className="flex-1 min-w-0 text-[length:var(--fs-sub)] bg-surf2 border border-brd2 rounded-md px-2 py-1 text-t1 placeholder:text-t3 focus:outline-none focus:border-acc"
               placeholder={t('settings:extensions.store.urlPlaceholder')}
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
@@ -617,18 +682,22 @@ export function ExtensionsSettings() {
           </div>
 
           {(error || catalogError) && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] rounded-md p-2 mb-3 break-words">
+            <div className="bg-[color-mix(in_srgb,var(--red)_10%,transparent)] border border-[color-mix(in_srgb,var(--red)_30%,transparent)] text-[var(--red)] text-[length:var(--fs-meta)] rounded-md p-2 mb-3 break-words">
               {error || catalogError}
             </div>
           )}
 
-          {catalog.filter((e) => e.type !== 'collector').length === 0 ? (
-            <div className="text-[12px] text-t3 bg-surf2 border border-brd2 rounded-md p-4 text-center">
+          {catalogEntries.length === 0 ? (
+            <div className="text-[length:var(--fs-desc)] text-t3 bg-surf2 border border-brd2 rounded-md p-4 text-center">
               {catalogLoading ? t('settings:extensions.store.refreshing') : t('settings:extensions.store.empty')}
             </div>
           ) : (
-            <div>
-              {catalog.filter((e) => e.type !== 'collector').map((entry) => (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {catalogVisible.length === 0 ? (
+                <div className="col-span-full rounded-md border border-brd2 bg-surf2 p-4 text-center text-[length:var(--fs-desc)] text-t3">
+                  {t('settings:extensions.noResults')}
+                </div>
+              ) : catalogVisible.map((entry) => (
                 <StoreEntryCard key={entry.id} entry={entry} />
               ))}
             </div>

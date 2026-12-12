@@ -135,7 +135,7 @@ export function ModelPickerModal({
               placeholder={t('settings:models.picker.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full h-[32px] pl-[30px] pr-[12px] border border-brd border-r-0 rounded-l-md text-[13px] text-t1 bg-inp outline-none focus:border-[var(--acc)]"
+              className="w-full h-[32px] pl-[30px] pr-[12px] border border-brd border-r-0 rounded-l-md text-[length:var(--fs-sub)] text-t1 bg-inp outline-none focus:border-[var(--acc)]"
               style={{ fontFamily: 'inherit' }}
               autoFocus
             />
@@ -144,7 +144,7 @@ export function ModelPickerModal({
             type="button"
             onClick={onRefresh}
             disabled={fetchStatus === 'loading'}
-            className="shrink-0 h-[32px] px-3 rounded-r-md border border-brd text-white text-[13px] font-medium flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed hover:opacity-90"
+            className="shrink-0 h-[32px] px-3 rounded-r-md border border-brd text-white text-[length:var(--fs-sub)] font-medium flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed hover:opacity-90"
             style={{ background: 'var(--acc, #3a6ef0)' }}
           >
             {fetchStatus === 'loading' ? (
@@ -185,7 +185,7 @@ export function ModelPickerModal({
         {/* Groups — scrollable */}
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {fetchStatus === 'error' && fetchError && (
-            <div className="text-[12.5px] break-all mb-3" style={{ color: 'var(--red, #f06a6a)' }}>
+            <div className="text-[length:var(--fs-row)] break-all mb-3" style={{ color: 'var(--red, #f06a6a)' }}>
               {fetchError}
             </div>
           )}
@@ -225,9 +225,9 @@ export function ModelPickerModal({
                         >
                           <polyline points="6 9 12 15 18 9" />
                         </svg>
-                        <span className="text-[13px] font-bold text-t1">{g.name}</span>
+                        <span className="text-[length:var(--fs-sub)] font-bold text-t1">{g.name}</span>
                         <span
-                          className="text-[11px] font-semibold px-[6px] py-px rounded-full leading-tight"
+                          className="text-[length:var(--fs-meta)] font-semibold px-[6px] py-px rounded-full leading-tight"
                           style={{ background: 'var(--gdim, #dcf5e8)', color: 'var(--green, #22a863)' }}
                         >
                           {g.items.length}
@@ -251,7 +251,7 @@ export function ModelPickerModal({
                               <div className="flex items-center gap-3 min-w-0">
                                 <ModelAvatar id={m.id} />
                                 <span
-                                  className={`text-[length:calc(var(--ui-font-size)-2px)] font-ui truncate ${
+                                  className={`text-[length:var(--fs-desc)] font-ui truncate ${
                                     isActive
                                       ? 'font-bold text-[var(--green)]'
                                       : isSelected

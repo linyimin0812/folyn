@@ -43,16 +43,15 @@ import { hydrateAllStores } from '@/store/settingsPersistence';
 export type PetBubbleKind = 'info' | 'reminder' | 'message' | 'event';
 
 /** Jump target carried by the bubble. The main-window listener routes by
- *  `kind`: chat → pet-panel + session switch, task/file → open the file,
- *  external-path → route an absolute path through `openExternalPaths`
+ *  `kind`: task/file → open the file, external-path → route an absolute path
+ *  through `openExternalPaths`
  *  (file → external tab, folder → Files-panel external folder; used by the
  *  pet-panel search's path mode), extension-page → switch the main window
  *  to an extension-contributed page (`ext:<extensionId>.<pageId>` nav id;
  *  the router checks it against the page registry first — a dangling id
- *  only focuses the window). `id` is the entity id (path / sessionId /
- *  nav id / etc). */
+ *  only focuses the window). `id` is the entity id (path / nav id / etc). */
 export interface PetBubbleTarget {
-  kind: 'chat' | 'task' | 'file' | 'external-path' | 'extension-page';
+  kind: 'task' | 'file' | 'external-path' | 'extension-page';
   id: string;
 }
 
@@ -76,9 +75,9 @@ export interface PetBubbleAction {
 }
 
 /** Payload for `pet://bubble-show`. Emitted by trigger sources (currently the
- *  Rust demo menu item; future: pet-chat new message, task events, external
- *  push). `title` is optional but, when present, is clickable and jumps to
- *  `target`. `actions` are rendered as buttons. `placement`
+ *  Rust demo menu item; future: task events, external push). `title` is
+ *  optional but, when present, is clickable and jumps to `target`. `actions`
+ *  are rendered as buttons. `placement`
  *  overrides `petStore.bubblePlacement` for this single notification (PRD
  *  pet-popover-corner, Decision C). */
 export interface PetBubblePayload {
