@@ -393,6 +393,19 @@ export async function routePetBubbleAction(
       await focusMain();
       break;
     }
+    case 'extension-page': {
+      // Extension notification bubble → jump to an extension-contributed
+      // page. The id is the full nav id (`ext:<extensionId>.<pageId>`);
+      // check the registry so a dangling id (extension deactivated / typo)
+      // degrades to a plain window-focus instead of the ExtensionPageView's
+      // null render.
+      const registered = useExtensionPageStore
+        .getState()
+        .pages.some((page) => page.id === target.id);
+      if (registered) useNavStore.getState().setCurrentPage(target.id);
+      await focusMain();
+      break;
+    }
   }
 }
 

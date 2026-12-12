@@ -1574,7 +1574,8 @@ await invoke('voice_set_global_hotkey', { accelerator });
 
 ### 3. Contracts
 - **`PetBubblePayload`** (the contract across Rust demo emit + all future trigger sources):
-  `{ text: string; title?: string; kind?: 'info'|'reminder'|'message'|'event'; source?: string; target?: { kind: 'schedule'|'chat'|'task'|'file'; id: string }; actions?: { id: string; label: string; kind?: 'primary'|'ghost' }[] }`
+  `{ text: string; title?: string; kind?: 'info'|'reminder'|'message'|'event'; source?: string; target?: { kind: 'chat'|'task'|'file'|'external-path'|'extension-page'; id: string }; actions?: { id: string; label: string; kind?: 'primary'|'ghost' }[] }`
+  - `target.kind = 'extension-page'` (extension notification bubbles): `id` is the full nav id (`ext:<extensionId>.<pageId>`); the main-window router checks it against `extensionPageStore` and `setCurrentPage`s it — a dangling id (extension deactivated) degrades to a plain window-focus. Extension pages navigate from a secondary window only through this target, never a direct store call (see the "Common Mistake" below).
 - **`notificationForm`** (`settingsStore`, persisted, default `'bubble'` to preserve pre-feature behavior): `'bubble' | 'system' | 'both' | 'off'`. Hydrate coerces unknown/missing → `'bubble'`.
 - **Capability scoping** (per-window-label, ACL reality):
   - `capabilities/pet-bubble.json` (`windows: ["pet-bubble"]`): `core:default` + `core:event:allow-listen` (hear `pet://bubble-show`) + `core:event:allow-emit` (fire `pet://bubble-action`). NO `core:window:*` — all window mutation goes through custom `pet_bubble_*` invoke (bypass ACL).

@@ -46,10 +46,13 @@ export type PetBubbleKind = 'info' | 'reminder' | 'message' | 'event';
  *  `kind`: chat → pet-panel + session switch, task/file → open the file,
  *  external-path → route an absolute path through `openExternalPaths`
  *  (file → external tab, folder → Files-panel external folder; used by the
- *  pet-panel search's path mode). `id` is the entity id (path /
- *  sessionId / etc). */
+ *  pet-panel search's path mode), extension-page → switch the main window
+ *  to an extension-contributed page (`ext:<extensionId>.<pageId>` nav id;
+ *  the router checks it against the page registry first — a dangling id
+ *  only focuses the window). `id` is the entity id (path / sessionId /
+ *  nav id / etc). */
 export interface PetBubbleTarget {
-  kind: 'chat' | 'task' | 'file' | 'external-path';
+  kind: 'chat' | 'task' | 'file' | 'external-path' | 'extension-page';
   id: string;
 }
 

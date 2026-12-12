@@ -505,5 +505,29 @@ describe('routePetBubbleAction', () => {
     spy.mockRestore();
   });
 
+  it('extension-page target navigates to the registered page and focuses main', async () => {
+    useExtensionPageStore.setState({
+      pages: [{ id: 'ext:demo-ext.report', title: 'Demo report', icon: null, component: () => null, order: 70 }],
+    });
+    await routePetBubbleAction({
+      type: 'action',
+      actionId: 'open-report',
+      source: 'demo-ext',
+      target: { kind: 'extension-page', id: 'ext:demo-ext.report' },
+    });
+    expect(useNavStore.getState().currentPage).toBe('ext:demo-ext.report');
+    expect(showSpy).toHaveBeenCalledTimes(1);
+  });
 
+  it('extension-page target only focuses main when the page id is not registered (dangling id)', async () => {
+    useExtensionPageStore.setState({ pages: [] });
+    useNavStore.setState({ currentPage: 'editor' });
+    await routePetBubbleAction({
+      type: 'action',
+      actionId: 'open-report',
+      target: { kind: 'extension-page', id: 'ext:gone.page' },
+    });
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    expect(showSpy).toHaveBeenCalledTimes(1);
+  });
 });
