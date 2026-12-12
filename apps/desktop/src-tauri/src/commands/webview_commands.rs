@@ -749,6 +749,31 @@ pub async fn extension_tool_lower_if_dialog(app: tauri::AppHandle, label: String
     Ok(extension_tool_lower_below_dialog_if_any(&app, &label))
 }
 
+/// Force the tool popup below native modal dialogs before a WebKit
+/// `<input type="file">` picker is opened. The picker is app-modal and does
+/// not blur the floating NSPanel, so the normal blur-driven lowering never
+/// runs and the picker appears behind the popup. This command is explicitly
+/// called by the tool-window RPC bridge; `extension_tool_restore_level` (or
+/// the existing focus listener) floats the popup back afterwards.
+#[tauri::command]
+pub async fn extension_tool_lower_for_picker(app: tauri::AppHandle, label: String) -> Result<(), String> {
+    let Some(w) = app.get_webview_window(&label) else {
+        return Ok(());
+    };
+    #[cfg(target_os = "macos")]
+    {
+        // Leave true fullscreen first: an above-menu-bar panel would sit above
+        // the system picker too.
+        exit_extension_tool_fullscreen(&app, &label);
+        crate::pet_panel_macos::lower_extension_tool_panel_level(&w);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = &w;
+    }
+    Ok(())
+}
+
 /// Adopt the pet panel's captured frontmost pid as the extension-tool
 /// popup's close-restore target. Every pet-panel tool-open path opens the
 /// popup AFTER the panel already activated Folyn (`pet_panel_show`'s

@@ -782,6 +782,22 @@ export async function dispatchExtensionRpc(
     }
 
     // ── window (tool window) ──
+    case 'window:lower-for-picker': {
+      if (!hasPermission(manifest, 'window')) {
+        throw new Error('window:lower-for-picker denied: window permission not granted');
+      }
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('extension_tool_lower_for_picker', { label: 'extension-tool-panel' });
+      return { ok: true };
+    }
+    case 'window:restore-level': {
+      if (!hasPermission(manifest, 'window')) {
+        throw new Error('window:restore-level denied: window permission not granted');
+      }
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('extension_tool_restore_level', { label: 'extension-tool-panel' });
+      return { ok: true };
+    }
     case 'window:open': {
       if (!hasPermission(manifest, 'window')) {
         throw new Error('window:open denied: window permission not granted');

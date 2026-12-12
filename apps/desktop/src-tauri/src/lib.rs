@@ -784,6 +784,7 @@ pub fn run() {
             commands::extension_tool_match_pet_panel,
             commands::hide_extension_tool_window,
             commands::extension_tool_lower_if_dialog,
+            commands::extension_tool_lower_for_picker,
             commands::extension_tool_restore_level,
             commands::extension_tool_set_fullscreen,
             commands::get_last_extension_tool,
