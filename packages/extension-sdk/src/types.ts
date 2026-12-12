@@ -25,7 +25,11 @@ export type ExtensionTier = 'sandbox' | 'trusted';
 /** Response shape returned by {@link ExtensionHttpCapability.fetch}. Mirrors the
  * rpcBridge `http:fetch` + Rust `extension_http_fetch` body: a single string
  * `body` (no streaming, no binary). Add a `fetchBlob` variant when a extension
- * needs binary responses. */
+ * needs binary responses.
+ *
+ * `headers` keeps repeated fields (notably `set-cookie`) instead of silently
+ * dropping all but the last: their values are joined with `\n`. Split on it
+ * when each value matters. */
 export interface ExtensionHttpResponse {
   status: number;
   headers: Record<string, string>;

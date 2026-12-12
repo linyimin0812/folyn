@@ -70,14 +70,34 @@ pub fn build_request(
     Ok(req)
 }
 
+/// Flatten response headers into a map, preserving repeated fields.
+///
+/// `HashMap<String, String>` cannot hold the same name twice, so a plain
+/// `collect()` silently kept only the last `Set-Cookie`. That loses every
+/// earlier cookie — a login response that sets an auth cookie and `USER_NAME`
+/// arrived with the auth cookie already gone. Repeated values are joined with
+/// `\n` instead; callers that need each value (e.g. cookies) split on it, and
+/// single-valued headers are unchanged.
 pub fn response_headers(resp: &reqwest::Response) -> HashMap<String, String> {
-    resp.headers()
-        .iter()
-        .filter_map(|(name, value)| {
-            let value = value.to_str().ok()?;
-            Some((name.as_str().to_ascii_lowercase(), value.to_string()))
-        })
-        .collect()
+    headers_to_map(resp.headers())
+}
+
+fn headers_to_map(headers: &reqwest::header::HeaderMap) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    for (name, value) in headers {
+        let Ok(value) = value.to_str() else { continue };
+        let key = name.as_str().to_ascii_lowercase();
+        match out.get_mut(&key) {
+            Some(existing) => {
+                existing.push('\n');
+                existing.push_str(value);
+            }
+            None => {
+                out.insert(key, value.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn is_json(headers: &HashMap<String, String>) -> bool {
@@ -276,6 +296,34 @@ pub fn publish_download(temp: &Path, dir: &Path, name: &str) -> io::Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_response_headers_keep_every_value() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.append(
+            reqwest::header::SET_COOKIE,
+            "AUTH=abc; Max-Age=1800; Path=/".parse().unwrap(),
+        );
+        headers.append(
+            reqwest::header::SET_COOKIE,
+            "USER_NAME=demo; Max-Age=3600; Path=/".parse().unwrap(),
+        );
+        headers.append(
+            reqwest::header::CONTENT_TYPE,
+            "application/json;charset=UTF-8".parse().unwrap(),
+        );
+
+        let map = headers_to_map(&headers);
+        assert_eq!(
+            map.get("set-cookie").map(String::as_str),
+            Some("AUTH=abc; Max-Age=1800; Path=/\nUSER_NAME=demo; Max-Age=3600; Path=/")
+        );
+        // Single-valued headers are untouched (no trailing separator).
+        assert_eq!(
+            map.get("content-type").map(String::as_str),
+            Some("application/json;charset=UTF-8")
+        );
+    }
 
     #[test]
     fn prefers_extended_filename() {
