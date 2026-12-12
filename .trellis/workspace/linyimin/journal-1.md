@@ -1624,3 +1624,109 @@ CI tsc -b failed on 7486e432's keydown listener: display is HTMLDivElement | HTM
 ### Next Steps
 
 - None - task complete
+
+
+## Session 46: Rebuild the pet panel as a uTools-style launcher; extension popup fixes
+
+**Date**: 2026-12-12
+**Task**: Rebuild the pet panel as a uTools-style launcher; extension popup fixes
+**Package**: desktop
+**Branch**: `master`
+
+### Summary
+
+Rebuilt the pet panel (`pet-panel`) as a compact uTools-style launcher - 720 wide, content-fit 275 height, big borderless search field, a 7-column icon tile grid with 最近使用 / 已固定 sections, arrow-key grid navigation and a 220ms decelerating entrance - and moved AI chat out of the panel into the shared `extension-tool-panel` popup as `builtin:ai-chat`. The popup gained a real fullscreen mode (own frame/level/collectionBehaviour save-restore, raised to the status level so it fills the screen and stays inside Mission Control), theme ownership moved up into its shell so header and content cannot disagree and theme switches apply live, and its edge converged on an opaque color-mix hairline after two rounds of translucent-alpha haze. Fixed four routing gaps uncovered on the way: three built-in panels had no `panel.<name>` command (clicking them opened Settings), third-party page-contributing extensions had no open path at all, non-popup opens were never recorded as recently used, and the popup sat above an app-modal native file picker. Also kept every repeated `Set-Cookie` header when downloading an extension (a HashMap collect dropped all but the last). Test fixtures were neutralised before committing and every commit was scanned for internal-only identifiers.
+
+### Main Changes
+
+### Main Changes
+
+Rebuilt the desktop pet panel (`pet-panel`) as a compact uTools-style launcher and made
+`extension-tool-panel` the single home for tool popups.
+
+**Panel as launcher** — default view is no longer the embedded chat: 720 wide, content-fit
+height (275), a large borderless search field, a 7-column icon tile grid (34px icons) split
+into 最近使用 / 已固定 sections, and the key hints folded into the section head instead of a
+footer row. Recents resolve real extension icons (letter-tile fallback), clicking a tile goes
+through `emitOpenExtensionTool`, arrow keys navigate the grid (only while the query is empty),
+and 全部扩展 › reuses the existing bare `/` browse mode. Entrance is a 220ms decelerating
+scale+fade; user-initiated close does a 120ms fade before `pet_panel_hide` while blur-hide
+stays instant. `PET_PANEL_SIZE_VERSION` bumped to migrate stale 440-wide sizes.
+
+**Pin/unpin** — a 已固定 section with a hover pin button; `pinnedExtensionIds` persists in
+`petStore`, defaulting to `builtin:ai-chat`.
+
+**AI chat moved out of the panel** — it is now a `builtin:ai-chat` tool in the shared popup
+(`PetChatToolHost`), pre-pinned and never recorded in recents; the in-panel chat machinery
+was deleted rather than kept as a second path.
+
+**Extension popup** — true fullscreen as its own mode (save frame/level/collectionBehavior,
+raise to `kCGStatusWindowLevelKey` 25, drop `Stationary` so Mission Control still scales it,
+restore on every exit path), theme ownership moved up into the `ExtensionToolApp` shell (with
+settings request/broadcast so switching themes is live, including for iframe tools), and the
+edge converged on an opaque `color-mix` hairline after two rounds of translucent-alpha haze.
+
+**Routing fixes found along the way** — three built-in panels had no `panel.<name>` command,
+so clicking them landed on Settings; third-party page-contributing extensions had no open
+path at all (now: builtin specials → `panel.<name>` → `extension.openTool.*` → contributed
+page → Settings); non-popup opens were never recorded as recent. A contract test now asserts
+every entry of `BUILTIN_PANEL_DEFS` has a matching `panel.<name>` command.
+
+### Testing
+
+- [OK] `npx vitest run --project desktop apps/desktop/src/components/pet/` — pet module suite green (PanelApp 69+, ExtensionToolApp 14, petHostRouter 31)
+- [OK] `npx vitest run --project desktop apps/desktop/src/services/petHostRouter.test.ts` — 31/31
+- [OK] `npx vitest run --project desktop apps/desktop/src/services/extension-host/rpcBridge.test.ts` — 70 pass, 2 pre-existing `ext:<id>:` namespace failures unrelated to this work (test file and impl both unmodified)
+- [NOTE] No whole-project build (per repo rule); Rust-side changes reviewed by reading, not compiled
+- [NOTE] 18 `computeBubblePosition` / `computeDefaultPetPosition` cases and 1 `PetLauncher` label case were already failing before this work
+
+### Status
+
+[OK] **Completed** — 24 commits; seven task documents archived in this round
+(12-09, 12-10 x2, 12-11 x4).
+
+### Next Steps
+
+- Restart `pnpm tauri dev` so `tauri.conf.json`'s pet-panel width/minWidth/minHeight take effect in the Rust side
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fbc1515c` | (see git log) |
+| `59a50aa0` | (see git log) |
+| `5d68614c` | (see git log) |
+| `6aee002e` | (see git log) |
+| `2df6942e` | (see git log) |
+| `d231e9c8` | (see git log) |
+| `72548b29` | (see git log) |
+| `53832c45` | (see git log) |
+| `77359cd5` | (see git log) |
+| `c013f89e` | (see git log) |
+| `860f09ed` | (see git log) |
+| `ec0e14a1` | (see git log) |
+| `8425fffe` | (see git log) |
+| `e5660878` | (see git log) |
+| `546bea87` | (see git log) |
+| `7e8354ba` | (see git log) |
+| `4d9988d3` | (see git log) |
+| `c75530ba` | (see git log) |
+| `45cca118` | (see git log) |
+| `6daa9736` | (see git log) |
+| `62ea0130` | (see git log) |
+| `5ca23a4d` | (see git log) |
+| `573a2f58` | (see git log) |
+| `c992dac7` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

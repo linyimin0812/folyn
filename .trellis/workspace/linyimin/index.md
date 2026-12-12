@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 45
-- **Last Active**: 2026-12-07
+- **Total Sessions**: 46
+- **Last Active**: 2026-12-12
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1626 | Active |
+| `journal-1.md` | ~1732 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 46 | 2026-12-12 | Rebuild the pet panel as a uTools-style launcher; extension popup fixes | `fbc1515c`, `59a50aa0`, `5d68614c`, `6aee002e`, `2df6942e`, `d231e9c8`, `72548b29`, `53832c45`, `77359cd5`, `c013f89e`, `860f09ed`, `ec0e14a1`, `8425fffe`, `e5660878`, `546bea87`, `7e8354ba`, `4d9988d3`, `c75530ba`, `45cca118`, `6daa9736`, `62ea0130`, `5ca23a4d`, `573a2f58`, `c992dac7` | `master` |
 | 45 | 2026-12-07 | Fix CI type error in live code block keydown listener | `4eecbf78` | `master` |
 | 44 | 2026-12-07 | Markdown live code delete: Mod-A selection fix and wrap-up | `7486e432`, `9918c757`, `23257559`, `4b7ed025` | `master` |
 | 43 | 2026-12-06 | JSON 查看器:缩进竖线 + VS Code 高亮色板 | `015fe2ae`, `f6317adf`, `a8a96493`, `22ad2885` | `master` |
