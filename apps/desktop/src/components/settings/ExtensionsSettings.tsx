@@ -468,7 +468,16 @@ export function ExtensionsSettings() {
   const fetchCatalog = useExtensionStore((s) => s.fetchCatalog);
   const installFromRawUrl = useExtensionStore((s) => s.installFromRawUrl);
   const catalogEntries = catalog.filter((e) => e.type !== 'collector');
-  const catalogVisible = catalogEntries.filter((e) => matchesQuery(e.name, e.id, e.description ?? ''));
+  // Catalog text is localized (`LocalizedText`), so resolve name/description
+  // for the current locale before matching — the same resolution the store
+  // card renders with, so search hits what the user sees.
+  const catalogVisible = catalogEntries.filter((e) =>
+    matchesQuery(
+      pickCatalogText(e.name, i18n.language) ?? e.id,
+      e.id,
+      pickCatalogText(e.description, i18n.language) ?? '',
+    ),
+  );
   const [folderOpen, setFolderOpen] = useState(false);
   const [zipOpen, setZipOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
