@@ -46,7 +46,7 @@ import { defineExtension, validateManifest } from "folyn-extension-sdk";
 | `clipboard` | `boolean`                                               | 剪贴板读写                        |
 | `dialog`    | `boolean`                                               | 文件打开/保存对话框               |
 | `window`    | `boolean`                                               | 打开 tool window                  |
-| `vault`     | `{ readActive?: boolean; insertContent?: boolean }`     | 活动文档读写                      |
+| `vault`     | `{ readActive?: boolean; insertContent?: boolean; readBinary?: boolean; write?: boolean }` | 活动文档读写、读取二进制、写 Vault（`write` 同时把守 sandbox RPC `vault:create-note`，见 `extension-development.md`） |
 | `ai`        | `{ chat?: boolean; agents?: string[]; edit?: boolean }` | AI 能力，详见 §7                  |
 
 ## 3. 贡献点一览

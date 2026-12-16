@@ -8,7 +8,7 @@ Trusted extensions that do slow work against a vault (reading articles into note
 Commands: `extension_web_fetch({ extensionId, url, binary, requestId? })`, `extension_vault_io({ extensionId, root, path, operation, content })`, `extension_data_io({ extensionId, vaultId, path, operation, content })`. Implementation: `vaultSessionCapability.ts`, `webCapability.ts`, `uiCapability.ts`; Rust `extension_web.rs`.
 
 ## Contracts
-Permissions: `vault.write` (writes to the user's files), `web.fetch`, `web.render`; trusted tier only (`validate_manifest` rejects them elsewhere). Rust `authorize` rechecks the installed record (approved, enabled, trusted), pinned manifest SHA-256 integrity and the on-disk grant. Vault reads and `extension_data_io` need no grant beyond an approved trusted extension.
+Permissions: `vault.write` (writes to the user's files; trusted API and sandbox RPC below), `web.fetch`, `web.render` (trusted tier only; `validate_manifest` rejects them elsewhere). Rust `authorize` rechecks the installed record (approved, enabled, trusted), pinned manifest SHA-256 integrity and the on-disk grant. Vault reads and `extension_data_io` need no grant beyond an approved trusted extension. Sandbox extensions reach vault writes only through the bridge's `vault:create-note`, guarded by `vault.write` (see below).
 `session()` returns a local/GitHub session, null while switching or for an unsupported provider. Each snapshot resolves its basePath once. `session.data` is rooted at `~/.folyn/extension-data/<extensionId>/vaults/<vaultId>`; the native command validates the captured vault id and symlink-safe path. Old `~/.folyn/subscriptions` data is not read or migrated. `createText` syncs a temp file, atomically hard-links to the destination and fails on collisions; normal writes rename complete content. Fetch returns `{ status, headers, body, url }` with final URL and base64 binary; 30 s total, 8 MiB text or 20 MiB binary. Every redirect re-resolves and pins public destination IPs; no proxies or URL credentials.
 
 ## Validation / error matrix
@@ -69,3 +69,34 @@ The pinned session owns `chooseNotes`, `readNote`, and `appendNote(path,text,exp
 Editor policy belongs in `editorNoteService`, not the capability provider: match the handle by captured vault + tab ID, open a source mode, and wait for readiness instead of appending through the previous tab's global handle. Compare `expectedText` at request time and against the mounted CodeMirror document. The append is one `isolateHistory('full')` transaction so Undo removes only the addition, preserving prior typing. Never replace the whole tab content or force-save through an error-swallowing service. Success means editor insertion under the user's existing auto-save setting; auto-save-off remains dirty.
 
 The handle registry must track tab identity and notify readiness when view mode changes. Opening an existing dirty empty tab must not reload old disk contents. Focused regressions cover dirty empty snapshots, current-vault picker containment, stale picker/read results, mounting the correct target, stale snapshot/readonly/unsupported editor rejection, concurrent appends (one winner), timeout cleanup, and actual CodeMirror Undo. Full React/native window mounting is a separate acceptance step; isolated service tests do not prove it.
+
+## Sandbox vault note creation and external links
+
+### Scope / trigger
+Sandbox tool windows (e.g. `markdown-preview`) that save a Markdown note into the active vault or open a preview link in the system browser. This extends vault IO to sandbox extensions through the host RPC bridge without widening trusted-only web/render/data commands.
+
+### Signatures
+Tool-window RPC `vault:create-note({ path, content }) -> { path }` (permission `vault.write`) and `window:open-external({ url }) -> { ok: true }` (permission `window`). Pure helpers `validateVaultNotePath(path)`, `nextNotePath(path, attempt)`, `MAX_NOTE_CREATE_ATTEMPTS = 1000` in `apps/desktop/src/services/extension-host/vaultNotePath.ts`; native gate `authorize_vault_io` and pure helpers `vault_io_record_eligible`, `vault_io_manifest_eligible` in `apps/desktop/src-tauri/src/extension_web.rs`.
+
+### Contracts
+`vault:create-note` requires `{ path, content }` strings and `permissions.vault.write`. The host re-validates the path: non-empty, vault-relative forward-slash path, no NUL/backslash/colon, no empty/`.`/`..` segments, and a case-insensitive `.md` suffix. The extension may pre-normalize (`prepareNotePath`), but the host is authoritative.
+
+The active vault is resolved once per call: reject while loading, when no vault is open, or when the provider is not `tauri`/`github`. Capture the vault id and `resolveBasePath(basePath)` at the start; work in flight completes against that root, and the file tree is refreshed only if the same vault is still active. Do not create a long-lived vault session per RPC call.
+
+Creation uses the existing Rust `extension_vault_io` path: first `exists`, then `createText` with the content. `createText` is an atomic hard-linked exclusive create (never overwrites, rejects symlinks). A collision selects the next candidate `<stem> 2.md`, `<stem> 3.md`, … before `.md` (original attempt 0), up to 1000 attempts. If `createText` fails, re-check `exists`; if the path now exists, continue with the next suffix, otherwise propagate the error. Return the final vault-relative path.
+
+Rust `authorize_vault_io` (used only by `extension_vault_io`) accepts an enabled sandbox record or an enabled approved trusted record. It verifies the on-disk `manifest.json` hash against the record's stored integrity, requires the manifest tier to equal the record tier, and checks the requested grant (`permissions.<group>.<key> === true`) for writes. Reads need no grant. All other commands (`extension_web_fetch`, `extension_data_io`, `extension_web_render`) keep using `authorize` (approved trusted only).
+
+`window:open-external` requires the `window` permission, parses the URL, accepts only `http:`/`https:` without username/password, and calls `@tauri-apps/plugin-opener` (`openUrl`). The preview intercepts link clicks so the tool window never navigates away.
+
+### Validation / error matrix
+Missing `vault.write` or `window` grant: JS rejects before any native invoke. Missing/invalid params: JS rejects. Invalid path (absolute, traversal, backslash, colon, non-`.md`): JS rejects. Native permission denial: Rust rejects. Loading/no vault/unsupported provider: explicit RPC error. Collision: suffix candidate; race lost between `exists` and `createText`: re-check and retry next suffix; non-collision create error: propagate. Vault switch during creation: write lands in the pinned vault and no refresh is issued for the new vault. External URL with non-http(s) protocol, credentials, or parse failure: reject; opener failure propagates.
+
+### Good / base / bad cases
+Good: sandbox extension saves `会议纪要.md`; host returns `会议纪要 2.md` when the name exists, leaves the original intact, and refreshes the file tree. Base: extension reads the clipboard and inserts content through the existing `vault:insert-content` RPC. Bad: an extension passing `../other.md` or an absolute path; or triggering a full trusted vault session per RPC call (listener leak and no pinning); or writing through the vault manager without an exclusive-create path (overwrite/race). Wrong: widening `authorize` for every command. Correct: add a dedicated `authorize_vault_io` used only by `extension_vault_io`.
+
+### Tests required
+`vaultNotePath.test.ts` (path validation, suffix candidates, 1000 cap); `rpcBridgeVaultNote.test.ts` (create success, collision suffix, create race, non-collision error, cap, permission denial, bad params/path, loading/no vault/unsupported provider, vault pinning without stale refresh, `window:open-external` allow/deny/non-http/credentials); `rpcBridge.test.ts` (`hasPermission('vault:write')`). Rust unit test in `extension_web.rs` for `vault_io_record_eligible` / `vault_io_manifest_eligible`. Extension side: `test/markdown.test.ts`, `test/app.test.ts`, `test/manifest.test.ts`. Do not build the whole app/crate to verify; use targeted tests and reading per AGENTS.md.
+
+### Wrong vs correct
+Wrong: relying on the extension's `prepareNotePath` alone, or calling the vault manager's overwrite-style `writeFile` while probing collisions. Correct: re-validate in the host, use `extension_vault_io` with `exists` + exclusive `createText`, and return the actual final candidate path.

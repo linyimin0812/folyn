@@ -1,14 +1,16 @@
-//! Web acquisition and scoped file IO for trusted extensions.
+//! Web acquisition and scoped file IO for extensions.
 //!
 //! - `extension_web_fetch` (`api.web.fetch`): a GET of any public HTTP(S) URL
 //!   — private/local destinations blocked, DNS resolved once and pinned,
 //!   redirects re-validated, size-capped, decompressed and charset-decoded.
-//!   Requires `permissions.web.fetch`.
+//!   Requires a trusted, approved extension and `permissions.web.fetch`.
 //! - `extension_vault_io` (`api.vault` writes that must be safe against
-//!   symlinks and races) and `extension_data_io` (`api.data`, the extension's
-//!   private per-vault storage under `~/.folyn/extension-data/<id>/vaults/`).
-//!   Require `permissions.vault.write` and nothing, respectively: an
-//!   extension's own data directory is always its own.
+//!   symlinks and races): trusted vault sessions and the host RPC bridge on
+//!   behalf of an enabled sandbox extension with the granted permission.
+//!   Writes require `permissions.vault.write`.
+//! - `extension_data_io` (`api.data`, the extension's private per-vault
+//!   storage under `~/.folyn/extension-data/<id>/vaults/`): trusted-only, and
+//!   needs no grant (an extension's own data directory is always its own).
 use crate::extension_commands::{extensions_dir, is_valid_extension_id, read_extensions_json};
 use crate::extension_security::compute_hash;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -52,6 +54,58 @@ pub(crate) fn authorize(app: &tauri::AppHandle, id: &str, grant: Option<(&str, &
             return Err(format!("permissions.{group}.{key} is required"));
         }
     }
+    Ok(())
+}
+
+/// Whether an `extensions.json` record may use `extension_vault_io`: an enabled
+/// sandbox extension, or an enabled trusted extension approved via TOFU. The
+/// manifest hash, tier and requested grant are checked separately.
+fn vault_io_record_eligible(tier: &str, trusted: bool, enabled: bool) -> bool {
+    enabled && (tier == "sandbox" || (tier == "trusted" && trusted))
+}
+
+/// Manifest-side half of the `extension_vault_io` gate: the manifest tier must
+/// match the recorded tier, and the manifest must grant the requested
+/// permission. `None` skips the grant check (reads).
+fn vault_io_manifest_eligible(
+    manifest: &serde_json::Value,
+    record_tier: &str,
+    grant: Option<(&str, &str)>,
+) -> Result<(), String> {
+    if manifest["tier"].as_str() != Some(record_tier) {
+        return Err("manifest tier does not match extension record".into());
+    }
+    if let Some((group, key)) = grant {
+        if manifest["permissions"][group][key] != true {
+            return Err(format!("permissions.{group}.{key} is required"));
+        }
+    }
+    Ok(())
+}
+
+/// `extension_vault_io` authorization: trusted extensions keep the same
+/// approved + integrity checks as `authorize`, while an enabled sandbox
+/// extension may write to the vault through the host RPC bridge when its
+/// manifest is unchanged and grants the requested permission.
+fn authorize_vault_io(app: &tauri::AppHandle, id: &str, grant: Option<(&str, &str)>) -> Result<(), String> {
+    if !is_valid_extension_id(id) {
+        return Err("invalid extension id".into());
+    }
+    let dir = extensions_dir(app)?;
+    let records = read_extensions_json(&dir)?;
+    let record = records
+        .iter()
+        .find(|r| r.id == id && vault_io_record_eligible(&r.tier, r.trusted, r.enabled))
+        .ok_or("requires an approved, enabled trusted extension or an enabled sandbox extension")?;
+    let manifest_bytes = fs::read(dir.join(id).join("manifest.json")).map_err(|e| e.to_string())?;
+    if record.integrity.get("manifest.json") != Some(&compute_hash(&manifest_bytes)) {
+        return Err(
+            "manifest changed since approval; reinstall and approve the extension".into(),
+        );
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&manifest_bytes).map_err(|e| e.to_string())?;
+    vault_io_manifest_eligible(&manifest, &record.tier, grant)?;
     Ok(())
 }
 
@@ -562,9 +616,10 @@ pub async fn extension_vault_io(
     content: Option<String>,
 ) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // Reading needs no grant beyond trust; writing the user's files does.
+        // Reading needs no capability grant (the extension must still be
+        // enabled/approved); writing the user's files needs vault.write.
         let writing = !matches!(operation.as_str(), "readText" | "readBinary" | "exists" | "assetPath");
-        authorize(&app, &extension_id, writing.then_some(("vault", "write")))?;
+        authorize_vault_io(&app, &extension_id, writing.then_some(("vault", "write")))?;
         scoped_io(&root, &path, &operation, content)
     })
     .await
@@ -727,5 +782,34 @@ mod tests {
         assert!(atomic_write(&path, b"second", true).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"first");
         fs::remove_dir_all(&dir).unwrap();
+    }
+    #[test]
+    fn vault_io_accepts_enabled_sandbox_or_approved_trusted_records() {
+        assert!(vault_io_record_eligible("sandbox", false, true));
+        assert!(vault_io_record_eligible("trusted", true, true));
+        assert!(!vault_io_record_eligible("trusted", false, true));
+        assert!(!vault_io_record_eligible("sandbox", false, false));
+        assert!(!vault_io_record_eligible("other", true, true));
+
+        let manifest = serde_json::json!({
+            "tier": "sandbox",
+            "permissions": { "vault": { "write": true } },
+        });
+        // Reads need no grant; writes need the declared permission.
+        assert!(vault_io_manifest_eligible(&manifest, "sandbox", None).is_ok());
+        assert!(
+            vault_io_manifest_eligible(&manifest, "sandbox", Some(("vault", "write"))).is_ok()
+        );
+        // A manifest tier that disagrees with the record is rejected.
+        assert!(
+            vault_io_manifest_eligible(&manifest, "trusted", Some(("vault", "write"))).is_err()
+        );
+        let no_grant = serde_json::json!({
+            "tier": "sandbox",
+            "permissions": { "vault": { "write": false } },
+        });
+        assert!(
+            vault_io_manifest_eligible(&no_grant, "sandbox", Some(("vault", "write"))).is_err()
+        );
     }
 }

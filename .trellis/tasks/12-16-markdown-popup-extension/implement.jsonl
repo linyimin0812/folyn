@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-16-markdown-popup-extension/prd.md", "reason": "Task requirements and decisions"}
+{"file": ".trellis/tasks/12-16-markdown-popup-extension/research/design.md", "reason": "Detailed RPC contract, UI spec, offline dependency workaround"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Desktop frontend code standards for rpcBridge changes"}
+{"file": ".trellis/spec/extension-host/frontend/index.md", "reason": "Extension host capability and RPC conventions"}
+{"file": ".trellis/spec/extension-sdk/frontend/quality-guidelines.md", "reason": "Manifest contract changes must update shipped docs"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Path/IO boundary rules and tilde expansion"}

@@ -24,6 +24,7 @@ import type {
 import type { CliStreamEvent } from '@folyn/cli-adapter';
 import { runRigChat } from '@/services/rigChat';
 import { extensionStoragePrefix } from './extensionStoragePrefix';
+import { MAX_NOTE_CREATE_ATTEMPTS, nextNotePath, validateVaultNotePath } from './vaultNotePath';
 
 // ── Pure capability-checking helpers (exported for unit testing) ─────────────
 
@@ -191,6 +192,8 @@ export function hasPermission(manifest: ExtensionManifest, capability: string): 
       return perms.vault?.readBinary === true;
     case 'vault:insert-content':
       return perms.vault?.insertContent === true;
+    case 'vault:write':
+      return perms.vault?.write === true;
     default:
       return false;
   }
@@ -780,6 +783,74 @@ export async function dispatchExtensionRpc(
       store.updateTabContent(activeTab.id, activeTab.content + '\n' + content);
       return { ok: true };
     }
+    case 'vault:create-note': {
+      // Sandbox "save into the active vault": one-shot pinned write (no
+      // long-lived session) using the same native IO path as the trusted
+      // vault session — Rust `createText` publishes atomically and never
+      // overwrites. The extension supplies a suggested name; collisions get
+      // a ` 2`, ` 3`, … suffix and the final path is returned.
+      const { path, content } = (params ?? {}) as { path?: string; content?: string };
+      if (typeof path !== 'string' || typeof content !== 'string') {
+        throw new Error('vault:create-note requires { path, content }');
+      }
+      if (!hasPermission(manifest, 'vault:write')) {
+        throw new Error('vault:create-note denied: vault.write not granted');
+      }
+      const relative = validateVaultNotePath(path);
+      const { useVaultStore } = await import('@/store/vaultStore');
+      const active = useVaultStore.getState();
+      if (active.isLoading) throw new Error('vault:create-note: the active vault is still loading');
+      const vault = active.currentVault;
+      if (!vault) throw new Error('vault:create-note: no active vault');
+      if (vault.providerType !== 'tauri' && vault.providerType !== 'github') {
+        throw new Error('vault:create-note: the active vault provider is not supported');
+      }
+      // Pin identity + root at the start so in-flight work keeps acting on the
+      // vault it started in (same rule as vaultSessionCapability).
+      const capturedId = vault.id;
+      const { resolveBasePath } = await import('@/utils/pathResolver');
+      const root = await resolveBasePath(vault.basePath);
+      const { invoke } = await import('@tauri-apps/api/core');
+      const stillActive = () => {
+        const live = useVaultStore.getState();
+        return !live.isLoading && live.currentVault?.id === capturedId;
+      };
+      for (let attempt = 0; attempt < MAX_NOTE_CREATE_ATTEMPTS; attempt++) {
+        const candidate = nextNotePath(relative, attempt);
+        const exists = await invoke<boolean>('extension_vault_io', {
+          extensionId,
+          root,
+          path: candidate,
+          operation: 'exists',
+          content: null,
+        });
+        if (exists) continue;
+        try {
+          await invoke('extension_vault_io', {
+            extensionId,
+            root,
+            path: candidate,
+            operation: 'createText',
+            content,
+          });
+        } catch (err) {
+          // Lost a race: someone created the candidate between our exists check
+          // and createText's atomic exclusive write — try the next suffix.
+          const existsNow = await invoke<boolean>('extension_vault_io', {
+            extensionId,
+            root,
+            path: candidate,
+            operation: 'exists',
+            content: null,
+          }).catch(() => false);
+          if (existsNow) continue;
+          throw err;
+        }
+        if (stillActive()) void useVaultStore.getState().refreshFileTree();
+        return { path: candidate };
+      }
+      throw new Error('vault:create-note: could not find an available file name');
+    }
 
     // ── window (tool window) ──
     case 'window:lower-for-picker': {
@@ -809,6 +880,21 @@ export async function dispatchExtensionRpc(
       // so extensions can request their own tool window programmatically; MVP
       // returns a stub because the actual open is a host-side concern.
       return { opened: true, toolId };
+    }
+    case 'window:open-external': {
+      if (!hasPermission(manifest, 'window')) {
+        throw new Error('window:open-external denied: window permission not granted');
+      }
+      const { url } = (params ?? {}) as { url?: string };
+      if (typeof url !== 'string') throw new Error('window:open-external requires { url }');
+      // Same policy as uiCapability.ts::openExternal: http(s) only, no credentials.
+      const parsed = new URL(url);
+      if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new Error('Only HTTP(S) URLs are supported');
+      }
+      const { openUrl } = await import('@tauri-apps/plugin-opener');
+      await openUrl(parsed.href);
+      return { ok: true };
     }
 
     // ── storage (same backend + namespace as the trusted api.storage slot;

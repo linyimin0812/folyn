@@ -124,7 +124,9 @@ Sandbox 插件通过 `postMessage`（iframe 传输）或
 | `dialog:save`           | `{ content }`       | `dialog: true`              | `string \| null`                             |
 | `vault:read-active-doc` | `{}`                | `vault.readActive: true`    | `{ path, content } \| null`                  |
 | `vault:insert-content`  | `{ content }`       | `vault.insertContent: true` | `{ ok: true }`                               |
+| `vault:create-note`     | `{ path, content }` | `vault.write: true`         | `{ path }`（最终 vault 相对路径；重名自动加 ` 2`、` 3`… 后缀） |
 | `window:open`           | `{ toolId }`        | `window: true`              | `{ opened: true, toolId }`                   |
+| `window:open-external`  | `{ url }`           | `window: true`              | `{ ok: true }`（仅 http/https，不带凭据）    |
 | `ai:chat`               | `{ sessionId, prompt, provider?, model?, images? }` | `ai.chat: true` | iframe：推 `ai-stream` 事件 + 最终 `response`；工具窗口：`{ jobId }`（用 `ai:chat-poll` 轮询） |
 | `ai:chat-poll`          | `{ jobId }`         | `ai.chat: true`             | 仅工具窗口：`{ done, error?, text, thinking }`（自上次轮询以来的增量） |
 | `storage:get`           | `{ key }`           | _（无——自命名空间）_        | 存储值或 `null`——与 trusted `api.storage` 同 key 空间            |
@@ -1056,7 +1058,9 @@ iframe → host: { type: 'invoke-result',  id, result?, error? }
 | `dialog:save`           | `{ content }`       | `dialog: true`                        |
 | `vault:read-active-doc` | `{}`                | `vault.readActive: true`              |
 | `vault:insert-content`  | `{ content }`       | `vault.insertContent: true`           |
+| `vault:create-note`     | `{ path, content }` | `vault.write: true`                   |
 | `window:open`           | `{ toolId }`        | `window: true`                        |
+| `window:open-external`  | `{ url }`           | `window: true`                        |
 
 完整示例见 `examples/extensions/hello-tool/index.js`——iframe 脚本把 `postMessage`
 封装成 Promise 风格的 `rpc()` helper。

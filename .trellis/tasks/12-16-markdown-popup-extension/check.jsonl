@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-16-markdown-popup-extension/prd.md", "reason": "Requirements and acceptance criteria"}
+{"file": ".trellis/tasks/12-16-markdown-popup-extension/research/design.md", "reason": "Verify implementation matches contract"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Review host changes against standards"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Check path boundary handling and validation"}

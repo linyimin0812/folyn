@@ -189,6 +189,12 @@ describe('hasPermission', () => {
     expect(hasPermission(sandboxManifest(), 'vault:insert-content')).toBe(true);
   });
 
+  it('requires vault.write === true for vault:write', () => {
+    expect(hasPermission(sandboxManifest({ permissions: { vault: { write: true } } }), 'vault:write')).toBe(true);
+    expect(hasPermission(sandboxManifest(), 'vault:write')).toBe(false);
+    expect(hasPermission(sandboxManifest({ permissions: { vault: { write: false } } }), 'vault:write')).toBe(false);
+  });
+
   it('returns false when no permissions object', () => {
     const m = sandboxManifest();
     delete m.permissions;

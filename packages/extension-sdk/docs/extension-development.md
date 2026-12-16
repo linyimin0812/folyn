@@ -81,7 +81,9 @@ resolution.
 | `dialog:save`           | `{ content }`           | `dialog: true`                  | `string \| null`                                                                         |
 | `vault:read-active-doc` | `{}`                    | `vault.readActive: true`        | `{ path, content } \| null`                                                              |
 | `vault:insert-content`  | `{ content }`           | `vault.insertContent: true`     | `{ ok: true }`                                                                           |
+| `vault:create-note`     | `{ path, content }`     | `vault.write: true`             | `{ path }` (final vault-relative path; collisions get ` 2`, ` 3`, … suffixes)             |
 | `window:open`           | `{ toolId }`            | `window: true`                  | `{ opened: true, toolId }`                                                               |
+| `window:open-external`  | `{ url }`               | `window: true`                  | `{ ok: true }` (http/https only, no credentials)                                         |
 | `ai:chat`               | `{ sessionId, prompt, provider?, model?, images? }` | `ai.chat: true` | iframe: streams `ai-stream` events, final `response`; tool window: `{ jobId }` (poll `ai:chat-poll`) |
 | `ai:chat-poll`          | `{ jobId }`             | `ai.chat: true`                 | tool window only: `{ done, error?, text, thinking }` (deltas since last poll) |
 | `storage:get`           | `{ key }`               | _(none — own-namespace)_        | stored value or `null` — same keys as trusted `api.storage`              |
@@ -1214,7 +1216,9 @@ Available RPC methods (all gated by the manifest `permissions`):
 | `dialog:save`           | `{ content }`       | `dialog: true`                                 |
 | `vault:read-active-doc` | `{}`                | `vault.readActive: true`                       |
 | `vault:insert-content`  | `{ content }`       | `vault.insertContent: true`                    |
+| `vault:create-note`     | `{ path, content }` | `vault.write: true`                            |
 | `window:open`           | `{ toolId }`        | `window: true`                                 |
+| `window:open-external`  | `{ url }`           | `window: true`                                 |
 
 See `examples/extensions/hello-tool/index.js` for a complete iframe script that
 wraps `postMessage` in a Promise-based `rpc()` helper.
