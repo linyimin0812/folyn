@@ -243,23 +243,29 @@ html.is-pet-panel-window body {
   background: transparent;
 }
 
+/* Native shadows can disappear over a similarly colored window. Mix two
+ * opaque theme colors so the 1px edge stays sharp against the shadow. */
+.pet-panel-root,
+html.is-extension-tool-window .ext-tool-root {
+  --pet-popup-edge: color-mix(in srgb, var(--t1, #1f2330) 50%, var(--panel, #fff));
+}
+
+@media (prefers-contrast: more) {
+  .pet-panel-root,
+  html.is-extension-tool-window .ext-tool-root {
+    --pet-popup-edge: var(--t1, #1f2330);
+  }
+}
+
 .pet-panel-root {
-  /* ONE flat surface (uTools has no title bar at all): no bar tint, no
-   * hairline divider, no top highlight. The only edge definition is a 1px
-   * inset ring that crisps the card against the desktop — the drop shadow
-   * comes from the native window (`shadow: true` in tauri.conf.json); a CSS
-   * outer shadow would be clipped by the window bounds, so "floating" is
-   * carried by the radius + ring + native shadow only. */
-  --pet-panel-surface: var(--panel, #ffffff);
-  --pet-panel-ring: rgba(20, 28, 52, 0.07);
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: var(--pet-panel-surface);
+  background: var(--panel, #fff);
   color: var(--t1, #1f2330);
   border-radius: 16px;
-  box-shadow: inset 0 0 0 1px var(--pet-panel-ring);
+  box-shadow: inset 0 0 0 1px var(--pet-popup-edge);
   overflow: hidden;
   /* ponytail: panel-root no longer sets user-select — search results and file
      names must stay selectable so users can copy them; the header stays
@@ -297,25 +303,6 @@ html.is-pet-panel-window body {
   opacity: 0;
   transform: scale(0.985);
   transition-duration: 120ms;
-}
-
-/* Dark theme: the ring lightens instead of darkens — a black-alpha line is
- * invisible on the near-black panel (#0f1219). */
-[data-theme="dark"] .pet-panel-root {
-  --pet-panel-ring: rgba(255, 255, 255, 0.07);
-}
-
-/* Reduced transparency / increased contrast: keep the card edge, but make it
- * a solid theme border instead of a translucent hairline. (This panel has no
- * backdrop-filter to unwind — only the alpha value.) */
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  /* Both selectors so this also beats the dark-theme override above
-   * (`[data-theme="dark"] .pet-panel-root` has the same specificity as the
-   * second selector). */
-  .pet-panel-root,
-  [data-theme="dark"] .pet-panel-root {
-    --pet-panel-ring: var(--brd, #dde2f0);
-  }
 }
 
 /* Reduced motion: keep the opacity crossfade (it communicates "this is a
@@ -1634,34 +1621,8 @@ html.is-extension-tool-window .ext-tool-root {
   flex-direction: column;
   background: var(--panel, #ffffff);
   color: var(--t1, #1f2330);
-  /* Slight radius (user: "设置一点弧度"): 6px — small enough that the
-   * corner-triangle transparency/shadow issues that plagued the 12px
-   * version stay invisible at this scale. Depth belongs to the native
-   * window shadow; the shadow SHAPE never survived the prewarm+convert
-   * chain on this window, which is the only reason this border exists at
-   * all. So: the shadow does the depth, this border only crisps the edge.
-   *
-   * Why the edge is OPAQUE. Two rounds settled what this line must NOT be:
-   * earlier nudges (user: "Border 锐化明显一点，能明显区分出是一个弹窗", then
-   * "Border 细一点") pushed it to 1px + rgba(31,35,48,.5) (light) /
-   * rgba(226,232,248,.38) (dark) — a visibly drawn outline, ~7× the pet
-   * panel's own ring. Lowering the ALPHA alone (0.14 / 0.12) then made it
-   * read as a hazy smudge instead of a line, and that was never an alpha
-   * problem: this window is transparent + natively shadowed, so a
-   * translucent 1px edge at the window's outer boundary composites with the
-   * SHADOW's gradient behind it rather than with the panel colour — the
-   * line mixes with the shadow and diffuses. An opaque, low-contrast edge
-   * composites only against the panel and stays a crisp 1px line at the same
-   * subtlety. Hence color-mix: light = panel + 14% text colour, dark = dark
-   * panel + 14% light text — OPAQUE in both, so ONE rule covers the two
-   * themes and no [data-theme="dark"] border override is needed (color-mix
-   * adapts on its own; do not reintroduce one).
-   *
-   * To tune the edge, change the 14% (softer = smaller, firmer = larger) —
-   * NOT an rgba alpha, which would put the shadow back into the line and
-   * bring the haze back. */
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--t1, #1f2330) 14%, var(--panel, #ffffff));
+  border: 1px solid var(--pet-popup-edge);
   overflow: hidden;
   font-family: var(--ui-font, system-ui, sans-serif);
   font-size: 14px;
@@ -1677,6 +1638,10 @@ html.is-extension-tool-window .ext-tool-root {
 html.is-extension-tool-window .ext-tool-root.is-fullscreen {
   border-radius: 0;
   border: none;
+}
+
+html.is-extension-tool-window .ext-tool-root:not(.is-fullscreen) .ext-tool-titlebar {
+  background: color-mix(in srgb, var(--acc, #3a6ef0) 10%, var(--panel, #fff));
 }
 
 html.is-extension-tool-window .ext-tool-titlebar {
