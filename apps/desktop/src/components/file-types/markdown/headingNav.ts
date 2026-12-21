@@ -1,3 +1,5 @@
+import { scrollWindowedPreviewToHeading } from './docLineNavBridge';
+
 /**
  * Reader-navigation into the markdown preview: precise heading jumps that
  * also REVEAL hidden content (refactor spec Phase 4.4 — “跳转到隐藏章节时
@@ -10,10 +12,8 @@
  * Revealing works by driving the SAME interactions a user would: clicking
  * the collapsed panel's head button and the owning tabs' panel button. The
  * components' React state then renders/switches; a couple of rAFs later the
- * target element lays out and scrolls into view. For far, unmounted windowed
- * chunks the heading element doesn't exist yet — we nudge the scroll onto
- * the nearest mounted block (which makes the windowing mount the chunk) and
- * watch the DOM until the heading appears, then reveal + scroll.
+ * target element lays out and scrolls into view. Windowed previews mount the
+ * requested chunk through the same source-line bridge as find-in-doc.
  */
 
 /** rAF helper that works when the host provides none (tests). */
@@ -84,52 +84,22 @@ function scrollToExistingHeading(
   }));
 }
 
-/**
- * Jump to the heading at editor-absolute source `line`. If the heading is
- * not mounted (far windowed chunk), scroll near it so the chunk mounts,
- * then jump precisely once it appears.
- */
-export function navigateToHeadingLine(
-  container: Element,
-  line: number,
-  opts: { smooth?: boolean; waitMs?: number } = {},
-): void {
-  const { smooth = true, waitMs = 3000 } = opts;
-  const el = container.querySelector(headingLineSelector(line));
-  if (el) {
-    scrollToExistingHeading(container, el, smooth);
+/** The window must commit before we look up the exact heading. A smooth
+ * scroll across spacers would measure a moving destination on every frame. */
+export function scrollToMountedHeading(container: Element, line: number): void {
+  const target = container.querySelector(headingLineSelector(line));
+  if (!target) return;
+  if (target.getClientRects().length === 0) {
+    scrollToExistingHeading(container, target, false);
     return;
   }
-  // Far chunk: nudge the scroll to the nearest mounted block so the windowed
-  // chunk mounts, then watch for the heading.
-  const mounted = Array.from(container.querySelectorAll<HTMLElement>('[data-source-line]'))
-    .map((n) => ({ n, l: Number(n.getAttribute('data-source-line')) }))
-    .filter((x) => Number.isFinite(x.l) && x.l > 0);
-  const before = mounted.filter((x) => x.l < line).at(-1);
-  const after = mounted.find((x) => x.l > line);
-  const anchor = before ?? after;
-  anchor?.n.scrollIntoView({ behavior: 'auto', block: before ? 'end' : 'start' });
+  target.scrollIntoView({ behavior: 'auto', block: 'start' });
+}
 
-  const find = () => container.querySelector(headingLineSelector(line));
-  let obs: MutationObserver | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const stop = () => {
-    obs?.disconnect();
-    clearTimeout(timer);
-  };
-  const poll = () => {
-    const target = find();
-    if (target) {
-      stop();
-      scrollToExistingHeading(container, target, false);
-      return true;
-    }
-    return false;
-  };
-  if (poll()) return;
-  obs = new MutationObserver(() => poll());
-  obs.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
-  timer = setTimeout(stop, waitMs);
+export function navigateToHeadingLine(container: Element, line: number): void {
+  if (scrollWindowedPreviewToHeading(container, line)) return;
+  const el = container.querySelector(headingLineSelector(line));
+  if (el) scrollToExistingHeading(container, el, true);
 }
 
 /**

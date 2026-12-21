@@ -276,10 +276,8 @@ export function buildPreviewComponentMap({ filePath, assetBase, contentRef, onCh
     );
   };
 
-  // ponytail: horizontal-scroll table wrapper. Tables auto-size columns by
-  // content (thead keep-all keeps field names whole; cells wrap long text);
-  // a genuinely wide table scrolls INSIDE this frame instead of stretching
-  // the reading column or scrolling the page sideways. The wrapper and the
+  // Fit rectangular tables to the pane and keep any unavoidable overflow
+  // local to the scroll frame. The wrapper and the
   // inner table BOTH carry data-source-line (same source line): cursor-sync
   // target selection picks the later-in-DOM element on line ties → the TABLE
   // itself wins, keeping the row-anchoring path (thead row 0 / tbody row K)

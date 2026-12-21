@@ -39,7 +39,7 @@ vi.mock('@/components/file-types/registry', () => ({
   getHandlerById: vi.fn(() => ({ id: 'markdown', needsFileContent: true, deserialize: (r: string) => r, serialize: (c: string) => c })),
   getDefaultMode: () => undefined,
   usesShellEditor: () => false,
-  getSupportedModes: () => [],
+  getSupportedModes: () => ['edit', 'live', 'split', 'preview'],
 }));
 vi.mock('@/utils/fileWatcher', () => ({ suppressWatcherFor: vi.fn() }));
 vi.mock('@/store/editorAutoSave', () => ({ scheduleAutoSave: vi.fn(), flushAllAutoSaves: vi.fn() }));

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { detectFileType, useEditorStore, type ViewMode } from '@/store/editorStore';
-import { getHandlerById, getSupportedModes } from "@/components/file-types/registry";
+import { getHandlerById } from "@/components/file-types/registry";
+import { resolveSupportedModes } from "@/components/file-types/modeAvailability";
+import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 import { toolbarResolver, resolvedFileType } from '@/services/toolbarResolver';
 import type { ToolbarContext } from 'folyn-extension-sdk';
 import { useEditorViewStateStore } from '@/store/editorViewState';
@@ -21,6 +23,7 @@ import { WindowControls } from '@/components/shell/WindowControls';
 import { isVersionableTab } from '@/components/work-area/VersionHistoryPanel';
 import { MARKDOWN_MODE_ICONS, VIEW_MODE_ICONS } from '@/components/shell/viewModeIcons';
 import { useExtensionFileViewStore } from '@/store/extensionFileViewStore';
+import { MarkdownTools } from '@/components/work-area/markdownTools';
 
 interface TopbarProps {
   isMobile?: boolean;
@@ -84,7 +87,12 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   // Resolve the whole toolbar state from a ToolbarContext — no per-file-type
   // if/else. Modes come straight from the active provider's `modes`.
   const provider = activeTab ? getHandlerById(activeTab.fileType) : undefined;
-  const providerModes = getSupportedModes(provider);
+  const markdownLiveEnabled = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
+  const markdownSplitEnabled = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
+  const providerModes = resolveSupportedModes(provider, {
+    markdownLive: markdownLiveEnabled,
+    markdownSplit: markdownSplitEnabled,
+  });
   // An extension page that mounts api.fileView publishes its modes, so the one
   // mode segment in the app drives it instead of the page growing its own icons.
   const extensionModes = useExtensionFileViewStore((s) => s.modes);
@@ -108,10 +116,14 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
     currentPage,
   };
   const toolbarState = toolbarResolver.resolve(toolbarCtx);
-  const modes = (showExtensionModes ? activeModes : toolbarState.modes) as ViewMode[];
+  const modes = activeModes as ViewMode[];
   const showViewMode = modes.length > 1;
   const extensionIsMarkdown = !!extensionPath && detectFileType(extensionPath) === 'markdown';
   const markdownModes = showExtensionModes ? extensionIsMarkdown : activeTab?.fileType === 'markdown';
+  const markdownTools =
+    activeMode !== 'edit'
+    && ((!showExtensionModes && currentPage === 'editor' && activeTab?.fileType === 'markdown')
+      || (showExtensionModes && extensionIsMarkdown));
   const showTerminalAction = toolbarState.showTerminal;
 
   return (
@@ -175,6 +187,13 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
       <div className="tb-right flex items-center gap-0.5 shrink-0">
         {currentPage !== 'settings' && (
         <>
+        {markdownTools && (
+          <>
+            <MarkdownTools activeMode={activeMode} onModeChange={setActiveMode} />
+            {showViewMode && <div className="top-div w-px h-[18px] bg-brd2 mx-[3px] shrink-0" />}
+          </>
+        )}
+
         {/* View mode segment -- shown only for multi-mode file types */}
         {showViewMode && (
         <div className="view-seg flex items-center gap-px shrink-0">

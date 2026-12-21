@@ -31,6 +31,9 @@ export interface PageEntry {
   component: ComponentType;
   /** Sort key among extension page-nav buttons. */
   order: number;
+  /** Opt-in: pet-panel search opens this page in the floating pet-style popup
+   *  instead of navigating the main window (see PageContribution.popup). */
+  popup?: boolean;
   badge?: number;
 }
 

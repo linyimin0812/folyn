@@ -229,7 +229,7 @@ export function ExternalSection({ onExternalDragStart }: ExternalSectionProps): 
         />
       </div>
       {!collapsed && (
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] hover:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-0 [&:hover::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-t4 [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar-track]:bg-transparent">
+        <div className="min-h-0 flex-1 overflow-y-auto pr-2.5 [scrollbar-width:none] hover:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-0 [&:hover::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-t4 [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar-track]:bg-transparent">
           {folders.map((folder) => (
             <div key={folder.path} className="mb-[2px]">
               <div

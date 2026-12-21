@@ -18,6 +18,9 @@ tauri-plugin-shell = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = { version = "2", features = ["watch"] }
+# Native file drag-out from the sidebar to the OS desktop / other apps
+# (NSDraggingSession on macOS, OLE on Windows, GTK on Linux).
+drag = "2"
 notify = "8"
 tauri-plugin-clipboard-manager = "2"
 # Direct dep for the `read_clipboard_files` command (paste external files into
@@ -159,6 +162,8 @@ objc2_06 = { package = "objc2", version = "0.6" }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
     "NSApplication",
+    "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep",
+    "NSGraphicsContext", "objc2-core-graphics",
     "NSOpenPanel",
     "NSPanel",
     "NSResponder",
@@ -166,6 +171,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSWindow",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
+    "NSFileManager",
     "std",
     "NSArray",
     "NSString",
@@ -218,6 +224,7 @@ windows = { version = "0.62", features = [
   "Foundation",
   "Storage",
   "Storage_Streams",
+  "Storage_FileProperties",
   # Win32 features are also pulled for completeness if pet_commands ever
   # migrates off windows-sys; not required by voice module today. Listed
   # verbatim from research summary so a future migration needs no Cargo edit.

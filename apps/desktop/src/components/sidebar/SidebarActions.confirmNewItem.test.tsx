@@ -46,6 +46,7 @@ vi.mock('@/services/extension-host/fileTemplateAdapter', () => ({
 vi.mock('@/services/editorIoService', () => ({ closeTab: vi.fn() }));
 
 import { useSidebarActions } from './SidebarActions';
+import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 
 const handleFileClick = vi.fn();
 const setExpandedDirs = vi.fn();
@@ -65,6 +66,7 @@ async function createItemViaInput(type: 'file' | 'dir', name: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useEditorPrefsStore.setState({ enableMarkdownLiveMode: true, enableMarkdownSplitMode: true });
 });
 
 afterEach(() => cleanup());
@@ -76,6 +78,18 @@ describe('confirmNewItem — created-file open mode (created Markdown opens for 
     expect(mocks.createFile).toHaveBeenCalledWith('note.md', '');
     expect(handleFileClick).toHaveBeenCalledWith('note.md', 'note.md', { viewMode: 'live' });
     expect(revealItem).toHaveBeenCalledWith('note.md');
+  });
+
+  it('falls back to split when live mode is disabled', async () => {
+    useEditorPrefsStore.setState({ enableMarkdownLiveMode: false, enableMarkdownSplitMode: true });
+    await createItemViaInput('file', 'note');
+    expect(handleFileClick).toHaveBeenCalledWith('note.md', 'note.md', { viewMode: 'split' });
+  });
+
+  it('falls back to source editing when both optional modes are disabled', async () => {
+    useEditorPrefsStore.setState({ enableMarkdownLiveMode: false, enableMarkdownSplitMode: false });
+    await createItemViaInput('file', 'note');
+    expect(handleFileClick).toHaveBeenCalledWith('note.md', 'note.md', { viewMode: 'edit' });
   });
 
   it('a created non-md file passes no override (its handler default applies)', async () => {

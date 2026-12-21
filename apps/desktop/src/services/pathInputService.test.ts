@@ -73,6 +73,22 @@ describe('isPathQuery', () => {
 });
 
 describe('resolvePathQuery', () => {
+  it('opens a pasted browser file URL using the decoded local filename', async () => {
+    await seedFs();
+    const path = '/mock/home/示例文档 目录%20.html';
+    await writeTextFile(path, 'html');
+    const query = 'file://' + encodeURI(path) + '?preview=1#section';
+    expect(isPathQuery(query)).toBe(true);
+    expect(await resolvePathQuery(query)).toMatchObject({ status: 'file', absPath: path });
+    expect(normalizePathQuery(path)).toBe(path);
+  });
+
+  it('keeps remote and malformed URLs out of local path mode', () => {
+    expect(isPathQuery('file://server.example.test/share/a.html')).toBe(false);
+    expect(isPathQuery('file:///tmp/%E5')).toBe(false);
+    expect(isPathQuery('https://example.com/a.html')).toBe(false);
+  });
+
   it('classifies files and dirs (after trailing-sep strip and ~ expansion)', async () => {
     await seedFs();
     const file = await resolvePathQuery('/mock/home/notes.md');

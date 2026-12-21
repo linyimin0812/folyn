@@ -33,6 +33,7 @@
 import { Inbox, Pin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ExtensionIcon } from '@/components/settings/ExtensionsSettings';
+import { mainModifier, mainModifierLabel } from './extensionTargets';
 import type { PetPanelTool } from './petPanelRecents';
 
 interface PetPanelToolTileProps {
@@ -40,7 +41,7 @@ interface PetPanelToolTileProps {
   /** Keyboard selection (grid cursor) — `--act` fill + a heavier label. */
   selected: boolean;
   /** Open the tool's popup (same path as a picked search result). */
-  onOpen: (id: string) => void;
+  onOpen: (tool: PetPanelTool, preferMain: boolean) => void;
   /** This tool is currently pinned: clicking the pin unpins it. The pinned
    *  state is carried by the pin's accent colour (and the filled glyph) — like
    *  an unpinned tile's pin it only appears on wrapper hover / focus-within
@@ -90,13 +91,21 @@ export function PetPanelToolTile({
         type="button"
         className={`pet-panel-tile${selected ? ' is-selected' : ''}`}
         data-tool-id={tool.id}
-        title={t('pet:search.recentsChip', { name: tool.name })}
+        title={tool.mode === 'both'
+          ? t('pet:search.tileMainHint', { name: tool.name, modifier: mainModifierLabel })
+          : t('pet:search.recentsChip', { name: tool.name })}
         // Keep the click from moving focus off the search input (macOS WKWebView
         // does not focus buttons on mousedown, so the blur lands after the click
         // on other platforms). The launcher is search-first: the caret stays
         // where the user left it, exactly like the old recents chips.
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => onOpen(tool.id)}
+        onClick={(event) => onOpen(tool, mainModifier(event))}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && mainModifier(event) && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onOpen(tool, true);
+          }
+        }}
       >
         <span
           className={`pet-panel-tile-icon${useFallbackBlock ? ' is-block' : ''}`}

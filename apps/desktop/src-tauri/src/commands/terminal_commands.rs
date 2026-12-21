@@ -86,13 +86,25 @@ pub fn terminal_create(
     } else if shell_base == "powershell.exe" || shell_base == "powershell" {
         cmd.arg("-NoLogo");
     }
-    if let Some(dir) = cwd {
-        // Vault base paths are stored as `~/...` (resolveBasePath notation);
-        // the PTY's chdir needs an absolute path, so expand the tilde here.
-        let dir = expand_tilde(&dir);
-        if !dir.is_empty() {
-            cmd.cwd(dir);
-        }
+    // Vault base paths are stored as `~/...` (resolveBasePath notation);
+    // the PTY's chdir needs an absolute path, so expand the tilde here. With
+    // no (or an empty) cwd, start in the user's home directory instead of
+    // inheriting the GUI app's cwd (`/` on macOS) — a shell prompt in `/`
+    // is never what the user means, and `~` also resolves relative paths
+    // like `.zshrc` consistently.
+    let dir = cwd
+        .map(|d| expand_tilde(&d))
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| expand_tilde("~"));
+    if !dir.is_empty() {
+        cmd.cwd(dir);
+    }
+    // A GUI app inherits launchd's minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin),
+    // which lacks Homebrew/nvm and makes the user's ~/.zshrc fail with
+    // "command not found: brew". Start the interactive shell with the PATH
+    // from the user's real login shell, same as process:exec does.
+    if let Some(path) = crate::extension_exec::login_path() {
+        cmd.env("PATH", path);
     }
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");

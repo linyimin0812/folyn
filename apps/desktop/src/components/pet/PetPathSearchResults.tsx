@@ -76,7 +76,7 @@ interface PetPathSearchResultsProps {
 export interface PetPathSearchResultsHandle {
   moveNext(): void;
   movePrev(): void;
-  activate(): void;
+  activate(preferMain?: boolean): void;
   /** Complete the selected (or first) completion into the search query. */
   completeSelection(): void;
 }

@@ -23,8 +23,16 @@ import type {
 } from '@folyn/extension-host';
 import type { CliStreamEvent } from '@folyn/cli-adapter';
 import { runRigChat } from '@/services/rigChat';
+import { extensionAiErrorText } from './aiCapability';
 import { extensionStoragePrefix } from './extensionStoragePrefix';
 import { MAX_NOTE_CREATE_ATTEMPTS, nextNotePath, validateVaultNotePath } from './vaultNotePath';
+import {
+  createExtensionTerminal,
+  killExtensionTerminal,
+  pollExtensionTerminal,
+  resizeExtensionTerminal,
+  writeExtensionTerminal,
+} from './terminalCapability';
 
 // ── Pure capability-checking helpers (exported for unit testing) ─────────────
 
@@ -186,6 +194,8 @@ export function hasPermission(manifest: ExtensionManifest, capability: string): 
       return perms.dialog === true;
     case 'window':
       return perms.window === true;
+    case 'terminal':
+      return perms.terminal === true;
     case 'vault:read-active':
       return perms.vault?.readActive === true;
     case 'vault:read-binary':
@@ -196,6 +206,18 @@ export function hasPermission(manifest: ExtensionManifest, capability: string): 
       return perms.vault?.write === true;
     default:
       return false;
+  }
+}
+
+/** PTY terminal RPC gate: trusted tier + declared `permissions.terminal`.
+ * The terminal is a real interactive shell (arbitrary commands), so it is
+ * limited to trusted extensions the user consented to. */
+function assertTerminalGranted(manifest: ExtensionManifest, method: string): void {
+  if (manifest.tier !== 'trusted') {
+    throw new Error(`${method} denied: trusted tier only`);
+  }
+  if (!hasPermission(manifest, 'terminal')) {
+    throw new Error(`${method} denied: terminal permission not granted`);
   }
 }
 
@@ -897,6 +919,65 @@ export async function dispatchExtensionRpc(
       return { ok: true };
     }
 
+    // ── terminal (trusted tier only; PTY sessions for the extension's own
+    //    interactive terminal tabs) ──
+    case 'terminal:create': {
+      assertTerminalGranted(manifest, 'terminal:create');
+      const { cwd, shell, cols, rows, theme } = (params ?? {}) as {
+        cwd?: unknown; shell?: unknown; cols?: unknown; rows?: unknown; theme?: unknown;
+      };
+      if (cwd !== undefined && typeof cwd !== 'string') {
+        throw new Error('terminal:create cwd must be a string');
+      }
+      if (shell !== undefined && typeof shell !== 'string') {
+        throw new Error('terminal:create shell must be a string');
+      }
+      if (theme !== undefined && theme !== 'light' && theme !== 'dark') {
+        throw new Error("terminal:create theme must be 'light' or 'dark'");
+      }
+      return await createExtensionTerminal(extensionId, {
+        cwd,
+        shell,
+        cols: typeof cols === 'number' ? cols : undefined,
+        rows: typeof rows === 'number' ? rows : undefined,
+        theme,
+      });
+    }
+    case 'terminal:write': {
+      assertTerminalGranted(manifest, 'terminal:write');
+      const { id, data } = (params ?? {}) as { id?: unknown; data?: unknown };
+      if (typeof id !== 'string') throw new Error('terminal:write requires { id }');
+      if (typeof data !== 'string') throw new Error('terminal:write requires { data: string }');
+      await writeExtensionTerminal(extensionId, id, data);
+      return { ok: true };
+    }
+    case 'terminal:resize': {
+      assertTerminalGranted(manifest, 'terminal:resize');
+      const { id, cols, rows } = (params ?? {}) as { id?: unknown; cols?: unknown; rows?: unknown };
+      if (typeof id !== 'string') throw new Error('terminal:resize requires { id }');
+      if (typeof cols !== 'number' || typeof rows !== 'number') {
+        throw new Error('terminal:resize requires numeric { cols, rows }');
+      }
+      await resizeExtensionTerminal(extensionId, id, cols, rows);
+      return { ok: true };
+    }
+    case 'terminal:kill': {
+      assertTerminalGranted(manifest, 'terminal:kill');
+      const { id } = (params ?? {}) as { id?: unknown };
+      if (typeof id !== 'string') throw new Error('terminal:kill requires { id }');
+      return { killed: await killExtensionTerminal(extensionId, id) };
+    }
+    case 'terminal:poll': {
+      assertTerminalGranted(manifest, 'terminal:poll');
+      const { id, waitMs } = (params ?? {}) as { id?: unknown; waitMs?: unknown };
+      if (typeof id !== 'string') throw new Error('terminal:poll requires { id }');
+      return await pollExtensionTerminal(
+        extensionId,
+        id,
+        typeof waitMs === 'number' ? waitMs : 0,
+      );
+    }
+
     // ── storage (same backend + namespace as the trusted api.storage slot;
     //    non-sensitive own-namespace data, no permission flag — like env) ──
     case 'storage:get': {
@@ -940,7 +1021,8 @@ export async function dispatchExtensionRpc(
       const state = useAiConfigStore.getState();
       const t = (k: string) => i18n.t(k);
       const pairs: { provider: string; model: string; label?: string; iconUrl?: string }[] = [];
-      for (const entry of allProviders(state.customerProviders)) {
+      const entries = allProviders(state.customerProviders);
+      for (const entry of entries) {
         const slot = state.providerSettings[entry.id];
         if (!slot || !slot.enabled) continue;
         const label = providerDisplayName(entry, t);
@@ -952,7 +1034,7 @@ export async function dispatchExtensionRpc(
       // The RPC transports serve origins that cannot load host-relative asset
       // URLs (tool windows: folyn-extension://, sandbox iframes: opaque) —
       // inline the SVG as a data URL so <img src> works everywhere.
-      return Promise.all(pairs.map(async (p) => {
+      const portable = await Promise.all(pairs.map(async (p) => {
         if (!p.iconUrl) return p;
         try {
           const svg = await (await fetch(p.iconUrl)).text();
@@ -963,6 +1045,12 @@ export async function dispatchExtensionRpc(
           return copy;
         }
       }));
+      if ((params as { includeSelector?: boolean } | null)?.includeSelector !== true) return portable;
+      const { pairSelectorMarkup } = await import('./pairSelectorMarkup');
+      return {
+        pairs: pairs.map(({ provider, model, label }) => ({ provider, model, label })),
+        panel: pairSelectorMarkup(portable, entries, t),
+      };
     }
     case 'ai:chat': {
       if (!perms?.ai?.chat) {
@@ -1031,11 +1119,12 @@ export async function dispatchExtensionRpc(
         onEvent: (e: CliStreamEvent) => {
           if (e.type === 'text' && e.content) job.text += e.content;
           else if (e.type === 'thinking' && e.content) job.thinking += e.content;
-          else if (e.type === 'error') job.error = e.content ?? 'chat error';
+          else if (e.type === 'error') job.error = e.content;
         },
       })
         .catch((err: unknown) => {
-          job.error = err instanceof Error ? err.message : String(err);
+          // Preserve the streamed diagnostic when Tauri also rejects with an AppError.
+          job.error ||= extensionAiErrorText(err);
         })
         .finally(() => {
           job.done = true;

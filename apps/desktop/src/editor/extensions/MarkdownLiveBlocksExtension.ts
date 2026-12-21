@@ -17,6 +17,13 @@ import { isInlineDiffActive } from './InlineDiffExtension';
 import { liveFence, markdownFrontmatterEnd } from './MarkdownLivePreviewExtension';
 import { findMathSegmentsInWindow } from './MarkdownMathExtension';
 import { activeContainerBlocks } from './markdownLiveContainers';
+import {
+  currentMarkdownLiveSource,
+  markdownLiveSourceIntersects,
+  sameMarkdownLiveSource,
+  selectionCoversRange,
+  setMarkdownLiveSource,
+} from './markdownLiveSource';
 
 interface SourceRange { from: number; to: number }
 
@@ -233,6 +240,7 @@ class BlockPreviewWidget extends WidgetType {
     const mount = blockMounts.get(dom);
     if (!mount || !this.sameContent(previous)) return false;
     mount.preview = this.preview;
+    setLiveSelectionData(dom, this.preview);
     return true;
   }
 
@@ -246,6 +254,8 @@ class BlockPreviewWidget extends WidgetType {
     // p/ul/blockquote 等吃到阅读排版（容器扩展组件本身用内联样式，无作用域
     // 问题；双重 zoom 由 markdown-preview.css 的 live 规则中和）。
     display.className = 'cm-live-preview-display' + (preview.kind === 'container' ? ' md-preview' : '');
+    setLiveSelectionData(host, preview);
+    host.classList.toggle('cm-live-selected', selectionCoversRange(view.state, preview.from, preview.to));
     const button = doc.createElement('button');
     const label = i18n.t('editor:livePreview.editSource');
     button.type = 'button';
@@ -320,7 +330,11 @@ class BlockPreviewWidget extends WidgetType {
       if (!current || view.state.doc.sliceString(current.from, current.to) !== current.source) return;
       const selection = EditorSelection.single(current.from);
       if (current.kind === 'code') codeEditTops.set(selection.main, host.getBoundingClientRect().top);
-      view.dispatch({ selection, scrollIntoView: true });
+      view.dispatch({
+        selection,
+        scrollIntoView: true,
+        effects: setMarkdownLiveSource.of({ from: current.from, to: current.to, kind: current.kind }),
+      });
       view.focus();
     });
     // 追加六：容器内交互（图片拖宽 / 代码块写回）直接改 live 源。读取挂载
@@ -345,6 +359,11 @@ class BlockPreviewWidget extends WidgetType {
     mount?.observer?.disconnect();
     if (mount) queueMicrotask(() => mount.root.unmount());
   }
+}
+
+function setLiveSelectionData(dom: HTMLElement, preview: BlockPreview): void {
+  dom.dataset.liveFrom = String(preview.from);
+  dom.dataset.liveTo = String(preview.to);
 }
 
 function codeSourceRange(state: EditorState, { from, to }: SourceRange): SourceRange {
@@ -390,15 +409,15 @@ const selectCodeBlock = Prec.highest(keymap.of([{
       range = fencedCodeSourceAt(state, main.from);
       if (!range || main.from < range.from || main.to > range.to || (main.from === range.from && main.to === range.to)) return false;
     }
-    view.dispatch({ selection: { anchor: range.from, head: range.to }, userEvent: 'select' });
+    view.dispatch({
+      selection: { anchor: range.from, head: range.to },
+      userEvent: 'select',
+      effects: preview ? setMarkdownLiveSource.of({ from: preview.from, to: preview.to, kind: preview.kind }) : [],
+    });
     if (preview) view.focus();
     return true;
   },
 }]));
-
-function intersectsSelection(state: EditorState, from: number, to: number): boolean {
-  return state.selection.ranges.some((range) => range.from <= to && range.to >= from);
-}
 
 function isStandalone(state: EditorState, from: number, to: number): boolean {
   const start = state.doc.lineAt(from);
@@ -410,14 +429,15 @@ function collectDecorations(state: EditorState, window: SourceRange, filePath: s
   if (isInlineDiffActive(state)) return Decoration.none;
   const ranges: Array<Range<Decoration>> = [];
   const tree = syntaxTree(state);
-  // 追加六：active 容器（选中态不渲染）先算，容器内外的 Image/FencedCode/
-  // math 都要避开 active 容器范围，否则 widget replace 重叠 → CM 抛错。
-  const activeContainers = activeContainerBlocks(state);
+  // Rendered containers (not the one being source-edited) own their
+  // interior; Image/FencedCode/math widgets must stay out of their range or
+  // replace decorations overlap.
+  const activeContainers = activeContainerBlocks(state, currentMarkdownLiveSource(state));
   const inActiveContainer = (from: number, to: number) =>
     activeContainers.some((block) => from < block.to && block.from < to);
   const add = (preview: BlockPreviewRange) => {
     const { from, to, block } = preview;
-    if (to <= from || from < headerEnd || to <= window.from || from >= window.to || intersectsSelection(state, from, to)) return;
+    if (to <= from || from < headerEnd || to <= window.from || from >= window.to || markdownLiveSourceIntersects(state, from, to)) return;
     if (!block && state.doc.lineAt(from).number !== state.doc.lineAt(to).number) return;
     const source = state.doc.sliceString(from, to);
     const widget = new BlockPreviewWidget({ ...preview, source }, filePath);
@@ -500,7 +520,11 @@ export function markdownLiveBlocksExtension(filePath: string): Extension {
     update(value, transaction) {
       const refresh = transaction.effects.find((effect) => effect.is(refreshWindow));
       const diffChanged = isInlineDiffActive(transaction.state) !== isInlineDiffActive(transaction.startState);
-      if (!refresh && !diffChanged && !transaction.docChanged && !transaction.selection && syntaxTree(transaction.startState) === syntaxTree(transaction.state)) return value;
+      const sourceChanged = !sameMarkdownLiveSource(
+        currentMarkdownLiveSource(transaction.startState),
+        currentMarkdownLiveSource(transaction.state),
+      );
+      if (!refresh && !diffChanged && !transaction.docChanged && !sourceChanged && syntaxTree(transaction.startState) === syntaxTree(transaction.state)) return value;
       const window = refresh?.value ?? {
         from: transaction.changes.mapPos(value.window.from, -1),
         to: transaction.changes.mapPos(value.window.to, 1),

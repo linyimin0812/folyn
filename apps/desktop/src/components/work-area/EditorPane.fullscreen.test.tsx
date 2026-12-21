@@ -2,8 +2,8 @@
  * PRD §13.2 — live fullscreen presentation: the mounted editor pane itself
  * becomes the fullscreen surface (fixed inset-0, same z-layer as the
  * read-only deck) and stays editable. Contract surface here: the fullscreen
- * chrome (root classes, rail reduced to the presentation button, exit
- * hint), the Esc exit (window capture, guarded by overlays / in-flight
+ * chrome (root classes, top-right presentation exit button, exit hint), the
+ * Esc exit (window capture, guarded by overlays / in-flight
  * table drafts), and the i18n key across all 6 locales.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
@@ -93,14 +93,14 @@ afterEach(() => {
 });
 
 describe('EditorPane live fullscreen (PRD §13.2)', () => {
-  it('fullscreen: root gets the fullscreen layer classes, the rail keeps ONLY the presentation button, and the editor stays mounted live', () => {
+  it('fullscreen: root gets the fullscreen layer classes, the presentation exit button remains, and the editor stays mounted live', () => {
     render(pane({}, true, true));
 
     const root = paneRoot();
     for (const cls of ['fixed', 'inset-0', 'z-[200]', 'bg-bg']) {
       expect(root.classList.contains(cls)).toBe(true);
     }
-    // Rail: presentation only — markmap/outline are covered/pointless here.
+    // Presentation exit only — markmap/outline live in the covered Topbar.
     expect(screen.getByTitle('演示模式 (Ctrl/Cmd+Shift+F5)')).toBeTruthy();
     expect(screen.queryByTitle('思维导图预览')).toBeNull();
     expect(screen.queryByTitle('大纲')).toBeNull();
@@ -111,14 +111,14 @@ describe('EditorPane live fullscreen (PRD §13.2)', () => {
     expect(root.classList.contains('presentation-overlay')).toBe(false);
   });
 
-  it('without fullscreen: no fixed layer, the full rail renders', () => {
+  it('without fullscreen: no fixed layer and no pane-level markdown tool buttons (they live in the Topbar)', () => {
     render(pane({}, true, false));
 
     const root = paneRoot();
     expect(root.classList.contains('fixed')).toBe(false);
-    expect(screen.getByTitle('思维导图预览')).toBeTruthy();
-    expect(screen.getByTitle('大纲')).toBeTruthy();
-    expect(screen.getByTitle('演示模式 (Ctrl/Cmd+Shift+F5)')).toBeTruthy();
+    expect(screen.queryByTitle('思维导图预览')).toBeNull();
+    expect(screen.queryByTitle('大纲')).toBeNull();
+    expect(screen.queryByTitle('演示模式 (Ctrl/Cmd+Shift+F5)')).toBeNull();
   });
 
   it('shows the fading exit hint (new i18n key) only in fullscreen', () => {
@@ -198,7 +198,7 @@ describe('EditorPane live fullscreen (PRD §13.2)', () => {
     }
   });
 
-  it('the presentation rail button still exits fullscreen (toggle)', () => {
+  it('the fullscreen presentation exit button still exits fullscreen (toggle)', () => {
     useEditorViewStateStore.setState({ presentationMode: true });
     render(pane({}, true, true));
     fireEvent.click(screen.getByTitle('演示模式 (Ctrl/Cmd+Shift+F5)'));

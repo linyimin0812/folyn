@@ -80,6 +80,7 @@ vi.mock('@/components/file-types/registry', () => ({
 }));
 vi.mock('@/store/aiConfigStore', () => ({ useAiConfigStore: () => ({}) }));
 
+import { navigateToHeadingLine } from './headingNav';
 import { MarkdownPreview } from './MarkdownPreview';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 
@@ -148,10 +149,12 @@ const childHeight = (el: HTMLElement): number => {
 const topOf = (el: HTMLElement): number => {
   const rootEl = el.closest('.md-preview');
   if (!rootEl) return 0;
+  const margins = rootEl.hasAttribute('data-test-margins');
   let y = CONTENT_TOP;
   for (const kid of Array.from(rootEl.children) as HTMLElement[]) {
     if (kid === el) return y;
     y += childHeight(kid);
+    if (margins && kid.hasAttribute('data-source-line')) y += 16;
   }
   return CONTENT_TOP;
 };
@@ -290,6 +293,47 @@ describe('MarkdownPreview windowed rendering — simulated scroller', () => {
     expect(sc.clientHeight).toBe(VIEWPORT_H);
     expect(root(utils).querySelectorAll('.md-chunk-spacer').length).toBeGreaterThan(200);
     cleanup();
+  }, 60_000);
+
+  it('lands on the latest distant outline heading and keeps it steady across spacer swaps', async () => {
+    registerDoc(LARGE);
+    const utils = renderIdle(LARGE);
+    const sc = armScroller(utils);
+    const original = Element.prototype.scrollIntoView;
+    const landed: number[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      landed.push(Number(this.getAttribute('data-source-line')));
+      sc.scrollTop += this.getBoundingClientRect().top - VIEWPORT_TOP;
+      sc.dispatchEvent(new Event('scroll'));
+    };
+    try {
+      await waitForWindowed(utils);
+      const line = docChunkHeadingLine(160);
+      // Both clicks need the same not-yet-committed band.
+      expect(spacerOf(utils, 320)).toBeTruthy();
+      // Simulate the extra vertical margins of real flow blocks that are
+      // missing from their measured border-box spacer heights.
+      root(utils).setAttribute('data-test-margins', '');
+      const top = () => root(utils).querySelector(`h1[data-source-line="${line}"]`)?.getBoundingClientRect().top;
+      act(() => {
+        navigateToHeadingLine(sc, docChunkHeadingLine(159));
+        navigateToHeadingLine(sc, line);
+      });
+      await waitFor(() => expect(landed).toEqual([line]), { timeout: 3000 });
+      await waitFor(() => expect(spacerOf(utils, 0)).toBeTruthy(), { timeout: 10_000 });
+      expect(top()).toBe(VIEWPORT_TOP);
+      await sleep(200);
+      expect(top()).toBe(VIEWPORT_TOP);
+      expect(landed).toEqual([line]);
+
+      sc.scrollTop += 80;
+      sc.dispatchEvent(new Event('scroll'));
+      await sleep(200);
+      expect(top()).toBe(VIEWPORT_TOP - 80);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      cleanup();
+    }
   }, 60_000);
 
   it("FIX 1: the reader's own scroll survives a window change (no snap-back to the cursor)", async () => {

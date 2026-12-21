@@ -5,6 +5,7 @@ import type { ViewMode } from '@/store/editorStore';
 import { useVaultStore } from '@/store/vaultStore';
 import { usePrefsStore } from '@/store/prefsStore';
 import { getFileTemplateForExtension } from '@/services/extension-host/fileTemplateAdapter';
+import { preferredMarkdownWriteMode } from '@/components/file-types/markdown/openMode';
 import { FileIcon } from '@/components/icons/FileIcon';
 import { closeTab as closeTabWithSnapshot } from '@/services/editorIoService';
 import type { VaultEntry } from '@folyn/vault-provider';
@@ -104,9 +105,10 @@ export function useSidebarActions({ handleFileClick, setExpandedDirs, revealItem
 
     if (newItemType === 'file') {
       // New Markdown files open for writing. Use the resolved provider so an
-      // Open With preference still selects that provider's own default mode.
+      // Open With preference still selects that provider's own default mode;
+      // the mode honors the live/split enable preferences.
       const openOpts = detectFileType(fullPath) === 'markdown'
-        ? { viewMode: 'live' as ViewMode }
+        ? { viewMode: preferredMarkdownWriteMode() }
         : undefined;
       handleFileClick(fullPath, finalName, openOpts);
     } else {

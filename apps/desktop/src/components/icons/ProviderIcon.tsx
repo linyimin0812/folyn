@@ -24,10 +24,12 @@ export interface ProviderIconProps {
   t: (k: string) => string;
   /** Square edge in px — defaults to 16 (settings list size). */
   size?: number;
+  /** Inline URL for markup rendered outside the desktop asset origin. */
+  iconUrl?: string | null;
 }
 
-export function ProviderIcon({ entry, t, size = 16 }: ProviderIconProps) {
-  const icon = providerIconUrl(entry.id);
+export function ProviderIcon({ entry, t, size = 16, iconUrl }: ProviderIconProps) {
+  const icon = iconUrl === undefined ? providerIconUrl(entry.id) : iconUrl;
   const [imgError, setImgError] = useState(false);
   if (icon && !imgError) {
     return (

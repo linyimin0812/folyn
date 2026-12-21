@@ -330,6 +330,37 @@ describe('PetPanelApp', () => {
     );
   });
 
+  it.each(['click', 'Enter'])('opens a matching desktop application via %s', async (action) => {
+    const path = '/Applications/ExampleApp.app';
+    const icon = 'data:image/png;base64,iVBORw0KGgo=';
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_list_apps') return [{ name: '示例应用', path }];
+      if (command === 'pet_app_icon') return icon;
+    });
+    render(<PetPanelApp />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'exampleapp' } });
+    const option = await screen.findByRole('option', { name: '示例应用' });
+    await waitFor(() => expect(option.querySelector('img')?.getAttribute('src')).toBe(icon));
+    expect(invokeMock).toHaveBeenCalledWith('pet_app_icon', { path });
+    if (action === 'click') fireEvent.click(option);
+    else fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_open_app', { path }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide'));
+  });
+
+  it('keeps search open when the selected application cannot launch', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_list_apps') return [{ name: 'MissingApp', path: '/Applications/MissingApp.app' }];
+      if (command === 'pet_open_app') throw new Error('Application unavailable');
+    });
+    render(<PetPanelApp />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'missingapp' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'MissingApp' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_hide');
+  });
+
   it('search results support arrow/enter keyboard navigation', async () => {
     const { registerCommand } = await import('@/services/commandRegistry');
     const disposables = [
@@ -361,6 +392,11 @@ describe('PetPanelApp', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(items[1].classList.contains('is-active')).toBe(true);
     expect(items[0].classList.contains('is-active')).toBe(false);
+
+    fireEvent.mouseMove(items[0]);
+    expect(items[0].getAttribute('aria-selected')).toBe('true');
+    expect(items[1].getAttribute('aria-selected')).toBe('false');
+    fireEvent.mouseMove(items[1]);
 
     // ArrowUp moves back to the first.
     fireEvent.keyDown(input, { key: 'ArrowUp' });
@@ -580,12 +616,7 @@ describe('PetPanelApp', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  // ── Translation search rows (PRD: translation popup refactor) ──
-  // Searching "翻译" surfaces the builtin:translation row as TWO results:
-  // the floating popup (open-extension-tool builtin:translation) first, then
-  // the main-app page (run-command panel.translation). The translation TAB
-  // was removed — these rows are the only in-panel entry points.
-  describe('translation search rows', () => {
+  describe('extension destinations', () => {
     const builtinRow = {
       entry: {
         id: 'builtin:translation',
@@ -619,61 +650,60 @@ describe('PetPanelApp', () => {
       useExtensionStore.setState({ rows: [] });
     });
 
-    it('searching 翻译 renders exactly the two translation rows', () => {
-      const restore = seedBuiltinRow();
+    it('shows two actions in one translation result with one keyboard stop', () => {
+      seedBuiltinRow();
       const { container } = render(<PetPanelApp />);
       fireEvent.change(screen.getByRole('textbox'), { target: { value: '翻译' } });
-      const items = container.querySelectorAll('.pet-panel-search-item');
-      expect(items).toHaveLength(2);
-      // Row A = popup, row B = main app (user preference: popup first).
-      expect(items[0].textContent).toContain('翻译（弹窗）');
-      expect(items[1].textContent).toContain('翻译（主应用）');
-      // Both rows share the built-in row's description as the sub label.
-      expect(items[0].textContent).toContain('双栏翻译');
-      expect(items[1].textContent).toContain('双栏翻译');
-      restore();
+      expect(container.querySelectorAll('[data-search-index]')).toHaveLength(1);
+      const row = container.querySelector('.pet-extension-row')!;
+      expect(row.textContent).toContain('双栏翻译');
+      expect(row.textContent).toContain('弹窗');
+      expect(row.textContent).toContain('主应用');
     });
 
-    it('clicking the main-app row emits run-command panel.translation', async () => {
-      const restore = seedBuiltinRow();
-      const { container } = render(<PetPanelApp />);
-      fireEvent.change(screen.getByRole('textbox'), { target: { value: '翻译' } });
-      // The main-app row is the SECOND row (popup renders first).
-      await fireEvent.click(container.querySelectorAll('.pet-panel-search-item')[1]);
-      // activateItem is async (dynamic import + emit) — wait for the call.
-      await waitFor(() =>
-        expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
-          action: 'run-command',
-          commandId: 'panel.translation',
-        }),
-      );
-      // Picking a result dismisses the panel (onDone → pet_panel_hide).
-      await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide'));
-      restore();
+    it('does not duplicate the translation destination as a matching panel command', async () => {
+      const { registerCommand } = await import('@/services/commandRegistry');
+      const disposable = registerCommand({
+        id: 'panel.translation', title: 'Go to Translation', category: 'panel-mode', run: () => {},
+      });
+      try {
+        seedBuiltinRow();
+        const { container } = render(<PetPanelApp />);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'translation' } });
+        expect(container.querySelectorAll('[data-search-index]')).toHaveLength(1);
+        expect(container.querySelector('.pet-extension-main')).toBeTruthy();
+      } finally {
+        disposable.dispose();
+      }
     });
 
-    it('clicking the popup row emits open-extension-tool builtin:translation', async () => {
-      const restore = seedBuiltinRow();
+    it('opens the main app directly without touching the existing tool popup', async () => {
+      seedBuiltinRow();
       const { container } = render(<PetPanelApp />);
       fireEvent.change(screen.getByRole('textbox'), { target: { value: '翻译' } });
-      // The popup row is the FIRST row (user preference: popup first).
-      await fireEvent.click(container.querySelectorAll('.pet-panel-search-item')[0]);
-      // activateItem is async (dynamic import + emit) — wait for the call.
-      await waitFor(() =>
-        expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
-          action: 'open-extension-tool',
-          extensionId: 'builtin:translation',
-        }),
-      );
-      // Place before the open event, then hide without deactivating the new popup.
+      fireEvent.click(container.querySelector('.pet-extension-main')!);
+      await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+        action: 'open-extension-tool', extensionId: 'builtin:translation', target: 'main',
+      }));
+      expect(invokeMock).not.toHaveBeenCalledWith('extension_tool_match_pet_panel');
+      expect(invokeMock).not.toHaveBeenCalledWith('extension_tool_adopt_frontmost');
+      expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide', { restoreFocus: false });
+    });
+
+    it('clicking the row opens the floating popup in place', async () => {
+      seedBuiltinRow();
+      const { container } = render(<PetPanelApp />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '翻译' } });
+      fireEvent.click(container.querySelector('.pet-panel-search-item')!);
+      await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+        action: 'open-extension-tool', extensionId: 'builtin:translation', target: 'popup',
+      }));
       expect(invokeMock).toHaveBeenCalledWith('extension_tool_match_pet_panel');
-      await waitFor(() =>
-        expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide', { restoreFocus: false }),
-      );
-      restore();
+      expect(invokeMock).toHaveBeenCalledWith('extension_tool_adopt_frontmost');
+      expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide', { restoreFocus: false });
     });
 
-    it('hides both translation rows when enableTranslationPanel is false', () => {
+    it('hides translation when enableTranslationPanel is false', () => {
       const restore = seedBuiltinRow();
       useAppearanceStore.getState().setEnableTranslationPanel(false);
       const { container } = render(<PetPanelApp />);
@@ -686,34 +716,41 @@ describe('PetPanelApp', () => {
       restore();
     });
 
-    it('keyboard navigation walks the two translation rows (data-search-index 0/1)', async () => {
-      const restore = seedBuiltinRow();
+    it.each([
+      ['MacIntel', true, false, 'main'],
+      ['Win32', false, true, 'main'],
+      ['MacIntel', false, false, 'popup'],
+    ] as const)('routes %s Enter (meta=%s ctrl=%s) to %s', async (platform, metaKey, ctrlKey, target) => {
+      const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      try {
+        seedBuiltinRow();
+        render(<PetPanelApp />);
+        const input = screen.getByRole('textbox');
+        fireEvent.change(input, { target: { value: '翻译' } });
+        fireEvent.keyDown(input, { key: 'Enter', metaKey, ctrlKey });
+        await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+          action: 'open-extension-tool', extensionId: 'builtin:translation', target,
+        }));
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('keeps a single destination on modified Enter and advances by extension', async () => {
+      useExtensionStore.setState({ rows: [builtinRow, {
+        entry: { ...builtinRow.entry, id: 'notes', name: 'Notes' },
+        state: 'active', openMode: 'main',
+      }] });
       const { container } = render(<PetPanelApp />);
       const input = screen.getByRole('textbox');
-      fireEvent.change(input, { target: { value: '翻译' } });
-      const items = container.querySelectorAll('.pet-panel-search-item');
-      expect(items).toHaveLength(2);
-      expect(items[0].getAttribute('data-search-index')).toBe('0');
-      expect(items[1].getAttribute('data-search-index')).toBe('1');
-      // First row is highlighted by default (popup — it renders first).
-      expect(items[0].classList.contains('is-active')).toBe(true);
-      // ArrowDown moves the highlight to the main-app row.
+      fireEvent.change(input, { target: { value: '/' } });
       fireEvent.keyDown(input, { key: 'ArrowDown' });
-      expect(items[1].classList.contains('is-active')).toBe(true);
-      expect(items[0].classList.contains('is-active')).toBe(false);
-      // ArrowUp moves back to the popup row.
-      fireEvent.keyDown(input, { key: 'ArrowUp' });
-      expect(items[0].classList.contains('is-active')).toBe(true);
-      // Enter on the popup row (index 0) routes to open-extension-tool.
-      emitMock.mockClear();
-      fireEvent.keyDown(input, { key: 'Enter' });
-      await waitFor(() =>
-        expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
-          action: 'open-extension-tool',
-          extensionId: 'builtin:translation',
-        }),
-      );
-      restore();
+      expect(container.querySelectorAll('.pet-extension-main')).toHaveLength(1);
+      expect(container.querySelector('.pet-panel-search-item.is-active')?.textContent).toContain('Notes');
+      fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+      await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+        action: 'open-extension-tool', extensionId: 'notes', target: 'main',
+      }));
     });
   });
 
@@ -949,6 +986,40 @@ describe('compact launcher tile grid', () => {
     expect(inboxBlock.querySelector('svg.lucide-inbox')).toBeTruthy();
   });
 
+  it.each(['recent', 'pinned'])('opens a %s dual-mode tile in main on modified click', async (section) => {
+    useExtensionStore.setState({ rows: [{ ...extRow('demo', 'Demo'), openMode: 'both' }] });
+    usePetStore.setState({
+      recentExtensionIds: section === 'recent' ? ['demo'] : [],
+      pinnedExtensionIds: section === 'pinned' ? ['demo'] : [],
+    });
+    const { container } = render(<PetPanelApp />);
+    fireEvent.click(container.querySelector('.pet-panel-tile')!, { ctrlKey: true, metaKey: true });
+    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+      action: 'open-extension-tool', extensionId: 'demo', target: 'main',
+    }));
+    expect(invokeMock).not.toHaveBeenCalledWith('extension_tool_adopt_frontmost');
+  });
+
+  it('modified Enter opens a pinned dual-mode tile in main, but leaves inbox popup-only', async () => {
+    useExtensionStore.setState({ rows: [builtinTranslationRow] });
+    usePetStore.setState({
+      recentExtensionIds: ['builtin:inbox'],
+      pinnedExtensionIds: ['builtin:translation'],
+    });
+    render(<PetPanelApp />);
+    const input = screen.getByRole('textbox');
+    const keys = { key: 'Enter', ctrlKey: true, metaKey: true };
+    fireEvent.keyDown(input, keys);
+    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+      action: 'open-extension-tool', extensionId: 'builtin:inbox', target: 'popup',
+    }));
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, keys);
+    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+      action: 'open-extension-tool', extensionId: 'builtin:translation', target: 'main',
+    }));
+  });
+
   it('clicking a tile opens the tool and hides without restoring focus (after the close fade)', async () => {
     usePetStore.setState({
       recentExtensionIds: ['builtin:translation', 'builtin:inbox'],
@@ -967,6 +1038,7 @@ describe('compact launcher tile grid', () => {
       expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
         action: 'open-extension-tool',
         extensionId: 'builtin:inbox',
+        target: 'popup',
       }),
     );
     // Same in-place replacement as the old chips: place over the panel, then
@@ -1348,7 +1420,7 @@ describe('search `/` extension browse mode', () => {
     });
     const { container } = render(<PetPanelApp />);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '/' } });
-    // The gated translation row (which would render TWO rows) is absent;
+    // The gated translation row is absent;
     // only carousel remains.
     const items = container.querySelectorAll('.pet-panel-search-item');
     expect(items).toHaveLength(1);

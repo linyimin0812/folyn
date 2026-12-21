@@ -72,6 +72,7 @@ export type {
   ExtensionLocale,
   ExtensionHttpCapability,
   ExtensionSocket,
+  ExtensionTcpSocket,
   ExtensionHttpInit,
   ExtensionHttpResponse,
   ExtensionHttpBytesResponse,

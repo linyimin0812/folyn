@@ -14,6 +14,8 @@ export const PERSIST_KEYS_EDITOR_PREFS = [
   'autoSave',
   'spellCheck',
   'tablePasteMode',
+  'enableMarkdownLiveMode',
+  'enableMarkdownSplitMode',
 ] as const;
 
 export interface EditorPrefsState {
@@ -26,6 +28,10 @@ export interface EditorPrefsState {
   autoSave: boolean;
   spellCheck: boolean;
   tablePasteMode: TablePasteMode;
+  /** Show Markdown's single-column live editing mode. */
+  enableMarkdownLiveMode: boolean;
+  /** Show Markdown's side-by-side source + preview split mode. */
+  enableMarkdownSplitMode: boolean;
 
   setEditorFont: (v: string) => void;
   setEditorFontSize: (v: number) => void;
@@ -36,6 +42,8 @@ export interface EditorPrefsState {
   setAutoSave: (v: boolean) => void;
   setSpellCheck: (v: boolean) => void;
   setTablePasteMode: (v: TablePasteMode) => void;
+  setEnableMarkdownLiveMode: (v: boolean) => void;
+  setEnableMarkdownSplitMode: (v: boolean) => void;
 
   /** Load this store's slice from the persisted `settings:all` blob. */
   hydrate: (blob: Record<string, unknown>) => void;
@@ -51,6 +59,8 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
   autoSave: true,
   spellCheck: false,
   tablePasteMode: 'ask',
+  enableMarkdownLiveMode: true,
+  enableMarkdownSplitMode: true,
 
   setEditorFont: (v) => { set({ editorFont: v }); persist(); },
   setEditorFontSize: (v) => { const clamped = clampFontSize(v); set({ editorFontSize: clamped }); persist(); },
@@ -61,6 +71,8 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
   setAutoSave: (v) => { set({ autoSave: v }); persist(); },
   setSpellCheck: (v) => { set({ spellCheck: v }); persist(); },
   setTablePasteMode: (v) => { set({ tablePasteMode: v }); persist(); },
+  setEnableMarkdownLiveMode: (v) => { set({ enableMarkdownLiveMode: v }); persist(); },
+  setEnableMarkdownSplitMode: (v) => { set({ enableMarkdownSplitMode: v }); persist(); },
 
   hydrate: (blob) => {
     const patch: Partial<EditorPrefsState> = {};
@@ -73,6 +85,8 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
     if (blob.autoSave !== undefined) patch.autoSave = blob.autoSave as boolean;
     if (blob.spellCheck !== undefined) patch.spellCheck = blob.spellCheck as boolean;
     if (blob.tablePasteMode !== undefined) patch.tablePasteMode = blob.tablePasteMode as TablePasteMode;
+    if (blob.enableMarkdownLiveMode !== undefined) patch.enableMarkdownLiveMode = blob.enableMarkdownLiveMode as boolean;
+    if (blob.enableMarkdownSplitMode !== undefined) patch.enableMarkdownSplitMode = blob.enableMarkdownSplitMode as boolean;
     if (Object.keys(patch).length > 0) set(patch);
   },
 }));

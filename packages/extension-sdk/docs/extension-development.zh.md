@@ -749,7 +749,7 @@ diff 游标、`authSchema` 含 `allowAiSummary`、文件过滤规则用自带的
 | --- | --- | --- |
 | 远程 API | `ctx.api.network.fetch(url, init)`：在 Rust 侧发出（无 CORS），自带超时 | `permissions.http.origins`（origin 精确匹配） |
 | 本机程序（`git`、`osascript`、自带的辅助程序） | `ctx.api.process.exec(program, args, { cwd })`，见[运行本机程序](#运行本机程序trusted-tier) | `permissions.exec.programs`（程序名精确匹配） |
-| 邮件服务器等非 HTTP 服务 | `ctx.api.network.connect(host, port)`：TLS socket，见[使用 HTTP 以外的协议](#使用-http-以外的协议trusted-tier) | `permissions.net.hosts`（`host:port` 或 `*:port`） |
+| 邮件服务器、数据库等非 HTTP 服务 | `ctx.api.network.connect(host, port)`：TLS socket；或先 `connectTcp(host, port)` 再由协议升级 `startTls()`，见[使用 HTTP 以外的协议](#使用-http-以外的协议trusted-tier) | `permissions.net.hosts`（`host:port`、`*:port` 或 `*:*`） |
 | 前台应用与窗口标题 | `ctx.api.system.frontWindow()`：host 的固定查询，读不到时返回 `null`。macOS 首次调用会请用户授予「自动化」权限 | `permissions.system.frontWindow: true` |
 | vault 里的文件 | `ctx.api.vault.listFiles({ exclude, includeHidden })`（每项带 `size` / `mtimeMs`）、`ctx.api.vault.readText(path, { maxBytes })`（最多读这么多字节，二进制返回 `null`） | — |
 
@@ -971,7 +971,7 @@ IMAP、SMTP 等基于 TLS 的协议：打开一个 socket 自己说协议，host
 
 ```jsonc
 "permissions": {
-  "net": { "hosts": ["imap.gmail.com:993"] }   // 或 "*:993"：任意主机，仅限该端口
+  "net": { "hosts": ["imap.gmail.com:993"] }   // "*:993" 任意主机仅限该端口；"*:*" 任意主机和端口
 }
 ```
 
@@ -991,6 +991,23 @@ await socket.close();
   `read()` 返回 `null`。同一时刻只能有一个 read。
 - 每个扩展最多同时 8 个连接，用完要关。
 - 示例：`extensions/email-collector/src/imap.ts`，基于它实现的 IMAP 客户端。
+
+对于先明文、再由协议协商 TLS 的服务（PostgreSQL、MySQL），用
+`api.network.connectTcp(host, port)` 打开连接，并在服务端同意协议的 SSL
+请求后调用 `startTls()`：
+
+```ts
+const socket = await api.network.connectTcp('db.example.org', 5432);
+await socket.write(sslRequest);                 // 协议自己的 SSLRequest 字节
+const answer = await socket.read();
+if (answer?.[0] !== 0x53) throw new Error('server refused TLS'); // PostgreSQL 的 'S'
+await socket.startTls();                        // 同一个 socket；之后 read/write 走 TLS
+```
+
+- `startTls()` 按 `connectTcp` 传入的主机校验证书，与 `connect()` 共用连接
+  名额，调用时不能有挂起的 read。
+- 需要连接用户自行配置的主机和端口（例如数据库客户端）时，在
+  `permissions.net.hosts` 里声明 `"*:*"`。
 
 ### 运行本机程序（trusted tier）
 

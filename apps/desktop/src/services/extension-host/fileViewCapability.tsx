@@ -3,12 +3,12 @@
  * extension as one component.
  *
  * The pieces are the Vault work area's own, not a second implementation:
- * `EditorPane` (the CodeMirror editor, live markdown mode, the right-middle
- * tool rail), `PreviewPane` (the file type's preview, reading zoom, markmap)
- * and `OutlineSidebar` (the outline the rail's first button opens). They are
- * wired to the extension's document instead of a file tab, so keybindings,
- * highlighting, the user's editor preferences, the tool rail and the
- * preview's pinch / ⌘± zoom all behave as they do in the Vault.
+ * `EditorPane` (the CodeMirror editor, live markdown mode), `PreviewPane`
+ * (the file type's preview, reading zoom, markmap) and `OutlineSidebar` (the
+ * outline the Topbar's markdown tool button opens). They are wired to the
+ * extension's document instead of a file tab, so keybindings, highlighting,
+ * the user's editor preferences, the markdown tools and the preview's pinch /
+ * ⌘± zoom all behave as they do in the Vault.
  *
  * The edit / live / split / preview switch is NOT drawn here either: this
  * publishes the modes it supports to {@link useExtensionFileViewStore} so the
@@ -28,7 +28,8 @@ import type { FolynEditorHandle } from '@/editor/EditorView';
 import type { FileTab } from '@/store/editorStore';
 import { EditorView } from '@codemirror/view';
 import { detectFileType } from '@/store/editorStore';
-import { getHandlerById, getMode, getModeComponent, getSupportedModes } from '@/components/file-types/registry';
+import { getHandlerById, getMode, getModeComponent } from '@/components/file-types/registry';
+import { resolveSupportedModes } from '@/components/file-types/modeAvailability';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 import { useExtensionFileViewStore } from '@/store/extensionFileViewStore';
@@ -59,11 +60,16 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
   const Preview = useMemo(() => (
     fileType === 'unsupported' ? undefined : getModeComponent(handler, 'preview') as unknown as ComponentType<PreviewProps> | undefined
   ), [fileType, handler]);
+  const markdownLiveEnabled = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
+  const markdownSplitEnabled = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
 
   // Only modes this view can actually render, and only those the handler
   // declares: a shell-editor on the left, the type's preview on the right.
   const modes = useMemo<ViewMode[]>(() => {
-    const declared = getSupportedModes(handler);
+    const declared = resolveSupportedModes(handler, {
+      markdownLive: markdownLiveEnabled,
+      markdownSplit: markdownSplitEnabled,
+    });
     const shell = (id: ViewMode) => getMode(handler, id)?.kind === 'shell-editor';
     return ORDER.filter(mode => {
       if (!declared.includes(mode)) return false;
@@ -71,12 +77,11 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
       if (mode === 'split') return !!Preview && shell('edit');
       return !!Preview;
     });
-  }, [handler, Preview]);
+  }, [handler, Preview, markdownLiveEnabled, markdownSplitEnabled]);
   const modesKey = modes.join(',');
   const hasEditor = modes.includes('edit') || modes.includes('live');
 
   const mode = useExtensionFileViewStore((s) => s.mode);
-  const setMode = useExtensionFileViewStore((s) => s.setMode);
   const markmapMode = useEditorViewStateStore((s) => s.markmapMode);
   const setMarkmapMode = useEditorViewStateStore((s) => s.setMarkmapMode);
   const showLineNumbers = useEditorPrefsStore((s) => s.showLineNumbers);
@@ -139,13 +144,6 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
     if (mode !== 'preview' && markmapMode) setMarkmapMode(false);
   }, [mode, markmapMode, setMarkmapMode]);
 
-  // Live mode's mind-map button: flag FIRST, then the mode switch — the
-  // effect above only clears markmap for modes that cannot show it.
-  const enterMarkmap = useCallback(() => {
-    setMarkmapMode(true);
-    setMode('preview');
-  }, [setMarkmapMode, setMode]);
-
   const scrollEditorToLine = useCallback((line: number) => {
     const view = editorRef.current?.getView();
     if (!view) return;
@@ -199,7 +197,7 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
   const showEditor = mode !== 'preview' && !!text && hasEditor;
   const showPreview = mode !== 'edit' && mode !== 'live' && !!Preview;
   const showSplit = showEditor && showPreview;
-  const showOutline = isMarkdown && (markdownLive || (mode === 'preview' && !!Preview));
+  const showOutline = isMarkdown && (showPreview || markdownLive);
 
   // The Vault editor tabs are host-owned; this synthetic one carries the
   // extension's document through the same panes (id is namespaced so scroll
@@ -243,7 +241,6 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
             wrapColumn={wrapColumn}
             editorFont={editorFont}
             editorFontSize={editorFontSize}
-            onEnterMarkmap={enterMarkmap}
             pathSource={listDir}
             style={showSplit ? { flexGrow: editorFlex, flexBasis: 0 } : undefined}
           />
@@ -266,9 +263,9 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
           </div>
         )}
         {showPreview && Preview && (
-          // PreviewPane owns the reading zoom (pinch / ⌘±), the markmap view,
-          // the outline toggle and the tool rail — wrapped so the document's
-          // remote images resolve through the extension's `resolveAsset`.
+          // PreviewPane owns the reading zoom (pinch / ⌘±) and the markmap
+          // view — wrapped so the document's remote images resolve through
+          // the extension's `resolveAsset`.
           <AssetResolverContext.Provider value={resolveAsset ?? null}>
             <PreviewPane
               ref={previewBodyRef}

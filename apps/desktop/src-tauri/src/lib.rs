@@ -19,6 +19,7 @@ mod extension_fetch;
 mod extension_exec;
 mod extension_system;
 mod extension_net;
+mod extension_tcp;
 mod extension_web;
 mod extension_web_render;
 mod extension_rpc;
@@ -283,9 +284,12 @@ pub fn run() {
         // `voice://hotkey-toggle` on Pressed only (toggle semantics — first
         // press starts recording, second press stops; mirrors openless
         // `qa_hotkey.rs` which filters to `HotKeyState::Pressed` and lets the
-        // coordinator interpret press #1 vs #2), and any OTHER registered
-        // HotKey (currently the pet-panel toggle managed by
-        // `pet_panel_set_shortcut`) emits `pet://shortcut-toggle` on Pressed. WHICH accelerator fires each is swapped at runtime by
+        // coordinator interpret press #1 vs #2), a pinned extension-tool
+        // popup's background Escape hot key (managed by
+        // `extension_tool_set_escape_shortcut`) emits `extension-tool://escape`
+        // on Pressed, and any OTHER registered HotKey (the pet-panel toggle
+        // managed by `pet_panel_set_shortcut`) emits `pet://shortcut-toggle`
+        // on Pressed. WHICH accelerator fires each is swapped at runtime by
         // the respective `*_set_shortcut` commands; this closure only decides
         // the routing. Pet mode is macOS-only at present, but the extension loads
         // on all platforms — non-macOS just never has an accelerator registered
@@ -313,6 +317,17 @@ pub fn run() {
                         .unwrap_or(false);
                     if is_voice && event.state == ShortcutState::Pressed {
                         let _ = app.emit("voice://hotkey-toggle", ());
+                        return;
+                    }
+                    let is_escape = app
+                        .try_state::<commands::ExtensionToolWindowState>()
+                        .and_then(|state| state.escape_hotkey())
+                        .map(|hotkey| hotkey == *shortcut)
+                        .unwrap_or(false);
+                    if is_escape {
+                        if event.state == ShortcutState::Pressed {
+                            let _ = app.emit("extension-tool://escape", ());
+                        }
                         return;
                     }
                     if event.state == ShortcutState::Pressed {
@@ -600,7 +615,9 @@ pub fn run() {
             startup_log("[builder] manage ExtensionToolWindowState");
             commands::ExtensionToolWindowState::new()
         })
+        .manage(commands::pet_apps::AppCatalog::default())
         .manage(extension_net::NetConnections::default())
+        .manage(extension_tcp::TcpConnections::default())
         .manage({
             startup_log("[builder] manage PreviousFrontmostApp");
             commands::PreviousFrontmostApp(std::sync::Mutex::new(
@@ -774,6 +791,7 @@ pub fn run() {
             commands::save_file,
             commands::read_clipboard_files,
             commands::clipboard_change_count,
+            commands::drag_out_files,
             commands::clipboard_read_image_b64,
             commands::clipboard_write_image_b64,
             commands::create_research_window,
@@ -781,6 +799,7 @@ pub fn run() {
             commands::pick_external_paths,
             commands::create_webview,
             commands::open_extension_tool_window,
+            commands::open_extension_page_window,
             commands::extension_tool_adopt_frontmost,
             commands::extension_tool_match_pet_panel,
             commands::hide_extension_tool_window,
@@ -788,6 +807,7 @@ pub fn run() {
             commands::extension_tool_lower_for_picker,
             commands::extension_tool_restore_level,
             commands::extension_tool_set_fullscreen,
+            commands::extension_tool_set_escape_shortcut,
             commands::get_last_extension_tool,
             commands::extension_tool_start_drag,
             commands::navigate_webview,
@@ -797,6 +817,7 @@ pub fn run() {
             commands::hide_all_webviews,
             commands::load_url_webview,
             commands::check_webview_content,
+            commands::sync_chrome_cookies,
             commands::terminal_create,
             commands::terminal_write,
             commands::terminal_resize,
@@ -812,6 +833,9 @@ pub fn run() {
             commands::pet_rebuild_app_menu,
             commands::pet_set_cursor,
             commands::pet_get_work_area,
+            commands::pet_apps::pet_list_apps,
+            commands::pet_apps::pet_app_icon,
+            commands::pet_apps::pet_open_app,
             commands::pet_panel_show,
             commands::pet_panel_hide,
             commands::pet_panel_set_focus,
@@ -880,6 +904,11 @@ pub fn run() {
             extension_net::extension_net_connect,
             extension_net::extension_net_write,
             extension_net::extension_net_close,
+            extension_tcp::extension_net_tcp_connect,
+            extension_tcp::extension_net_tcp_read,
+            extension_tcp::extension_net_tcp_write,
+            extension_tcp::extension_net_tcp_start_tls,
+            extension_tcp::extension_net_tcp_close,
             extension_web::extension_web_fetch,
             extension_web_render::extension_web_render,
             extension_web_render::extension_web_cancel_renders,

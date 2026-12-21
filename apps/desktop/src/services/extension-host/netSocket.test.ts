@@ -38,6 +38,7 @@ describe('isNetHostAllowed', () => {
     expect(isNetHostAllowed(manifest(['*:993']), 'any.example', 993)).toBe(true);
     expect(isNetHostAllowed(manifest(['*:993']), 'any.example', 465)).toBe(false);
     expect(isNetHostAllowed(manifest(), 'a.com', 993)).toBe(false);
+    expect(isNetHostAllowed(manifest(['*:*']), 'db.example.test', 5432)).toBe(true);
   });
 });
 

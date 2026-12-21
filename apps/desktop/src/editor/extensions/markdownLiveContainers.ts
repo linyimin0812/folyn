@@ -39,8 +39,8 @@ import type { EditorState, Text } from '@codemirror/state';
  *   unclosed container RUNS TO THE PARENT'S END, like remark — at EOF the
  *   block ends at the document end, and a dedent that ends the outermost
  *   ends the block at the previous line's content end. Blank lines never
- *   close a container. The typing guard is the selection gate (a selected
- *   container stays editable source), not a drop;
+ *   close a container. While a directive is being typed, the live authoring
+ *   guard keeps it in source instead of dropping the block;
  * - lines covered by FencedCode / CodeBlock / HTMLBlock / Table nodes are
  *   skipped — a literal `:::` inside a fenced code block is not a
  *   container. Ranges come from the same partial `syntaxTree(state)` the
@@ -181,16 +181,17 @@ export function findContainerDirectiveBlocks(state: EditorState): ContainerDirec
 }
 
 /**
- * The container blocks the live view should render: those NOT intersecting
- * the selection (a selected container stays as editable source). Each
- * consumer computes it independently at its call site — same doc + same
- * selection necessarily yield the same result, no cross-extension
- * coordination field. The inclusive boundary formula matches
- * MarkdownLiveBlocksExtension's intersectsSelection so the widget and the
- * skip logic can never disagree.
+ * The container blocks the live view should render: those NOT currently open
+ * as a source-editing block. Selection is intentionally not part of the
+ * decision — dragging across a container must not collapse it to source.
+ * Callers pass the active source range explicitly so this scanner stays a
+ * leaf module (the source-edit state can resolve targets through it).
  */
-export function activeContainerBlocks(state: EditorState): ContainerDirectiveBlock[] {
+export function activeContainerBlocks(
+  state: EditorState,
+  source: { from: number; to: number } | null,
+): ContainerDirectiveBlock[] {
   return findContainerDirectiveBlocks(state).filter(
-    (block) => !state.selection.ranges.some((range) => range.from <= block.to && range.to >= block.from),
+    (block) => source === null || block.to <= source.from || source.to <= block.from,
   );
 }

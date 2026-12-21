@@ -78,6 +78,52 @@ describe('detectActivity', () => {
   });
 });
 
+describe('setActivePanel keeps the file the user was reading', () => {
+  it('restores the files tab that was active before visiting another panel', () => {
+    useEditorStore.setState({
+      tabs: [mk('a'), mk('b')],
+      activeTabId: 'b',
+      activePanel: 'files',
+      mruOrder: ['b', 'a'],
+      lastActiveTabByPanel: {},
+    });
+
+    useEditorStore.getState().setActivePanel('knowledge');
+    expect(useEditorStore.getState()).toMatchObject({ activePanel: 'knowledge', activeTabId: null });
+
+    useEditorStore.getState().setActivePanel('files');
+    expect(useEditorStore.getState()).toMatchObject({ activePanel: 'files', activeTabId: 'b' });
+  });
+
+  it('keeps the active tab when the files panel button is clicked again', () => {
+    // Returning from an extension page clicks the Files activity-bar button
+    // while activePanel is still 'files' — it must not jump to the first tab.
+    useEditorStore.setState({
+      tabs: [mk('a'), mk('b')],
+      activeTabId: 'b',
+      activePanel: 'files',
+      mruOrder: ['b', 'a'],
+      lastActiveTabByPanel: {},
+    });
+
+    useEditorStore.getState().setActivePanel('files');
+    expect(useEditorStore.getState().activeTabId).toBe('b');
+  });
+
+  it('falls back to the first tab when the remembered tab was closed', () => {
+    useEditorStore.setState({
+      tabs: [mk('a'), mk('b')],
+      activeTabId: 'b',
+      activePanel: 'knowledge',
+      lastActiveTabByPanel: { files: 'b' },
+    });
+
+    useEditorStore.setState({ tabs: [mk('a')] });
+    useEditorStore.getState().setActivePanel('files');
+    expect(useEditorStore.getState().activeTabId).toBe('a');
+  });
+});
+
 describe('rewriteTabPrefixes', () => {
   it('rewrites tab paths whose prefix was renamed', () => {
     useEditorStore.setState({

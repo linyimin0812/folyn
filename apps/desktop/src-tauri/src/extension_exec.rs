@@ -181,7 +181,7 @@ fn kill_exec(caller: &str, exec_id: &str) -> Result<bool, String> {
 /// programs by bare name and the allowlist is exact-match, so a tool only
 /// exists for them through PATH. Ask the user's login shell once for the PATH
 /// they see in a terminal, and start children with it.
-fn login_path() -> Option<&'static OsString> {
+pub(crate) fn login_path() -> Option<&'static OsString> {
     static CACHE: OnceLock<Option<OsString>> = OnceLock::new();
     CACHE
         .get_or_init(|| {

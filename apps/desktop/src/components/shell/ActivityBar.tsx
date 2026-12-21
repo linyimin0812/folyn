@@ -1,26 +1,24 @@
 /**
  * Activity bar — the vertical icon strip on the far left of the editor.
  *
- * PR2 change: panel buttons are data-driven from {@link useVisiblePanels}
- * (`useFeaturePanelStore`) instead of hardcoded to the 5 built-ins. Each
- * visible panel entry renders one button; clicking calls `onPanelChange(id)`,
- * which App.tsx routes to `editorStore.setActivePanel` + `setCurrentPage`;
- * `registerBuiltinPanels`'s one-way editorStore→featurePanelStore subscription
- * then mirrors the new id so the active button + Sidebar follow.
+ * Panel buttons are data-driven from {@link useVisiblePanels}
+ * (`useFeaturePanelStore`). The first visible panel (Files in production) is
+ * pinned to the top; the remaining panels, extension pages, and the built-in
+ * activity / translation page-nav buttons form one drag-reorderable group.
+ * Their persisted order (`appearanceStore.activityBarOrder`) wins over the
+ * default declaration/registration order, so new entries land at the end.
  *
- * The daily / settings page-nav buttons stay hardcoded, EXCEPT extension
- * pages, which are data-driven from {@link useVisiblePages}
- * (`extensionPageStore`, nav id `ext:<extId>.<pageId>`). The native activity
- * page (design §7.1) is a hardcoded page-nav button like translation's.
- * Settings is pinned to the bottom via a `flex-1` spacer.
+ * Extension full pages (`contributes.pages[]`) are data-driven from
+ * {@link useVisiblePages} (`extensionPageStore`, nav id `ext:<extId>.<pageId>`).
+ * The native activity page (design §7.1) and translation are page-nav buttons
+ * too. Git (conditional) and Settings stay pinned to the bottom.
  *
- * Active-state rules:
- * - Panel button: `active` when `activePanel === id` AND not on a page-nav
- *   page (translation or an `ext:` page) — mirrors the pre-PR2 `!onPage && ...`
- *   gate.
- * - Page-nav button: `active` when `currentPage === <page id>`.
+ * Drag sorting: a 5px vertical threshold keeps plain clicks intact. While
+ * dragging, the entry is reordered live for feedback; releasing commits the
+ * order to the persisted appearance slice. The click synthesized after a
+ * drag is swallowed so releasing over a neighbour never activates it.
  */
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Activity, Settings } from 'lucide-react';
 import { useNavStore } from '@/store/navStore';
 import { useVisiblePanels } from '@/store/featurePanelStore';
@@ -46,6 +44,19 @@ interface ActivityBarProps {
   onPanelChange: (panel: ActivityPanel) => void;
 }
 
+interface ActivityNavItem {
+  /** Stable key used in the persisted order (`panel:<id>`, `page:<id>`,
+   *  or the built-in `activity` / `translation` keys). */
+  key: string;
+  title: string;
+  icon: ReactNode;
+  badge?: string;
+  active: boolean;
+  onClick: () => void;
+}
+
+const DRAG_THRESHOLD_PX = 5;
+
 export function ActivityBar({ activePanel, onPanelChange }: ActivityBarProps) {
   const { t } = useTranslation();
   const setCurrentPage = useNavStore((s) => s.setCurrentPage);
@@ -53,6 +64,8 @@ export function ActivityBar({ activePanel, onPanelChange }: ActivityBarProps) {
   const currentVault = useVaultStore((s) => s.currentVault);
   const enableTranslationPanel = useAppearanceStore((s) => s.enableTranslationPanel);
   const enableActivityPanel = useAppearanceStore((s) => s.enableActivityPanel);
+  const activityBarOrder = useAppearanceStore((s) => s.activityBarOrder);
+  const setActivityBarOrder = useAppearanceStore((s) => s.setActivityBarOrder);
   const [gitOpen, setGitOpen] = useState(false);
 
   // Git icon only for GitHub-type vaults (clone-backed local git repo).
@@ -64,16 +77,195 @@ export function ActivityBar({ activePanel, onPanelChange }: ActivityBarProps) {
 
   // Visible panels sorted by (order, registration seq). The store selector
   // returns a useShallow-stabilized array — re-renders only on real content
-  // change (no infinite loop on the empty path: EMPTY_PANELS constant).
-  // Files is the first entry (order=0); we slice it off and render it at the
-  // very top of the bar, then any extension panels.
+  // change. Files is the first entry (order=0); we slice it off and render it
+  // at the very top of the bar.
   const visiblePanels = useVisiblePanels();
   const [filesPanel, ...restPanels] = visiblePanels;
 
-  // Extension full pages (contributes.pages[]), rendered after the
-  // translation page-nav button.
+  // Extension full pages (contributes.pages[]), rendered in the reorderable
+  // group with the remaining panels.
   const visiblePages = useVisiblePages();
 
+  const navItems = useMemo<ActivityNavItem[]>(() => {
+    const items: ActivityNavItem[] = [];
+    if (enableActivityPanel) {
+      items.push({
+        key: 'activity',
+        title: t('shell:nav.activity'),
+        icon: <Activity size={16} />,
+        active: onActivity,
+        onClick: () => setCurrentPage('activity'),
+      });
+    }
+    if (enableTranslationPanel) {
+      items.push({
+        key: 'translation',
+        title: t('shell:nav.translation'),
+        icon: <TranslationIcon size={14} active={onTranslation} />,
+        active: onTranslation,
+        onClick: () => setCurrentPage('translation'),
+      });
+    }
+    for (const p of visiblePages) {
+      items.push({
+        key: `page:${p.id}`,
+        title: p.title,
+        icon: p.icon,
+        badge: p.badge ? String(p.badge > 99 ? '99+' : p.badge) : undefined,
+        active: currentPage === p.id,
+        onClick: () => setCurrentPage(p.id),
+      });
+    }
+    for (const p of restPanels) {
+      items.push({
+        key: `panel:${p.id}`,
+        title: p.title,
+        icon: p.icon,
+        badge: p.badge !== undefined && p.badge !== '' ? String(p.badge) : undefined,
+        active: !onPage && activePanel === p.id,
+        onClick: () => onPanelChange(p.id),
+      });
+    }
+    return items;
+  }, [
+    enableActivityPanel,
+    enableTranslationPanel,
+    onActivity,
+    onTranslation,
+    onPage,
+    activePanel,
+    currentPage,
+    visiblePages,
+    restPanels,
+    setCurrentPage,
+    onPanelChange,
+    t,
+  ]);
+
+  // Live drag preview (null when not dragging). The persisted order is the
+  // fallback; entries absent from it keep their default relative order after
+  // the ones that do have a position.
+  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const orderedNavItems = useMemo(() => {
+    const order = dragOrder ?? activityBarOrder;
+    if (!order || order.length === 0) return navItems;
+    const positions = new Map(order.map((key, index) => [key, index]));
+    return navItems
+      .map((item, defaultIndex) => ({ item, defaultIndex }))
+      .sort((a, b) => {
+        const ai = positions.get(a.item.key);
+        const bi = positions.get(b.item.key);
+        if (ai !== undefined && bi !== undefined) return ai - bi;
+        if (ai !== undefined) return -1;
+        if (bi !== undefined) return 1;
+        return a.defaultIndex - b.defaultIndex;
+      })
+      .map((entry) => entry.item);
+  }, [navItems, dragOrder, activityBarOrder]);
+
+  const barRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{
+    key: string;
+    startY: number;
+    active: boolean;
+    order: string[];
+  } | null>(null);
+  const suppressClickCleanupRef = useRef<(() => void) | null>(null);
+
+  const handleNavMouseDown = (e: React.MouseEvent, key: string) => {
+    if (e.button !== 0) return;
+    dragStateRef.current = {
+      key,
+      startY: e.clientY,
+      active: false,
+      order: orderedNavItems.map((item) => item.key),
+    };
+  };
+
+  useEffect(() => {
+    const finishDrag = (commit: boolean) => {
+      const state = dragStateRef.current;
+      if (!state) return;
+      dragStateRef.current = null;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setDraggingKey(null);
+      setDragOrder(null);
+      if (!state.active) return;
+      if (commit) setActivityBarOrder(state.order);
+
+      // Swallow the click the browser synthesizes after the drag gesture.
+      suppressClickCleanupRef.current?.();
+      const swallow = (event: MouseEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        cleanup();
+      };
+      const timer = setTimeout(cleanup, 0);
+      function cleanup() {
+        document.removeEventListener('click', swallow, true);
+        clearTimeout(timer);
+        suppressClickCleanupRef.current = null;
+      }
+      document.addEventListener('click', swallow, true);
+      suppressClickCleanupRef.current = cleanup;
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const state = dragStateRef.current;
+      if (!state) return;
+      if (!state.active) {
+        if (Math.abs(e.clientY - state.startY) < DRAG_THRESHOLD_PX) return;
+        state.active = true;
+        setDraggingKey(state.key);
+        document.body.style.cursor = 'grabbing';
+        document.body.style.userSelect = 'none';
+      }
+
+      const buttons = Array.from(
+        barRef.current?.querySelectorAll<HTMLElement>('[data-activity-key]') ?? [],
+      );
+      if (buttons.length === 0) return;
+
+      const without = state.order.filter((key) => key !== state.key);
+      let insertAt = without.length;
+      for (const key of state.order) {
+        if (key === state.key) continue;
+        const el = buttons.find((b) => b.dataset.activityKey === key);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (e.clientY < rect.top + rect.height / 2) {
+          insertAt = without.indexOf(key);
+          break;
+        }
+      }
+      if (insertAt < 0) insertAt = 0;
+      const next = [...without];
+      next.splice(insertAt, 0, state.key);
+      if (next.join('\u0000') !== state.order.join('\u0000')) {
+        state.order = next;
+        setDragOrder(next);
+      }
+    };
+
+    const handleMouseUp = () => finishDrag(true);
+    const handleBlur = () => finishDrag(false);
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleBlur);
+      suppressClickCleanupRef.current?.();
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+  }, [setActivityBarOrder]);
+
+  // Fixed first panel (Files in production). Not part of the persisted order.
   const renderPanelButton = (p: typeof filesPanel) => (
     <button
       key={p.id}
@@ -106,44 +298,45 @@ export function ActivityBar({ activePanel, onPanelChange }: ActivityBarProps) {
     </button>
   );
 
+  const renderNavButton = (item: ActivityNavItem) => (
+    <button
+      key={item.key}
+      data-activity-key={item.key}
+      className={`activity-icon ${item.active ? 'active' : ''}${draggingKey === item.key ? ' dragging' : ''}`}
+      onClick={item.onClick}
+      onMouseDown={(e) => handleNavMouseDown(e, item.key)}
+      title={item.title}
+    >
+      {item.icon}
+      {item.badge !== undefined && (
+        <span
+          style={{
+            position: 'absolute',
+            top: 2,
+            right: 2,
+            minWidth: 12,
+            height: 12,
+            padding: '0 2px',
+            borderRadius: 6,
+            background: 'var(--acc, #6366f1)',
+            color: '#fff',
+            fontSize: 9,
+            lineHeight: '12px',
+            textAlign: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          {item.badge}
+        </span>
+      )}
+    </button>
+  );
+
   return (
-    <div className="activity-bar">
+    <div className="activity-bar" ref={barRef}>
       {filesPanel && renderPanelButton(filesPanel)}
 
-      {/* Activity page-nav (native「活动」tab, design §7.1). */}
-      {enableActivityPanel && (
-        <button
-          className={`activity-icon ${onActivity ? 'active' : ''}`}
-          onClick={() => setCurrentPage('activity')}
-          title={t('shell:nav.activity')}
-        >
-          <Activity size={16} />
-        </button>
-      )}
-
-      {enableTranslationPanel && (
-        <button
-          className={`activity-icon ${onTranslation ? 'active' : ''}`}
-          onClick={() => setCurrentPage('translation')}
-          title={t('shell:nav.translation')}
-        >
-          <TranslationIcon size={14} active={onTranslation} />
-        </button>
-      )}
-
-      {visiblePages.map((p) => (
-        <button
-          key={p.id}
-          className={`activity-icon ${currentPage === p.id ? 'active' : ''}`}
-          onClick={() => setCurrentPage(p.id)}
-          title={p.title}
-        >
-          {p.icon}
-          {!!p.badge && <span style={{ position: 'absolute', top: 2, right: 2, minWidth: 12, height: 12, padding: '0 2px', borderRadius: 6, background: 'var(--acc, #6366f1)', color: '#fff', fontSize: 9, lineHeight: '12px', textAlign: 'center', pointerEvents: 'none' }}>{p.badge > 99 ? '99+' : p.badge}</span>}
-        </button>
-      ))}
-
-      {restPanels.map(renderPanelButton)}
+      {orderedNavItems.map(renderNavButton)}
 
       <div className="flex-1" />
 

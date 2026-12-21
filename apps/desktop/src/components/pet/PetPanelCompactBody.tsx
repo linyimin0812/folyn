@@ -44,9 +44,7 @@
  * and the keyboard.
  */
 
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useExtensionStore } from '@/store/extensionStore';
 import { usePetStore, PINNED_EXTENSIONS_MAX } from '@/store/petStore';
 import type { PetPanelTool } from './petPanelRecents';
 import { PetPanelToolTile } from './PetPanelToolTile';
@@ -62,7 +60,7 @@ interface PetPanelCompactBodyProps {
   /** Grid cursor column inside the 已固定 row, or -1. */
   pinnedSelectedIndex: number;
   /** Open a tool's popup (tile click / grid Enter). */
-  onOpenTool: (id: string) => void;
+  onOpenTool: (tool: PetPanelTool, preferMain: boolean) => void;
   /** Pin / unpin a tool (tile pin click). Never opens the tool. */
   onTogglePin: (id: string) => void;
   /** Enter the full extension list (sets the search query to `/`). */
@@ -79,7 +77,6 @@ export function PetPanelCompactBody({
   onShowAllExtensions,
 }: PetPanelCompactBodyProps) {
   const { t } = useTranslation();
-  const refreshRows = useExtensionStore((s) => s.refresh);
   // Selected as the stable array (never `?? []` / a fresh `.map`) so the
   // selector cannot re-render forever — see the selector-stability rule in
   // the state-management spec.
@@ -89,15 +86,6 @@ export function PetPanelCompactBody({
   // stays available: pinned tiles keep their pin (revealed on hover, like
   // every other pin).
   const pinCapReached = pinnedIds.length >= PINNED_EXTENSIONS_MAX;
-
-  // Refresh rows once on mount — mirrors PetPanelSearchResults. The panel
-  // window lives as long as the app and installs happen in the main window's
-  // settings; `extension://state-changed` handling lives in the results
-  // component, so a panel that only ever shows the launcher still needs this
-  // one read to resolve icons/names.
-  useEffect(() => {
-    void refreshRows();
-  }, [refreshRows]);
 
   return (
     <div className="pet-panel-compact">

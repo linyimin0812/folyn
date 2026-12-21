@@ -55,6 +55,7 @@ export const PERSIST_KEYS_APPEARANCE = [
   'vaultName',
   'showTrayIcon',
   'mdPreviewZoom',
+  'activityBarOrder',
 ] as const;
 
 export interface AppearanceState {
@@ -83,6 +84,8 @@ export interface AppearanceState {
   showTrayIcon: boolean;
   /** Markdown visual zoom — shared by the reading and live views. 1 = 100%. */
   mdPreviewZoom: number;
+  /** Persisted order of reorderable Activity Bar entries (see ActivityBar). */
+  activityBarOrder: string[];
 
   setTheme: (theme: Theme) => void;
   codeTheme: CodeThemeId;
@@ -106,6 +109,7 @@ export interface AppearanceState {
   setVaultName: (name: string) => void;
   setShowTrayIcon: (v: boolean) => void;
   setMdPreviewZoom: (v: number) => void;
+  setActivityBarOrder: (order: string[]) => void;
 
   /** Load this store's slice from the persisted `settings:all` blob. */
   hydrate: (blob: Record<string, unknown>) => void;
@@ -131,6 +135,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => ({
   vaultName: 'my-vault',
   showTrayIcon: false,
   mdPreviewZoom: 1,
+  activityBarOrder: [],
 
   setTheme: (theme) => {
     const actual = theme === 'system'
@@ -211,6 +216,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => ({
   setVaultName: (name) => { set({ vaultName: name }); persist(); },
   setShowTrayIcon: (v) => { set({ showTrayIcon: v }); persist(); },
   setMdPreviewZoom: (v) => { set({ mdPreviewZoom: clampMdPreviewZoom(v) }); persist(); },
+  setActivityBarOrder: (order) => { set({ activityBarOrder: order }); persist(); },
 
   hydrate: (blob) => {
     const patch: Partial<AppearanceState> = {};
@@ -230,6 +236,9 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => ({
     if (blob.vaultName !== undefined) patch.vaultName = blob.vaultName as string;
     if (blob.showTrayIcon !== undefined) patch.showTrayIcon = blob.showTrayIcon as boolean;
     if (typeof blob.mdPreviewZoom === 'number' && Number.isFinite(blob.mdPreviewZoom)) patch.mdPreviewZoom = clampMdPreviewZoom(blob.mdPreviewZoom);
+    if (Array.isArray(blob.activityBarOrder)) {
+      patch.activityBarOrder = blob.activityBarOrder.filter((id): id is string => typeof id === 'string');
+    }
     if (blob.excludePatternsByVault && typeof blob.excludePatternsByVault === 'object') {
       const raw = blob.excludePatternsByVault as Record<string, unknown>;
       const scoped: Record<string, string> = {};

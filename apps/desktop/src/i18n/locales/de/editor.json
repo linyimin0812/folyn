@@ -263,6 +263,16 @@
     "custom": "Benutzerdefiniert"
   },
   "table": {
+    "focusView": {
+      "widen": "Auf Bereichsbreite erweitern",
+      "restoreWidth": "Textbreite wiederherstellen",
+      "expand": "Tabelle vergrößern",
+      "pinFirst": "Erste Spalte fixieren",
+      "unpinFirst": "Fixierung der ersten Spalte aufheben",
+      "copyTsv": "Als TSV kopieren",
+      "title": "Tabelle",
+      "lineTitle": "Tabelle · Zeile {{line}}"
+    },
     "insertButton": {
       "title": "Tabelle einfügen"
     },

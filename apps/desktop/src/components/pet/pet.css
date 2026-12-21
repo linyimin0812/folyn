@@ -243,15 +243,15 @@ html.is-pet-panel-window body {
   background: transparent;
 }
 
-/* Native shadows can disappear over a similarly colored window. Mix two
- * opaque theme colors so the 1px edge stays sharp against the shadow. */
-.pet-panel-root,
 html.is-extension-tool-window .ext-tool-root {
   --pet-popup-edge: color-mix(in srgb, var(--t1, #1f2330) 50%, var(--panel, #fff));
 }
 
 @media (prefers-contrast: more) {
-  .pet-panel-root,
+  .pet-panel-root {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
   html.is-extension-tool-window .ext-tool-root {
     --pet-popup-edge: var(--t1, #1f2330);
   }
@@ -265,7 +265,6 @@ html.is-extension-tool-window .ext-tool-root {
   background: var(--panel, #fff);
   color: var(--t1, #1f2330);
   border-radius: 16px;
-  box-shadow: inset 0 0 0 1px var(--pet-popup-edge);
   overflow: hidden;
   /* ponytail: panel-root no longer sets user-select — search results and file
      names must stay selectable so users can copy them; the header stays
@@ -280,20 +279,13 @@ html.is-extension-tool-window .ext-tool-root {
      so the "window appears at the old frame" flash + first-paint flash are
      both masked by the 0→1 transition.
 
-     Motion contract (PRD R4): a DECELERATING curve with no bounce
-     (`.22,1,.36,1`) over 220ms and a tiny 0.975 scale — the panel should
-     look like it settles into place, not pop. `.is-closing` is the mirror
-     image: 120ms, a shallower 0.985, so dismissing reads as "gone" rather
-     than as the entrance played backwards. */
+     Let the native shadow define the edge. Keep the rounded surface at
+     pixel-aligned bounds throughout the fade. */
   opacity: 0;
-  transform: scale(0.975);
-  transform-origin: center;
-  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .pet-panel-root.is-visible {
   opacity: 1;
-  transform: scale(1);
 }
 /* User-initiated close (Esc / close button / a tile opening its popup).
  * PetPanelApp adds this class, waits ~120ms, and only THEN invokes
@@ -301,24 +293,12 @@ html.is-extension-tool-window .ext-tool-root {
  * already looking elsewhere; delaying that would feel laggy). */
 .pet-panel-root.is-closing {
   opacity: 0;
-  transform: scale(0.985);
   transition-duration: 120ms;
 }
 
-/* Reduced motion: keep the opacity crossfade (it communicates "this is a
- * transient overlay"), drop every scale/translate. 120ms for both directions
- * — a shorter fade is not a motion animation, it is a state change. */
 @media (prefers-reduced-motion: reduce) {
   .pet-panel-root {
-    transform: none;
     transition: opacity 120ms linear;
-  }
-  .pet-panel-root.is-visible,
-  .pet-panel-root.is-closing {
-    transform: none;
-  }
-  .pet-panel-root.is-closing {
-    transition-duration: 120ms;
   }
   /* Specificity beats the later `.pet-panel-tile:active` rule (media queries
    * do not reorder the cascade). */
@@ -443,12 +423,7 @@ html.is-extension-tool-window .ext-tool-root {
   text-align: left;
   cursor: pointer;
 }
-.pet-panel-search-item:hover {
-  background: var(--hov, #eef0f5);
-}
 .pet-panel-search-item.is-active {
-  /* Keyboard selection (ArrowUp/ArrowDown): slightly deeper than hover so
-   * the highlighted row stays visible even when the mouse hovers another. */
   background: var(--act, #e3e8f5);
 }
 /* Every result row carries a leading icon: switch to a row (icon + text
@@ -458,6 +433,55 @@ html.is-extension-tool-window .ext-tool-root {
   flex-direction: row;
   align-items: center;
   gap: 8px;
+}
+/* Keep one arrow-key stop per extension. Both controls share the row
+ * highlight, with the default action inside the primary button. */
+.pet-extension-row {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+.pet-extension-row.is-active {
+  background: var(--act);
+}
+.pet-extension-row .pet-panel-search-item {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+}
+.pet-extension-row .pet-panel-search-item-title {
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pet-extension-action {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: var(--accglow);
+  color: var(--t1);
+  font: 500 12px var(--ui-font, system-ui);
+  white-space: nowrap;
+}
+.pet-extension-row.is-active .pet-extension-action {
+  display: inline-flex;
+}
+.pet-extension-action kbd {
+  font: inherit;
+  color: var(--t2);
+}
+.pet-extension-main {
+  margin-right: 8px;
+  border: 1px solid var(--brd);
+  background: var(--panel);
+  cursor: pointer;
+}
+.pet-extension-main:is(:hover, :focus-visible) {
+  border-color: var(--acc);
 }
 .pet-panel-search-item-glyph {
   /* Lucide glyph for file/command rows — muted so it sits beside the
@@ -1725,4 +1749,59 @@ html.is-extension-tool-window .ext-tool-empty {
   place-items: center;
   font-size: 12.5px;
   color: var(--t2, #5a6275);
+}
+
+/* Full-page extension popup (pet search → page-contributing extension):
+ * the page owns the whole body below the popup titlebar. */
+html.is-extension-tool-window .ext-tool-page {
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel, #ffffff);
+}
+
+html.is-extension-tool-window .ext-tool-page > * {
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+
+html.is-extension-tool-window .ext-tool-page-state {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--t2, #5a6275);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+html.is-extension-tool-window .ext-tool-page-title {
+  color: var(--t1, #1f2330);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+html.is-extension-tool-window .ext-tool-page-detail {
+  max-width: 360px;
+}
+
+html.is-extension-tool-window .ext-tool-page-btn {
+  margin-top: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--brd, #e2e5ee);
+  border-radius: 7px;
+  background: var(--surf, #ffffff);
+  color: var(--t1, #1f2330);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+html.is-extension-tool-window .ext-tool-page-btn:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.04));
 }

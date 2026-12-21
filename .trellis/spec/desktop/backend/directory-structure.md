@@ -39,12 +39,19 @@ Registered in `lib.rs` via `tauri::generate_handler![]`:
 | `open_file` | Read file content as string |
 | `save_file` | Write string content to file |
 | `select_directory` | Directory picker (delegates to tauri-plugin-dialog) |
-| `create_webview` | Create embedded webview for URL preview |
+| `create_webview` | Create an embedded webview for URL preview without importing browser data |
 | `navigate_webview` | Navigate an existing webview to a new URL |
 | `load_url_webview` | Address-bar navigation for an existing webview |
+| `sync_chrome_cookies` | Only after the user clicks Import, import Chrome cookies into the shared macOS webview store and overwrite matching cookies |
 | `close_webview` | Destroy a webview |
 | `set_webview_position` | Position webview overlay |
 | `hide_all_webviews` | Hide all webview overlays |
+
+### WKWebView load failures
+
+On macOS, create the child with `about:blank`, register the WKWebView pointer and both navigation failure callbacks, then navigate to the target. Ignore the initial blank-page completion. WebKit caches optional methods when assigning the delegate, so reassign the delegate after adding selectors. Leave server trust validation to the system.
+
+The `webview://load-failed` payload carries `{ label, code, message }`. A native failure or success takes precedence over an in-flight `check_webview_content` result. The callback already serializes JavaScript values, so the probe must return an object. Test late probe resolution, retained errors across tab switches and explicit retry in `WebViewer.loadError.test.tsx`.
 
 ---
 

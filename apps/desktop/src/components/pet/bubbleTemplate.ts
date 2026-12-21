@@ -164,7 +164,11 @@ export const BUILT_IN_TEMPLATES: BubbleTemplate[] = [
           '</svg>' +
           '{{#title}}<h2 class="cloudia-title" data-action="navigate">{{title}}</h2>{{/title}}' +
         '</div>' +
-        '<p class="cloudia-text">{{text}}</p>' +
+        // Kept as a wrapper + inner block: the wrapper flexes to fill the
+        // space between header and actions, while the inner element keeps its
+        // own auto height so `-webkit-line-clamp` can hide the rest. A
+        // stretched flex item still paints the clamped-off lines in WebKit.
+        '<div class="cloudia-text"><p class="cloudia-text-body">{{text}}</p></div>' +
         '{{#actions}}<div class="cloudia-actions"><button class="cloudia-btn" data-action="{{id}}">{{label}}</button></div>{{/actions}}' +
       '</div>',
     css:
@@ -174,7 +178,16 @@ export const BUILT_IN_TEMPLATES: BubbleTemplate[] = [
       '.cloudia-header { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; flex-shrink: 0; }' +
       '.cloudia-mascot { flex-shrink: 0; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.05)); }' +
       '.cloudia-title { margin: 0; color: #6c91bf; font-size: 21px; line-height: 25px; font-weight: 700; letter-spacing: -0.025em; }' +
-      '.cloudia-text { margin: 0 0 22px; color: #3b4145; font-size: 15px; font-weight: 500; line-height: 1.4; flex: 1; }' +
+      // Fixed line cap + ellipsis: the card is a fixed 378x224 window, so
+      // unbounded body text used to spill past the card's padding and get
+      // clipped mid-line by `overflow: hidden`. 5 lines fit when the card has
+      // no actions; with the action row present the text is not the card's
+      // last child anymore and is capped at 3 lines so the buttons stay
+      // visible. `overflow-wrap: anywhere` also ellipsizes long unbroken
+      // tokens (image refs, URLs) instead of overflowing horizontally.
+      '.cloudia-text { flex: 1; min-height: 0; overflow: hidden; }' +
+      '.cloudia-text-body { margin: 0 0 22px; color: #3b4145; font-size: 15px; font-weight: 500; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }' +
+      '.cloudia-text:not(:last-child) .cloudia-text-body { -webkit-line-clamp: 3; }' +
       '.cloudia-actions { display: flex; gap: 8px; flex-shrink: 0; }' +
       '.cloudia-btn { flex: 1; display: block; text-align: center; border: none; border-radius: 9999px; background: linear-gradient(to right, #f7c2a5, #fba184); color: #ffffff; font-size: 17px; line-height: 22px; font-weight: 700; padding: 13px 0; cursor: pointer; box-shadow: 0 12px 24px -8px rgba(251,161,132,0.5); text-shadow: 0 2px 4px rgba(0,0,0,0.12); transition: transform 0.3s ease-out, box-shadow 0.3s ease-out; font-family: inherit; }' +
       '.cloudia-btn:hover { transform: scale(1.03); box-shadow: 0 25px 50px -12px rgba(251,161,132,0.4); }',

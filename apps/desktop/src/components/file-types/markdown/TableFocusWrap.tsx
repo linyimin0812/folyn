@@ -1,15 +1,13 @@
-import { useRef, useState } from 'react';
-import { createElement } from 'react';
-import type { ReactNode } from 'react';
-import { Copy, Check, Maximize2 } from 'lucide-react';
+import { createElement, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Copy, Check, FoldHorizontal, Maximize2, Pin, UnfoldHorizontal } from 'lucide-react';
 import { FocusViewShell } from './FocusViewShell';
+import { usePreviewActive } from './PreviewActiveContext';
+import { applyTableLayout, observeTableFrame } from './tableLayout';
 
 interface TableFocusWrapProps {
   sourceLine: number | undefined;
-  /** Props for the <table> element (data-source-line, className, …). */
   tableProps: Record<string, unknown>;
-  // ponytail: createElement(TableFocusWrap, {...}, children) injects children
-  // at runtime; making it required trips TS2769 (same as ResizableMedia).
   children?: ReactNode;
 }
 
@@ -22,70 +20,145 @@ function tableToTsv(table: HTMLTableElement): string {
   ).join('\n');
 }
 
-/**
- * Focusable table wrapper (5.4 专注查看): same DOM contract as the plain
- * div wrapper it replaces — a root-level block carrying data-source-line,
- * .md-table-wrap inside handling the horizontal scroll frame, the <table>
- * last-in-DOM so it keeps winning cursor-sync line ties. The root adds only
- * a hover-revealed 专注查看 entry; the focus view re-renders the same table
- * element inside a FocusViewShell (full-card width, copy as TSV).
- */
-export function TableFocusWrap({ sourceLine, tableProps, children }: TableFocusWrapProps) {
-  const [focused, setFocused] = useState(false);
+interface TableFocusViewProps {
+  sourceLine: number | undefined;
+  onClose: () => void;
+  children?: ReactNode;
+  liveTable?: HTMLTableElement;
+}
+
+/** A single scrollport keeps sticky headers and the pinned column in sync. */
+export function TableFocusView({ sourceLine, onClose, children, liveTable }: TableFocusViewProps) {
+  const { t } = useTranslation('editor', { keyPrefix: 'table.focusView' });
+  const active = usePreviewActive();
   const [copied, setCopied] = useState(false);
-  const hostRef = useRef<HTMLDivElement>(null);
+  const [canPin, setCanPin] = useState(false);
+  const [pinned, setPinned] = useState(true);
+  const frame = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!active || !el) return;
+    if (liveTable) {
+      // The editor owns the interactive cells. Only copy the sanitized,
+      // committed display, without listeners or keyboard navigation stops.
+      const clone = liveTable.cloneNode(true) as HTMLTableElement;
+      for (const cell of clone.querySelectorAll('[tabindex]')) cell.removeAttribute('tabindex');
+      el.replaceChildren(clone);
+    }
+    const table = el.querySelector('table');
+    if (!table) return;
+    applyTableLayout(table);
+    const checkOverflow = () => {
+      const first = table.rows[0]?.cells[0];
+      setCanPin(!!first && el.scrollWidth > el.clientWidth + 1 && first.offsetWidth < el.clientWidth / 2);
+    };
+    checkOverflow();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(checkOverflow);
+    observer?.observe(el);
+    observer?.observe(table);
+    return () => observer?.disconnect();
+  }, [active, children, liveTable]);
 
   const handleCopy = async () => {
-    const table = hostRef.current?.querySelector('table');
+    const table = frame.current?.querySelector('table');
     if (!table) return;
-    const tsv = tableToTsv(table);
     try {
-      await navigator.clipboard.writeText(tsv);
+      await navigator.clipboard.writeText(tableToTsv(table));
       setCopied(true);
       setTimeout(() => setCopied(false), 1200);
-    } catch { /* clipboard unavailable (permissions, tests) — no-op */ }
+    } catch { /* Clipboard access is optional. */ }
   };
 
-  const title = sourceLine != null ? `表格 · 第 ${sourceLine} 行` : '表格';
-
   return (
-    <div className="md-table-outer" ref={hostRef} data-source-line={sourceLine}>
+    <FocusViewShell
+      title={sourceLine != null ? t('lineTitle', { line: sourceLine }) : t('title')}
+      onClose={onClose}
+      ariaLabel={t('expand')}
+      bodyClassName="md-focus-table-body"
+      actions={(
+        <>
+          {canPin && (
+            <button
+              className={`code-act-btn${pinned ? ' is-on' : ''}`}
+              type="button"
+              title={pinned ? t('unpinFirst') : t('pinFirst')}
+              aria-label={t('pinFirst')}
+              aria-pressed={pinned}
+              onClick={() => setPinned(value => !value)}
+            >
+              <Pin size={14} />
+            </button>
+          )}
+          <button
+            className={`code-act-btn${copied ? ' copied' : ''}`}
+            type="button"
+            title={t('copyTsv')}
+            aria-label={t('copyTsv')}
+            onClick={handleCopy}
+          >
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+          </button>
+        </>
+      )}
+    >
+      <div className="md-table-wrap" ref={frame} tabIndex={0} data-pin-first={(canPin && pinned) || undefined}>
+        {children}
+      </div>
+    </FocusViewShell>
+  );
+}
+
+// Keep both source-line stamps. The table must win cursor-sync line ties.
+export function TableFocusWrap({ sourceLine, tableProps, children }: TableFocusWrapProps) {
+  const { t } = useTranslation('editor', { keyPrefix: 'table.focusView' });
+  const [wide, setWide] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const ruler = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    const table = host?.querySelector('table');
+    if (table) applyTableLayout(table);
+  }, [tableProps, children]);
+
+  useLayoutEffect(() => {
+    const el = ruler.current;
+    if (el?.parentElement) return observeTableFrame(el.parentElement, el);
+  }, []);
+
+  const table = createElement('table', tableProps, children);
+  return (
+    <div className="md-table-outer" data-wide={wide || undefined} ref={hostRef} data-source-line={sourceLine}>
       <div className="md-table-wrap">
-        {createElement('table', tableProps, children)}
+        <div ref={ruler} aria-hidden="true" />
+        {table}
       </div>
       <div className="md-focus-entry">
         <button
+          className="code-act-btn md-table-width"
+          type="button"
+          title={wide ? t('restoreWidth') : t('widen')}
+          aria-label={t('widen')}
+          aria-pressed={wide}
+          onClick={() => setWide(value => !value)}
+        >
+          {wide ? <FoldHorizontal size={15} /> : <UnfoldHorizontal size={15} />}
+        </button>
+        <button
           className="code-act-btn"
           type="button"
-          title="专注查看"
-          aria-label="focus table view"
+          title={t('expand')}
+          aria-label={t('expand')}
           onClick={() => setFocused(true)}
         >
           <Maximize2 size={13} />
         </button>
       </div>
       {focused && (
-        <FocusViewShell
-          title={title}
-          onClose={() => setFocused(false)}
-          ariaLabel="专注查看表格"
-          bodyClassName="md-focus-table-body"
-          actions={(
-            <button
-              className={`code-act-btn${copied ? ' copied' : ''}`}
-              type="button"
-              title="复制为 TSV"
-              aria-label="copy table as tsv"
-              onClick={handleCopy}
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-            </button>
-          )}
-        >
-          <div className="md-table-wrap">
-            {createElement('table', tableProps, children)}
-          </div>
-        </FocusViewShell>
+        <TableFocusView sourceLine={sourceLine} onClose={() => setFocused(false)}>
+          {table}
+        </TableFocusView>
       )}
     </div>
   );

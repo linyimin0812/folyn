@@ -10,11 +10,10 @@ import { type SlashMenuState } from '@/editor/extensions/SlashCommandExtension';
 import { type CodeBlockMenuState } from '@/editor/extensions/CodeBlockExtension';
 import { getStrategy, fileToBase64, convertImageFormat } from '@/utils/imageUploader';
 import type { FileTab } from '@/store/editorStore';
-import { useEditorStore } from '@/store/editorStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import { DiffReviewBar } from './DiffReviewBar';
 import { getHandlerById } from '../file-types/registry';
-import { MARKDOWN_TOOL_RAIL_CLASS, MarkmapRailButton, OutlineRailButton, PresentationRailButton } from './markdownToolRail';
+import { FullscreenPresentationButton } from './markdownTools';
 import { usePresentationPetHide } from './usePresentationPetHide';
 
 interface EditorPaneProps {
@@ -41,11 +40,6 @@ interface EditorPaneProps {
    *  PresentationOverlay deck) and stays editable. Styling + chrome only —
    *  the editor is NOT remounted (cursor, scroll, undo history intact). */
   fullscreen?: boolean;
-  /** Live-mode rail: what the mind-map button does. The Vault's behaviour is
-   *  the default (markmap on, then the shared view mode switches to reading).
-   *  An extension-hosted file view passes its OWN mode switch, so the click
-   *  never changes the Vault editor behind the page. */
-  onEnterMarkmap?: () => void;
   /** Lists folders for a document that is not on disk, so `![](…)` path
    *  completion suggests where it really lives (extension-hosted documents). */
   pathSource?: PathSource;
@@ -69,7 +63,6 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
       readOnly,
       findMarks,
       fullscreen,
-      onEnterMarkmap,
       pathSource,
     },
     ref,
@@ -82,6 +75,7 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
       getView: () => editorRef.current?.getView() ?? null,
       getScrollDOM: () => editorRef.current?.getScrollDOM() ?? null,
       commitPendingEdit: () => editorRef.current?.commitPendingEdit?.() ?? true,
+      revealLiveSource: (from: number, to: number) => editorRef.current?.revealLiveSource?.(from, to) ?? false,
       replaceContent: (content: string) => {
         editorRef.current?.replaceContent(content);
       },
@@ -238,24 +232,6 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
 
     const EditorAccessory = activeTab ? getHandlerById(activeTab.fileType)?.editorAccessory : undefined;
 
-    // Right-middle floating rail in live mode (PRD §12): the SAME rail the
-    // reading pane shows (shared markdownToolRail buttons). `group/live` on
-    // the pane root scopes the buttons' hover-clarify to this pane, exactly
-    // like `group/prev` on the reading pane. Outline/presentation behave
-    // identically; markmap in live = "enter mindmap": flip to reading mode
-    // (through editorStore.setViewMode — commits any pending live table-cell
-    // edit + persists the per-tab mode) with markmap on. Flag FIRST, mode
-    // second: WorkArea's clear effect resets markmap only when the shown
-    // mode is not `preview`, so the enter path must not trip it.
-    const markmapMode = useEditorViewStateStore((s) => s.markmapMode);
-    const enterMarkmap = useCallback(() => {
-      useEditorViewStateStore.getState().setMarkmapMode(true);
-      useEditorStore.getState().setViewMode('preview');
-    }, []);
-    // An extension-hosted pane owns the mode switch it is showing; the
-    // default (the Vault editor's) would flip the editor behind the page.
-    const enterMarkmapHere = onEnterMarkmap ?? enterMarkmap;
-
     // ── Live fullscreen chrome (PRD §13.2) ──────────────────────────────
     // Esc exits, mirroring PresentationOverlay's mechanism (window CAPTURE
     // phase — it must beat the editor's keymaps, which listen on the content
@@ -336,17 +312,9 @@ export const EditorPane = forwardRef<FolynEditorHandle, EditorPaneProps>(
             findMarks={findMarks}
             pathSource={pathSource}
           />
-          {markdownLive && active && activeTab?.fileType === 'markdown' && (
-            <div className={MARKDOWN_TOOL_RAIL_CLASS}>
-              {/* Fullscreen keeps ONLY the presentation button (its click
-                  exits); the outline sidebar is covered by the fullscreen
-                  layer and markmap would switch the mode — both pointless
-                  here (PRD §13.2). */}
-              {!fullscreen && <MarkmapRailButton group="live" active={markmapMode} onClick={enterMarkmapHere} />}
-              {!fullscreen && <OutlineRailButton group="live" />}
-              <PresentationRailButton group="live" />
-            </div>
-          )}
+          {/* The markdown tools live in the Topbar; fullscreen covers it, so
+              the fullscreen surface keeps only this presentation exit. */}
+          {fullscreen && <FullscreenPresentationButton />}
           {/* Top-center exit hint — the same 3s-fading shape as the deck's
               (kept mounted so it fades instead of popping). */}
           {fullscreen && (

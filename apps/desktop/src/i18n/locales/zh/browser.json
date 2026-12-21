@@ -2,7 +2,7 @@
   "addressPlaceholder": "输入网址，按 Enter 打开",
   "importData": "从 Chrome 导入数据",
   "importLabel": "导入",
-  "importCookies": "导入 Chrome Cookies",
+  "importCookies": "从 Chrome 导入 Cookie",
   "importPasswords": "导入 Chrome 密码",
   "passwords": "密码",
   "passwordsFor": "当前站点密码：",
@@ -15,5 +15,14 @@
   "fillFailed": "填充失败：",
   "copied": "已复制到剪贴板",
   "copyFailed": "复制失败",
-  "navigateFailed": "导航失败"
+  "navigateFailed": "导航失败",
+  "importCookiesHint": "将你的 Cookie 导入内置浏览器",
+  "syncingChrome": "正在导入…",
+  "syncChromeDone": "已从 Chrome 导入 {{count}} 个 Cookie",
+  "syncChromeFailed": "从 Chrome 导入 Cookie 失败：{{error}}",
+  "tlsTitle": "无法建立安全连接",
+  "tlsHint": "无法验证网站的安全证书。请确认网址正确，并检查服务器证书是否受系统信任。",
+  "timeoutTitle": "页面加载超时",
+  "timeoutHint": "网站未及时响应，请检查网络连接后重试。",
+  "loadFailed": "页面加载失败，请重试。"
 }

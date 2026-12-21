@@ -6,6 +6,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { markdownLiveBlocksExtension, restoreContainerIndent, stripContainerIndent } from './MarkdownLiveBlocksExtension';
+import { markdownLiveSourceExtension } from './markdownLiveSource';
 import { markdownLivePreviewExtension } from './MarkdownLivePreviewExtension';
 
 // previewComponentMap (the container widget's component map) transitively
@@ -48,7 +49,7 @@ it('renders display and inline math outside the active source range', async () =
   const doc = '# Review\n\nA timeout is $2+2$s.\n\n$$\nx^2\n$$\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   expect(editor!.dom.querySelector('.cm-live-inline-edit mjx-container')).not.toBeNull();
@@ -69,7 +70,7 @@ it.each(['', ' width=300'])('sizes Mermaid from its container instead of the SVG
   const doc = '# Review\n\n```mermaid' + size + '\ngraph TD; A-->B;\n```\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // LiveDiagram renders the SVG through a blob <img class="cm-live-diagram">
@@ -89,7 +90,7 @@ it('leaves a Mermaid source entry point when diagram rendering fails', async () 
   const doc = '# Review\n\n```mermaid\nnot a valid diagram\n```\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   expect(editor!.dom.querySelector('.cm-live-block-error')?.textContent).toBe('Invalid diagram');
@@ -102,7 +103,7 @@ it('uses the reading code layout and syntax highlighting until the source is ope
   const doc = '# Review\n\n ```js\n const timeout = 30;\n console.log(timeout);\n ```\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const block = editor!.dom.querySelector<HTMLElement>('.cm-live-block-code');
@@ -122,7 +123,7 @@ it.each(['js', ''])('keeps the clicked code block in place when the line above s
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
       doc, selection: { anchor: doc.indexOf('\n\n') + 1 },
-      extensions: [markdown({ base: markdownLanguage }), markdownLivePreviewExtension('review.md'), markdownLiveBlocksExtension('review.md')],
+      extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLivePreviewExtension('review.md'), markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const view = editor!;
@@ -157,7 +158,7 @@ it.each([
   const doc = heading + block + tail;
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), history(), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, history(), markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const remove = editor!.dom.querySelector<HTMLButtonElement>('.cm-live-block-code .cm-live-block-delete');
@@ -178,7 +179,7 @@ it('uses persisted image width and hides its metadata in the rendered block', as
   const doc = '# Review\n\n' + label + '\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const block = editor!.dom.querySelector<HTMLElement>('.cm-live-block-image');
@@ -197,7 +198,7 @@ it('hides accumulated image width comments and uses the most recent width', asyn
   const doc = '# Review\n\n' + label + '\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const block = editor!.dom.querySelector<HTMLElement>('.cm-live-block-image');
@@ -213,7 +214,7 @@ it('hides a single fractional image width comment and applies the width', async 
   const doc = '# Review\n\n' + label + '\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const block = editor!.dom.querySelector<HTMLElement>('.cm-live-block-image');
@@ -226,7 +227,7 @@ it('renders two commented images on one line with their own widths and no visibl
   const doc = '# Review\n\n' + line + '\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const imgs = editor!.dom.querySelectorAll<HTMLImageElement>('.cm-live-inline-preview img');
@@ -242,7 +243,7 @@ it('hides the comment run but keeps trailing text after the image', async () => 
   const doc = '# Review\n\n' + line + '\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const img = editor!.dom.querySelector<HTMLImageElement>('.cm-live-inline-preview img');
@@ -256,7 +257,7 @@ it('hides a space-separated width comment after the image', async () => {
   const doc = '# Review\n\n' + line + '\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const block = editor!.dom.querySelector<HTMLElement>('.cm-live-block-image');
@@ -269,7 +270,7 @@ it('re-renders the image with the new width when the marker is edited outside th
   const doc = '# Review\n\n' + label + '\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // The cursor stays in the heading (outside the decorated range) while the
@@ -286,7 +287,7 @@ it('renders an indented image with a comment run and trailing spaces', async () 
   const doc = '# Review\n\n  ![Example](https://example.test/test.png)<!-- width=150 -->  \n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const block = editor!.dom.querySelector<HTMLElement>('.cm-live-block-image');
@@ -302,7 +303,7 @@ it('renders a container directive through the reading pipeline', async () => {
   const doc = '# Review\n\n:::callout\n**注意** 内容\n:::\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const host = editor!.dom.querySelector<HTMLElement>('.cm-live-block-container');
@@ -316,12 +317,18 @@ it('renders a container directive through the reading pipeline', async () => {
   expect(editor!.dom.textContent).not.toContain(':::callout');
 });
 
-it('keeps a container as editable source while the selection is inside it', async () => {
+it('keeps a selected container rendered and opens source from its action', async () => {
   const doc = '# Review\n\n:::callout\n内容\n:::\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, selection: { anchor: doc.indexOf('内容') }, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, selection: { anchor: doc.indexOf('内容') }, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
+  });
+  expect(editor!.dom.querySelector('.cm-live-block-container')).not.toBeNull();
+  expect(editor!.dom.textContent).not.toContain(':::callout');
+
+  await act(async () => {
+    editor!.dom.querySelector<HTMLButtonElement>('.cm-live-block-container .cm-live-block-edit')!.click();
   });
   expect(editor!.dom.querySelector('.cm-live-block-container')).toBeNull();
   expect(editor!.dom.textContent).toContain(':::callout');
@@ -330,30 +337,46 @@ it('keeps a container as editable source while the selection is inside it', asyn
   expect(editor!.dom.querySelector('.cm-live-block-container')).not.toBeNull();
 });
 
-it('keeps a half-typed unclosed container as source while the cursor sits at its end', async () => {
-  // The selection gate is inclusive at the block's END too: while the
-  // cursor sits at the end of an unclosed fence being typed (block.to ===
-  // doc.length === cursor), the container stays editable source — no
-  // flicker to the widget mid-typing. Moving the caret away flips it.
-  const doc = '# Review\n\n:::callout';
+it('keeps an unclosed container in source while it is typed, then renders after leaving', async () => {
+  // The authoring guard enters source on the keystroke that completes the
+  // open fence, so no widget can materialize under the caret mid-sentence.
+  const head = '# Review\n\n';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, selection: { anchor: doc.length }, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc: head, selection: { anchor: head.length }, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
+  });
+  const typed = ':::callout';
+  await act(async () => {
+    editor!.dispatch({
+      changes: { from: head.length, insert: typed },
+      selection: { anchor: head.length + typed.length },
+      userEvent: 'input',
+    });
   });
   expect(editor!.dom.querySelector('.cm-live-block-container')).toBeNull();
   expect(editor!.dom.textContent).toContain(':::callout');
+
+  await act(async () => {
+    const end = editor!.state.doc.length;
+    editor!.dispatch({
+      changes: { from: end, insert: '\n内容' },
+      selection: { anchor: end + 3 },
+      userEvent: 'input',
+    });
+  });
+  expect(editor!.dom.querySelector('.cm-live-block-container')).toBeNull();
 
   await act(async () => { editor!.dispatch({ selection: { anchor: 0 } }); });
   expect(editor!.dom.querySelector('.cm-live-block-container')).not.toBeNull();
   expect(editor!.dom.textContent).not.toContain(':::callout');
 });
 
-it('renders fenced code inside an active container through the container, not a code widget', async () => {
+it('renders fenced code through its container while the container stays selected', async () => {
   const doc = '# Review\n\n:::callout\n\n```js\nconst timeout = 30;\n```\n\n:::\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // The container widget owns the range: no separate code widget, and the
@@ -362,12 +385,24 @@ it('renders fenced code inside an active container through the container, not a 
   expect(editor!.dom.querySelector('.cm-live-block-code')).toBeNull();
   expect(editor!.dom.querySelector('.cm-live-block-container .code-block-wrapper')).not.toBeNull();
 
-  // Selecting the container (source-editing state) removes the container
-  // widget and restores the inner code widget, as with any block.
-  await act(async () => { editor!.dispatch({ selection: { anchor: doc.indexOf(':::callout') } }); });
+  // A range selection across the container leaves the rendered surface alone.
+  await act(async () => {
+    editor!.dispatch({ selection: { anchor: doc.indexOf(':::callout'), head: doc.length } });
+  });
+  expect(editor!.dom.querySelector('.cm-live-block-container')).not.toBeNull();
+  expect(editor!.dom.querySelector('.cm-live-block-code')).toBeNull();
+
+  // Opening the container's source edits raw Markdown; nested blocks do not
+  // materialize as widgets inside the source slice.
+  await act(async () => {
+    editor!.dom.querySelector<HTMLButtonElement>('.cm-live-block-container .cm-live-block-edit')!.click();
+  });
   expect(editor!.dom.querySelector('.cm-live-block-container')).toBeNull();
-  expect(editor!.dom.querySelector('.cm-live-block-code')).not.toBeNull();
-  expect(editor!.dom.querySelector('.cm-live-block-code .code-block-lang')?.textContent).toBe('js');
+  expect(editor!.dom.querySelector('.cm-live-block-code')).toBeNull();
+  expect(editor!.dom.textContent).toContain('```js');
+
+  await act(async () => { editor!.dispatch({ selection: { anchor: 0 } }); });
+  expect(editor!.dom.querySelector('.cm-live-block-container')).not.toBeNull();
 });
 
 it('renders fenced code inside an EXTENDED (unclosed) container region, not a code widget', async () => {
@@ -378,7 +413,7 @@ it('renders fenced code inside an EXTENDED (unclosed) container region, not a co
   const doc = '# Review\n\n::::callout\n\n```js\nconst timeout = 30;\n```\n\n:::\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // The `:::` cannot close `::::callout`, so the container runs past it to
@@ -391,11 +426,11 @@ it('renders fenced code inside an EXTENDED (unclosed) container region, not a co
   expect(editor!.dom.querySelector('.cm-live-block-container')?.textContent).not.toContain('::::callout');
 });
 
-it('renders math inside an active container through the container, not a math widget', async () => {
+it('keeps math rendered through its container while a selection crosses it', async () => {
   const doc = '# Review\n\n:::callout\n\n$$\nx^2\n$$\n\n:::\n\nKeep reading.';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // The container widget owns the range: no separate math widget — an
@@ -405,11 +440,81 @@ it('renders math inside an active container through the container, not a math wi
   expect(editor!.dom.querySelector('.cm-live-block-math')).toBeNull();
   expect(editor!.dom.querySelector('.cm-live-block-container mjx-container')).not.toBeNull();
 
-  // Selecting the container removes the container widget and restores the
-  // inner math widget, as with any block.
-  await act(async () => { editor!.dispatch({ selection: { anchor: doc.indexOf(':::callout') } }); });
+  // Selection does not tear the container apart.
+  await act(async () => {
+    editor!.dispatch({ selection: { anchor: doc.indexOf(':::callout'), head: doc.length } });
+  });
+  expect(editor!.dom.querySelector('.cm-live-block-container')).not.toBeNull();
+  expect(editor!.dom.querySelector('.cm-live-block-math')).toBeNull();
+
+  // Explicit source editing exposes the formula markup and suppresses nested
+  // block widgets until the caret leaves.
+  await act(async () => {
+    editor!.dom.querySelector<HTMLButtonElement>('.cm-live-block-container .cm-live-block-edit')!.click();
+  });
   expect(editor!.dom.querySelector('.cm-live-block-container')).toBeNull();
-  expect(editor!.dom.querySelector('.cm-live-block-math')).not.toBeNull();
+  expect(editor!.dom.querySelector('.cm-live-block-math')).toBeNull();
+  expect(editor!.dom.textContent).toContain('$$');
+
+  await act(async () => { editor!.dispatch({ selection: { anchor: 0 } }); });
+  expect(editor!.dom.querySelector('.cm-live-block-container')).not.toBeNull();
+});
+
+it('keeps rendered blocks mounted and selected when a range crosses them', async () => {
+  const doc = '# Review\n\nBefore.\n\n```js\nconst x = 1;\n```\n\n:::callout\n**注意**\n:::\n\nAfter.';
+  await act(async () => {
+    editor = new EditorView({ parent: document.body, state: EditorState.create({
+      doc,
+      extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
+    }) });
+  });
+  const code = editor!.dom.querySelector<HTMLElement>('.cm-live-block-code');
+  const container = editor!.dom.querySelector<HTMLElement>('.cm-live-block-container');
+  if (!code || !container) throw new Error('Rendered blocks did not mount');
+  const codeBody = code.querySelector('.cm-live-preview-display');
+
+  await act(async () => {
+    editor!.dispatch({ selection: { anchor: 0, head: doc.length } });
+  });
+
+  // The same DOM nodes stay mounted — no source swap, no rerender — and the
+  // inert selection veil marks both blocks as covered.
+  expect(editor!.dom.querySelector('.cm-live-block-code')).toBe(code);
+  expect(editor!.dom.querySelector('.cm-live-block-container')).toBe(container);
+  expect(code.querySelector('.cm-live-preview-display')).toBe(codeBody);
+  expect(code.classList.contains('cm-live-selected')).toBe(true);
+  expect(container.classList.contains('cm-live-selected')).toBe(true);
+
+  await act(async () => {
+    editor!.dispatch({ selection: { anchor: 0 } });
+  });
+  expect(code.classList.contains('cm-live-selected')).toBe(false);
+  expect(container.classList.contains('cm-live-selected')).toBe(false);
+});
+
+it('keeps a just-typed fenced block in source until the caret leaves', async () => {
+  const head = 'Before.\n\n';
+  await act(async () => {
+    editor = new EditorView({ parent: document.body, state: EditorState.create({
+      doc: head,
+      selection: { anchor: head.length },
+      extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
+    }) });
+  });
+  const typed = '```js\nconst x = 1;\n```';
+  await act(async () => {
+    editor!.dispatch({
+      changes: { from: head.length, insert: typed },
+      selection: { anchor: head.length + typed.length },
+      userEvent: 'input',
+    });
+  });
+  expect(editor!.dom.querySelector('.cm-live-block-code')).toBeNull();
+  expect(editor!.dom.textContent).toContain('```js');
+
+  await act(async () => { editor!.dispatch({ selection: { anchor: 0 } }); });
+  expect(editor!.dom.querySelector('.cm-live-block-code')).not.toBeNull();
+  expect(editor!.dom.textContent).not.toContain('```js');
 });
 
 // 12-05 — remark-alignment for container directives the old scanner
@@ -421,7 +526,7 @@ it('renders a container indented inside a list item (base stripping)', async () 
   const doc = ['- item', '  :::callout', '  **内容**', '  :::'].join('\n');
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // The widget replaces the container range: no fence text visible, and the
@@ -437,7 +542,7 @@ it('renders a 4-space indented container inside a nested list (remark case D)', 
   const doc = ['# Review', '', '- item', '  - nested', '    :::callout', '    内容', '    :::'].join('\n');
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   const host = editor!.dom.querySelector<HTMLElement>('.cm-live-block-container');
@@ -450,7 +555,7 @@ it('renders an unclosed container to the document end (remark: run to the parent
   const doc = '# Review\n\n::::a\nx\n:::\ny';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // remark ground truth: the `:::` cannot close `::::a` — the container
@@ -469,7 +574,7 @@ it('renders unclosed nested tabs through the outer container (remark case C)', a
   const doc = '# Review\n\n' + [':::tabs', ':::tab{label="A"}', 'A content', ':::tab{label="B"}', 'B content', ':::'].join('\n');
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   // remark ground truth: only the innermost tab B closes; tabs and tab A
@@ -526,7 +631,7 @@ it('rebuilds an in-list container when the item marker renumbers with the same l
   const doc = '- item\n  :::callout\n  内容\n  :::';
   await act(async () => {
     editor = new EditorView({ parent: document.body, state: EditorState.create({
-      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveBlocksExtension('review.md')],
+      doc, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, markdownLiveBlocksExtension('review.md')],
     }) });
   });
   expect(editor!.dom.querySelector('.cm-live-block-container .docmd-callout')).not.toBeNull();

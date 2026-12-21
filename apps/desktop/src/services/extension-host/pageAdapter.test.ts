@@ -142,6 +142,23 @@ describe('registerExtensionPages', () => {
     expect(useExtensionPageStore.getState().pages[0].order).toBe(5);
   });
 
+  it('carries the opt-in popup flag onto the registered page entry', () => {
+    registerExtensionPages(
+      manifest({
+        contributes: {
+          pages: [
+            { id: 'pop', component: 'page', icon: '<svg/>', popup: true },
+            { id: 'main', component: 'page', icon: '<svg/>' },
+          ],
+        },
+      }),
+      fakeModule(),
+    );
+    const pages = useExtensionPageStore.getState().pages;
+    expect(pages.find((p) => p.id.endsWith('pop'))?.popup).toBe(true);
+    expect(pages.find((p) => p.id.endsWith('main'))?.popup).toBeUndefined();
+  });
+
   it('dispose unregisters the page', () => {
     const d = registerExtensionPages(manifest(), fakeModule());
     expect(useExtensionPageStore.getState().pages).toHaveLength(1);

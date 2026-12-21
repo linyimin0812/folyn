@@ -45,12 +45,19 @@ pub(crate) fn capture_frontmost_pid() -> Option<i32> {
 }
 
 /// Give the frontmost slot back to the app with `pid` (captured at
-/// panel-show time). No-op if the app exited. Runs on the main thread
-/// shortly after the hide so the panel teardown settles first.
+/// panel-show time). Skip if the user already switched apps.
 #[cfg(target_os = "macos")]
 pub(crate) fn restore_frontmost_app(app: &tauri::AppHandle, pid: i32) {
     use tauri_nspanel::objc2::msg_send;
     let _ = app.run_on_main_thread(move || unsafe {
+        // Check at execution time so a blur-triggered hide cannot undo
+        // the user's switch to another app.
+        let current: *mut tauri_nspanel::objc2::runtime::AnyObject =
+            msg_send![tauri_nspanel::objc2::class!(NSRunningApplication), currentApplication];
+        let active: tauri_nspanel::objc2::runtime::Bool = msg_send![current, isActive];
+        if !active.as_bool() || capture_frontmost_pid().is_some() {
+            return;
+        }
         let cls: *mut tauri_nspanel::objc2::runtime::AnyObject =
             msg_send![tauri_nspanel::objc2::class!(NSRunningApplication),
                       runningApplicationWithProcessIdentifier: pid];

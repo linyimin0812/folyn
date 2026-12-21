@@ -3,6 +3,7 @@ import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emit, __internals as eventInternals } from '@tauri-apps/api/event';
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
+import { useTranslationStore } from '@/store/translationStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useTheme } from '@/hooks/useTheme';
 
@@ -36,6 +37,28 @@ vi.mock('@/components/translation/TranslationToolHost', () => ({
 vi.mock('./InboxToolHost', () => ({
   InboxToolHost: () => <div className="inbox-tool-host" />,
 }));
+vi.mock('./ExtensionPageHost', () => ({
+  ExtensionPageHost: ({
+    extensionId,
+    pageId,
+    title,
+    onClose,
+  }: {
+    extensionId: string;
+    pageId: string;
+    title: string;
+    onClose: () => void;
+  }) => (
+    <div
+      className="extension-page-host"
+      data-extension={extensionId}
+      data-page={pageId}
+      data-title={title}
+    >
+      <button type="button" onClick={onClose}>关闭页面</button>
+    </div>
+  ),
+}));
 
 import { ExtensionToolApp } from './ExtensionToolApp';
 
@@ -46,10 +69,14 @@ import { ExtensionToolApp } from './ExtensionToolApp';
 // mount" ordering; the switch test re-seeds + dispatches the CustomEvent to
 // drive the "eval landed after mount" ordering.
 interface ToolPayload {
+  kind?: 'tool' | 'page';
   extensionId: string;
-  toolId: string;
-  entry: string;
-  title: string;
+  toolId?: string;
+  entry?: string;
+  title?: string;
+  pageId?: string;
+  mainPageId?: string;
+  fingerprint?: string;
 }
 
 const GLOBAL_KEY = '__extensionToolOpen';
@@ -225,6 +252,209 @@ describe('ExtensionToolApp', () => {
       'folyn-extension://localhost/carousel/index.html',
     );
     expect(container.querySelector('.translation-tool-host')).toBeNull();
+  });
+
+  // Pet search opens page-contributing extensions in this same floating
+  // popup: payload carries kind:'page' + full nav id, and the body is the
+  // full-page host instead of an iframe or a builtin tool host.
+  it('renders the full-page extension host for a page payload (no iframe or builtin host)', () => {
+    seedToolPayload({
+      kind: 'page',
+      extensionId: 'folyn-database',
+      pageId: 'ext:folyn-database.database',
+      title: '数据库',
+      fingerprint: 'fp',
+    });
+    const { container } = render(<ExtensionToolApp />);
+    const host = container.querySelector('.extension-page-host');
+    expect(host).toBeTruthy();
+    expect(host!.getAttribute('data-extension')).toBe('folyn-database');
+    expect(host!.getAttribute('data-page')).toBe('ext:folyn-database.database');
+    expect(host!.getAttribute('data-title')).toBe('数据库');
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.querySelector('.translation-tool-host')).toBeNull();
+    expect(container.querySelector('.inbox-tool-host')).toBeNull();
+  });
+
+  it('lets a full-page extension handle Escape before the popup dismisses', async () => {
+    seedToolPayload({
+      kind: 'page',
+      extensionId: 'folyn-database',
+      pageId: 'ext:folyn-database.database',
+      title: '数据库',
+    });
+    render(<ExtensionToolApp />);
+    invoke.mockClear();
+
+    // Simulates a page menu/dialog claiming Escape with preventDefault().
+    const claim = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') e.preventDefault();
+    };
+    document.addEventListener('keydown', claim);
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      'hide_extension_tool_window',
+      expect.anything(),
+    );
+
+    document.removeEventListener('keydown', claim);
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', {
+      label: 'extension-tool-panel',
+    });
+  });
+
+  it('leaves Escape to editable fields and open page overlays', async () => {
+    seedToolPayload({
+      kind: 'page',
+      extensionId: 'folyn-database',
+      pageId: 'ext:folyn-database.database',
+      title: '数据库',
+    });
+    render(<ExtensionToolApp />);
+    invoke.mockClear();
+
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Escape' });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      'hide_extension_tool_window',
+      expect.anything(),
+    );
+    input.remove();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    await act(async () => {
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      'hide_extension_tool_window',
+      expect.anything(),
+    );
+    dialog.remove();
+
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', {
+      label: 'extension-tool-panel',
+    });
+  });
+
+  it('page payload close action hides the popup', async () => {
+    seedToolPayload({
+      kind: 'page',
+      extensionId: 'folyn-database',
+      pageId: 'ext:folyn-database.database',
+      title: '数据库',
+    });
+    const { container } = render(<ExtensionToolApp />);
+    invoke.mockClear();
+    await act(async () => {
+      fireEvent.click(container.querySelector('.extension-page-host button')!);
+    });
+    expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', {
+      label: 'extension-tool-panel',
+    });
+  });
+
+  describe('pinned popup Escape', () => {
+    function seedDeployPage() {
+      seedToolPayload({
+        kind: 'page',
+        extensionId: 'demo-console',
+        pageId: 'ext:demo-console.deploy',
+        title: '示例面板',
+      });
+    }
+
+    async function waitForPopupListeners() {
+      await waitFor(() => {
+        expect(eventInternals.getListeners('tauri://blur')?.size).toBeGreaterThan(0);
+        expect(eventInternals.getListeners('tauri://focus')?.size).toBeGreaterThan(0);
+        expect(eventInternals.getListeners('extension-tool://escape')?.size).toBeGreaterThan(0);
+      });
+    }
+
+    it('registers the global Escape hot key on pinned blur and closes on it', async () => {
+      seedDeployPage();
+      const { container } = render(<ExtensionToolApp />);
+      await waitForPopupListeners();
+      await act(async () => {
+        fireEvent.click(container.querySelector('button[aria-label="置顶"]')!);
+      });
+      const openedAt = Date.now();
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(openedAt + 1000);
+      invoke.mockClear();
+      try {
+        await act(async () => {
+          eventInternals.emitTo('tauri://blur');
+          await Promise.resolve();
+        });
+      } finally {
+        nowSpy.mockRestore();
+      }
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_escape_shortcut', { enabled: true });
+      expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+
+      await act(async () => {
+        eventInternals.emitTo('extension-tool://escape');
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', {
+          label: 'extension-tool-panel',
+        }),
+      );
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_escape_shortcut', { enabled: false });
+    });
+
+    it('clears the global Escape hot key when the pinned popup regains focus or unpins', async () => {
+      seedDeployPage();
+      const { container } = render(<ExtensionToolApp />);
+      await waitForPopupListeners();
+      await act(async () => {
+        fireEvent.click(container.querySelector('button[aria-label="置顶"]')!);
+      });
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+      invoke.mockClear();
+      try {
+        await act(async () => {
+          eventInternals.emitTo('tauri://blur');
+          await Promise.resolve();
+        });
+      } finally {
+        nowSpy.mockRestore();
+      }
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_escape_shortcut', { enabled: true });
+
+      invoke.mockClear();
+      await act(async () => {
+        eventInternals.emitTo('tauri://focus');
+        await Promise.resolve();
+      });
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_escape_shortcut', { enabled: false });
+
+      invoke.mockClear();
+      await act(async () => {
+        fireEvent.click(container.querySelector('button[aria-label="取消置顶"]')!);
+        await Promise.resolve();
+      });
+      expect(invoke).toHaveBeenCalledWith('extension_tool_set_escape_shortcut', { enabled: false });
+    });
   });
 
   // Payload switch while the window stays mounted (reopen with a different
@@ -403,5 +633,67 @@ describe('ExtensionToolApp', () => {
         enabled: false,
       });
     });
+  });
+});
+
+describe('popup handoff to the main application', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockClear();
+    vi.mocked(emit).mockClear();
+  });
+
+  async function requestMain(payload: ToolPayload) {
+    seedToolPayload(payload);
+    const view = render(<ExtensionToolApp />);
+    fireEvent.click(view.getByRole('button', { name: '在主应用中打开' }));
+    await waitFor(() => expect(emit).toHaveBeenCalledWith('pet://menu-action', expect.objectContaining({
+      extensionId: payload.extensionId, target: 'main', requestId: expect.any(String),
+    })));
+    const call = vi.mocked(emit).mock.calls.find(([event]) => event === 'pet://menu-action')!;
+    const request = call[1] as { requestId: string; pageId?: string };
+    const reply = async (opened: boolean, requestId = request.requestId) => {
+      await act(async () => {
+        eventInternals.emitTo('pet://extension-main-result', { payload: { requestId, opened } });
+      });
+    };
+    return { view, request, reply };
+  }
+
+  it('waits for the matching confirmation and suppresses frontmost-app restoration', async () => {
+    const { request, reply } = await requestMain({
+      kind: 'page', extensionId: 'db', pageId: 'ext:db.table',
+    });
+    expect(request.pageId).toBe('ext:db.table');
+    await reply(true, 'unrelated');
+    expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+    await reply(true);
+    expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', {
+      label: 'extension-tool-panel', restoreFocus: false,
+    });
+  });
+
+  it('keeps the original popup on failure and exposes a retry', async () => {
+    const { view, request, reply } = await requestMain({
+      extensionId: 'demo', entry: 'index.html', mainPageId: 'ext:demo.dashboard',
+    });
+    expect(request.pageId).toBe('ext:demo.dashboard');
+    await reply(false);
+    expect(view.getByRole('alert').textContent).toContain('无法在主应用中打开');
+    expect(view.getByRole('button', { name: '在主应用中打开' })).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+  });
+
+  it('syncs translation input immediately and ignores late success after switching tools', async () => {
+    useTranslationStore.setState({ input: 'fresh draft' });
+    const { view, reply } = await requestMain({ extensionId: 'builtin:translation' });
+    expect(emit).toHaveBeenCalledWith('pet://settings-updated', expect.objectContaining({ input: 'fresh draft' }));
+    act(() => {
+      seedToolPayload({ extensionId: 'builtin:inbox' });
+      window.dispatchEvent(new CustomEvent('extension-tool-open'));
+    });
+    expect(view.queryByRole('button', { name: '在主应用中打开' })).toBeNull();
+    await reply(true);
+    expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+    useTranslationStore.setState({ input: '' });
   });
 });

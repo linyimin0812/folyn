@@ -92,6 +92,12 @@ interface EditorState {
   tabs: FileTab[];
   /** ID of the currently active tab */
   activeTabId: string | null;
+  /** Last active tab per activity panel. Switching panels clears activeTabId
+   *  for panels without tabs (knowledge, sessions, extension panels); this
+   *  remembers the tab each panel had so returning to Files (or any panel
+   *  that owns tabs) restores the file the user was reading instead of
+   *  jumping to the panel's first tab. */
+  lastActiveTabByPanel: Record<string, string>;
   /** Whether a file is currently being loaded */
   isFileLoading: boolean;
 
@@ -125,6 +131,7 @@ export const useEditorStore = create<EditorState>()(
       activePanel: 'files' as ActivityPanel,
       tabs: [],
       activeTabId: null,
+      lastActiveTabByPanel: {},
       isFileLoading: false,
       mruOrder: [],
 
@@ -144,16 +151,32 @@ export const useEditorStore = create<EditorState>()(
       },
 
       setActivePanel: (panel) => {
-        const { activeTabId, activePanel, tabs } = get();
-        const firstTab = tabs.find((tab) => tab.activity === panel);
-        const changesEditor = panel !== activePanel || (firstTab?.id ?? null) !== activeTabId;
+        const { activeTabId, activePanel, tabs, lastActiveTabByPanel } = get();
+        const activeTab = tabs.find((tab) => tab.id === activeTabId);
+        // Keep the current tab when it already belongs to the target panel;
+        // otherwise restore that panel's remembered tab, then its first tab.
+        const rememberedId = lastActiveTabByPanel[panel];
+        const targetId = activeTab?.activity === panel
+          ? activeTab.id
+          : tabs.find((tab) => tab.id === rememberedId && tab.activity === panel)?.id
+            ?? tabs.find((tab) => tab.activity === panel)?.id
+            ?? null;
+        const changesEditor = panel !== activePanel || targetId !== activeTabId;
         runAfterActiveEditorEdit(changesEditor ? activeTabId : null, () => {
           if (get().activeTabId !== activeTabId) return;
           set((state) => {
-            const firstTabOfPanel = state.tabs.find((t) => t.activity === panel);
+            const currentTab = state.tabs.find((tab) => tab.id === state.activeTabId);
+            const remembered = state.lastActiveTabByPanel[panel];
+            const targetTab = currentTab?.activity === panel
+              ? currentTab
+              : state.tabs.find((tab) => tab.id === remembered && tab.activity === panel)
+                ?? state.tabs.find((tab) => tab.activity === panel);
             return {
               activePanel: panel,
-              activeTabId: firstTabOfPanel?.id ?? null,
+              activeTabId: targetTab?.id ?? null,
+              lastActiveTabByPanel: currentTab
+                ? { ...state.lastActiveTabByPanel, [currentTab.activity]: currentTab.id }
+                : state.lastActiveTabByPanel,
             };
           });
         });

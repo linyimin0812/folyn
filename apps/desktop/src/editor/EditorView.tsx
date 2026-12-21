@@ -107,7 +107,8 @@ import { markdownTableExtension } from './extensions/MarkdownTableExtension';
 import { markdownLivePreviewExtension } from './extensions/MarkdownLivePreviewExtension';
 import { commitMarkdownLiveTableCell, markdownLiveTableExtension } from './extensions/MarkdownLiveTableExtension';
 import { markdownLiveBlocksExtension } from './extensions/MarkdownLiveBlocksExtension';
-import { markdownLiveZoomCoords } from './extensions/markdownLiveZoomCoords';
+import { hasMarkdownLiveSource, markdownLiveSourceExtension, setMarkdownLiveSource } from './extensions/markdownLiveSource';
+import { revealRangeForSource } from './extensions/markdownLiveSourceReveal';
 import { escExitExtension } from './extensions/EscExitExtension';
 import { headingFoldExtension } from './extensions/headingFoldExtension';
 import { json as jsonLanguage } from '@codemirror/lang-json';
@@ -196,7 +197,13 @@ function buildMarkdownKeymap(
     link: (v) => {
       const { from, to } = v.state.selection.main;
       const sel = v.state.sliceDoc(from, to) || '链接文本';
-      v.dispatch({ changes: { from, to, insert: `[${sel}](url)` }, selection: { anchor: from + sel.length + 3, head: from + sel.length + 6 } });
+      v.dispatch({
+        changes: { from, to, insert: `[${sel}](url)` },
+        selection: { anchor: from + sel.length + 3, head: from + sel.length + 6 },
+        // The selected placeholder is hidden link-destination source, not
+        // visible label text; live mode must reveal it for typing.
+        userEvent: 'input.format',
+      });
       return true;
     },
   };
@@ -272,6 +279,10 @@ export interface FolynEditorHandle {
   replaceContent: (content: string) => void;
   /** Waits for any active input-method composition before committing a draft. */
   commitPendingEdit?: () => boolean | Promise<boolean>;
+  /** Reveal raw source for a navigation target hidden inside a rendered live
+   *  block (table, fence, container, image or formula). Ordinary selection
+   *  never calls this — only FindBar/navigation jumps do. */
+  revealLiveSource?: (from: number, to: number) => boolean;
 }
 
 interface FolynEditorProps {
@@ -332,16 +343,13 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
     const activeRef = useRef(active);
     activeRef.current = active;
     const liveExtensions = useMemo(() => markdownLive && !readOnly ? [
+      // Keep the insertion caret, but don't chase a drag with a blinking cursor.
+      drawSelection({ drawRangeCursor: false }),
+      markdownLiveSourceExtension,
       markdownLivePreviewExtension(filePath),
       markdownLiveTableExtension,
       markdownLiveBlocksExtension(filePath),
-      // Zoom-aware coords → pos mapping (PRD §13.1): instance-level
-      // posAtCoords overrides that exist ONLY while the live compartment is
-      // assembled (zoom ≠ 1 clicks/selections would land on the wrong line
-      // otherwise). Lives with the other live extensions so switching to
-      // source mode tears the overrides down with the compartment.
-      markdownLiveZoomCoords,
-    ] : [], [filePath, markdownLive, readOnly]);
+    ] : [drawSelection()], [filePath, markdownLive, readOnly]);
     // Live-mode zoom (PRD §12): the live view's scroll container is the CM
     // scroller (view.scrollDOM) — the counterpart of the reading pane's
     // `.prev-body`. Element STATE, not a ref: the scroller only exists after
@@ -461,6 +469,14 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       getView: () => viewRef.current,
       getScrollDOM: () => viewRef.current?.scrollDOM ?? null,
       commitPendingEdit: () => pendingEditRef.current?.commit() ?? true,
+      revealLiveSource: (from: number, to: number) => {
+        const view = viewRef.current;
+        if (!view || !hasMarkdownLiveSource(view.state)) return false;
+        const range = revealRangeForSource(view.state, from, to);
+        if (!range) return false;
+        view.dispatch({ effects: setMarkdownLiveSource.of(range) });
+        return true;
+      },
       replaceContent: (content: string) => {
         const view = viewRef.current;
         if (!view) return;
@@ -723,7 +739,7 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
         }),
         ...(showLineNumbers ? [lineNumbers()] : []),
         highlightActiveLineGutter(),
-        drawSelection(),
+        ...(isMarkdown ? [] : [drawSelection()]),
         history(),
         foldGutter(),
         dropCursor(),

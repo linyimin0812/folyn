@@ -14,6 +14,13 @@ export interface UiCapability extends UiApi {
 }
 
 export function buildExtensionUi(manifest: ExtensionManifest): UiCapability {
+  // Full-page extension popups run in their own JS realm (`extension-tool-panel`):
+  // navStore there is invisible to the user, so "open settings" must hop to the
+  // main window through the same pet://menu-action channel other secondary
+  // windows use (TranslationPanel embedded / VoiceOrbApp).
+  const inExtensionPopup = () =>
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('is-extension-tool-window');
   let badge = 0;
   const applyBadge = () => {
     for (const page of manifest.contributes?.pages ?? []) {
@@ -38,6 +45,12 @@ export function buildExtensionUi(manifest: ExtensionManifest): UiCapability {
       await openUrl(parsed.href);
     },
     openSettings() {
+      if (inExtensionPopup()) {
+        void import('@tauri-apps/api/event')
+          .then(({ emit }) => emit('pet://menu-action', { action: 'open-ai-settings' }))
+          .catch(() => {});
+        return;
+      }
       const nav = useNavStore.getState();
       nav.setSettingsTab('models');
       nav.setCurrentPage('settings');

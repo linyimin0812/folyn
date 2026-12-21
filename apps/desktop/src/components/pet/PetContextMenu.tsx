@@ -57,11 +57,9 @@ import { isTauri } from '@/utils/platform';
  * is routed by `routePetMenuAction` in the MAIN window, which sets
  * `currentPage='settings'` + `settingsTab='ai'` and focuses main.
  *
- * `open-extension-tool` is dispatched by the pet-panel search when the user
- * picks an installed extension result — the MAIN window resolves the extension's
- * registered `extension.openTool.<extensionId>.<toolId>` command and opens its
- * tool window (popup); extensions without a window tool fall back to the
- * Extensions settings tab.
+ * `open-extension-tool` asks the main window to resolve an extension
+ * destination against registered tools and pages. Popup title bars also
+ * supply a request ID so they can wait for navigation to succeed.
  */
 export type PetMenuAction =
   | 'show-main'
@@ -79,12 +77,21 @@ export type PetMenuAction =
   | 'open-extensions-settings'
   | 'open-extension-tool';
 
+export type ExtensionOpenTarget = 'popup' | 'main';
+
+export interface ExtensionOpenOptions {
+  target?: ExtensionOpenTarget;
+  /** An existing popup asks to open its exact page and waits for confirmation. */
+  pageId?: string;
+  requestId?: string;
+}
+
 /** Payload for `pet://menu-action` events. `set-pet-size` carries the size
  *  level, `set-pet-opacity` the opacity level, `toggle-pet-click-through`
  *  the next bool, `run-command` the command id to run in the main window,
- *  `open-extension-tool` the extension id whose tool window should open; all other
+ *  `open-extension-tool` the extension id and destination options; all other
  *  actions use only `action`. */
-export interface PetMenuActionPayload {
+export interface PetMenuActionPayload extends ExtensionOpenOptions {
   action: PetMenuAction;
   size?: '50' | '75' | '100' | '125' | '150';
   opacity?: '25' | '50' | '75' | '100';

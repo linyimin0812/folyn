@@ -1,8 +1,11 @@
 mod file_commands;
 mod webview_commands;
+#[cfg(target_os = "macos")]
+mod webview_macos;
 mod project_commands;
 mod pet_common;
 mod pet_menu;
+pub mod pet_apps;
 mod pet_panel;
 mod pet_bubble;
 mod pet_corner;
@@ -12,6 +15,7 @@ mod browser_commands;
 mod clipboard_commands;
 mod window_commands;
 mod dialog_commands;
+mod drag_commands;
 
 pub use file_commands::*;
 pub use project_commands::*;
@@ -27,3 +31,4 @@ pub use browser_commands::*;
 pub use clipboard_commands::*;
 pub use window_commands::*;
 pub use dialog_commands::*;
+pub use drag_commands::*;

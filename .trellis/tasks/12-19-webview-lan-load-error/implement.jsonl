@@ -1,0 +1,3 @@
+{"file":".trellis/spec/desktop/frontend/i18n-guidelines.md","reason":"Localized error states"}
+{"file":".trellis/spec/desktop/backend/quality-guidelines.md","reason":"Webview lifecycle"}
+{"file":".trellis/spec/desktop/frontend/quality-guidelines.md","reason":"Async effects and cleanup"}

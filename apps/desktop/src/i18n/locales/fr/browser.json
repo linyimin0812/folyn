@@ -15,5 +15,14 @@
   "fillFailed": "Échec du remplissage :",
   "copied": "Copié dans le presse-papiers",
   "copyFailed": "Échec de la copie",
-  "navigateFailed": "Échec de la navigation"
+  "navigateFailed": "Échec de la navigation",
+  "importCookiesHint": "Importez vos cookies dans le navigateur intégré",
+  "syncingChrome": "Importation…",
+  "syncChromeDone": "{{count}} cookies importés depuis Chrome",
+  "syncChromeFailed": "Échec de l’importation des cookies de Chrome : {{error}}",
+  "tlsTitle": "Connexion sécurisée impossible",
+  "tlsHint": "Le certificat du site n’a pas pu être vérifié. Vérifiez l’adresse et si le système reconnaît le certificat du serveur.",
+  "timeoutTitle": "Délai de chargement dépassé",
+  "timeoutHint": "Le site n’a pas répondu à temps. Vérifiez la connexion et réessayez.",
+  "loadFailed": "Impossible de charger la page. Réessayez."
 }

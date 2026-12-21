@@ -1,5 +1,6 @@
 /**
- * ExtensionToolApp — the sandbox extension tool popup, pet-panel style.
+ * ExtensionToolApp — the extension popup, pet-panel style: sandboxed tool
+ * windows, builtin tool hosts, and full-page extension pages.
  *
  * Hosts the `extension-tool-panel` window (statically declared in
  * tauri.conf.json, converted to an NSPanel at setup — the same machinery as
@@ -13,9 +14,14 @@
  *    `builtin:inbox` (PRD 09-19-inbox-command-popup): React content instead
  *    of an iframe — `TranslationToolHost` / `InboxToolHost` mirror the stores
  *    these realms need (providers, file tree, locale) and render the embedded
- *    panels. The builtin payloads still flow
- *    through the same `extension-tool://open` event / get_last_extension_tool
- *    fallback; all chrome + window behaviors stay shared below;
+ *    panels. The builtin payloads still flow through the same eval /
+ *    get_last_extension_tool fallback; all chrome + window behaviors stay
+ *    shared below;
+ *  - for `kind: "page"` (pet-panel search → page-contributing extension with
+ *    no window tool, e.g. 数据库): `ExtensionPageHost` activates that trusted
+ *    extension in this realm and renders its full `contributes.pages[]` page
+ *    body. The page owns the area below the popup titlebar; the pet search
+ *    path no longer switches the main window to the extension page;
  *  - otherwise an `<iframe sandbox="allow-scripts">` loading the extension's
  *    tool entry from `folyn-extension://localhost/<ext>/<entry>` — the same
  *    origin-isolated scheme the dynamic tool windows used, so the
@@ -42,8 +48,12 @@
  *  - close (×): `hide_extension_tool_window` — never destroyed, reopen
  *    re-surfaces the same window (pet-panel lifecycle); leaves fullscreen
  *    first so the next show is a normal window;
- *  - Esc: two-step — in fullscreen it leaves fullscreen, otherwise it hides
- *    the popup. Keyboard reaches this webview only while Folyn is the active
+ *  - Esc: for tool/builtin payloads, two-step — in fullscreen it leaves
+ *    fullscreen, otherwise it hides the popup. For a full-page payload the
+ *    page's own Esc interactions win first (editable fields + open
+ *    dialog/menu/listbox overlays never dismiss the popup; otherwise the
+ *    popup dismisses only after the event was not `preventDefault`ed).
+ *    Keyboard reaches this webview only while Folyn is the active
  *    app (macOS routing) — the surface's polite activation covers the
  *    opened-from-panel path. If focus is inside the sandboxed iframe the
  *    keystroke stays there; clicking the titlebar re-arms it.
@@ -76,7 +86,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Pin, PinOff, Square, Copy } from 'lucide-react';
+import { X, Pin, PinOff, Square, Copy, ExternalLink } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '@/utils/platform';
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
@@ -84,19 +94,35 @@ import { useTheme } from '@/hooks/useTheme';
 import { extensionAssetUrl } from '@/services/extension-host/extensionUrl';
 import { TranslationToolHost } from '@/components/translation/TranslationToolHost';
 import { InboxToolHost } from './InboxToolHost';
+import { openPopupInMain } from './openPopupInMain';
+import { ExtensionPageHost } from './ExtensionPageHost';
 
 /** Payload of the `extension-tool://open` event (Rust → this window). */
 interface ExtensionToolOpenPayload {
+  /** `page` = full-page extension popup (pet search → page-contributing
+   *  extension); absent/`tool` = the original extension tool popup. */
+  kind?: 'tool' | 'page';
   extensionId: string;
-  toolId: string;
-  entry: string;
-  title: string;
+  /** Tool payload fields (absent for a page payload). */
+  toolId?: string;
+  entry?: string;
+  title?: string;
+  /** Full nav id of a page contribution, e.g. `ext:folyn-database.database`. */
+  pageId?: string;
+  /** Registered main page for a separate window tool from the same extension. */
+  mainPageId?: string;
   /** Code-dir change fingerprint (name+size+mtime fold, Rust-side). Keys
    *  the sandboxed iframe: unchanged → re-surface the running page (state
    *  kept, no flicker); changed (re-install / update) → iframe remounts and
    *  the new code loads. Without it the hide-not-destroy lifecycle replays
    *  stale code forever. */
   fingerprint?: string;
+}
+
+function isPagePayload(
+  payload: ExtensionToolOpenPayload | null,
+): payload is ExtensionToolOpenPayload & { kind: 'page'; pageId: string } {
+  return payload?.kind === 'page' && typeof payload.pageId === 'string' && payload.pageId.length > 0;
 }
 
 const PANEL_LABEL = 'extension-tool-panel';
@@ -107,6 +133,18 @@ const PANEL_LABEL = 'extension-tool-panel';
  *  events that would instantly dismiss the just-opened popup (the "chip
  *  click opens nothing" bug). Real user blurs land well after. */
 const OPEN_GRACE_MS = 300;
+
+/** Toggle the global Escape hot key used while a pinned popup is blurred.
+ *  macOS routes keydown only to the active app, so an unfocused pinned popup
+ *  cannot receive a DOM Escape; the Rust command registers a Carbon hot key
+ *  instead. Focused popups keep normal DOM Escape handling (page inputs and
+ *  menus win). */
+function setEscapeShortcut(enabled: boolean): void {
+  if (!isTauri()) return;
+  void invoke('extension_tool_set_escape_shortcut', { enabled }).catch((err: unknown) => {
+    console.warn('[extension-tool] escape shortcut toggle failed:', err);
+  });
+}
 
 /** Built-in tool ids whose payload renders React content inside this popup
  *  instead of the origin-isolated sandbox iframe — the translation popup
@@ -139,10 +177,14 @@ export function ExtensionToolApp() {
   // another app) land well after this window. Set to Date.now() on every
   // tool payload arrival (handler / pre-mount global / fetch fallback).
   const openedAtRef = useRef(0);
+  const handoff = useRef<ExtensionToolOpenPayload | null>(null);
+  const [handoffError, setHandoffError] = useState(false);
   // Stamp the open time on every tool payload arrival — the blur listener
   // (below) reads this to skip blur events within OPEN_GRACE_MS.
   const markOpened = useCallback(() => {
     openedAtRef.current = Date.now();
+    handoff.current = null;
+    setHandoffError(false);
   }, []);
 
   // True fullscreen (fills the CURRENT display, above the menu bar) — owned
@@ -154,6 +196,8 @@ export function ExtensionToolApp() {
   // read fresh values.
   const [isFullscreen, setIsFullscreen] = useState(false);
   const isFullscreenRef = useRef(false);
+  const isPageRef = useRef(false);
+  isPageRef.current = isPagePayload(tool);
 
   /** Leave fullscreen if (and only if) we are in it. The Rust side restores
    *  the saved frame/level/presentationOptions, so calling it when windowed
@@ -240,6 +284,7 @@ export function ExtensionToolApp() {
   useEffect(() => {
     if (!isTauri()) return undefined;
     let cancelled = false;
+    let receivedPayload = false;
     // The tool payload arrives via Rust `webview.eval` — a DOM CustomEvent
     // with the payload on `window.__extensionToolOpen`. Handle both
     // orderings: the eval can land before this mount (read the global
@@ -249,6 +294,7 @@ export function ExtensionToolApp() {
        '__extensionToolOpen'
      ] as ExtensionToolOpenPayload | undefined;
      if (p) {
+        receivedPayload = true;
         // Switching to another tool drops the popup out of true fullscreen
         // first — the next show must be a normal window (R3).
         void exitFullscreen();
@@ -262,6 +308,7 @@ export function ExtensionToolApp() {
      '__extensionToolOpen'
      ] as ExtensionToolOpenPayload | undefined;
    if (pre) {
+      receivedPayload = true;
       markOpened();
       setTool(pre);
    }
@@ -272,7 +319,7 @@ export function ExtensionToolApp() {
        const last = await invoke<ExtensionToolOpenPayload | null>(
          'get_last_extension_tool',
        );
-       if (!cancelled && last) {
+       if (!cancelled && !receivedPayload && last) {
           markOpened();
           setTool((prev) => prev ?? last);
        }
@@ -294,12 +341,18 @@ export function ExtensionToolApp() {
    };
   }, [markOpened, exitFullscreen]);
 
-  const close = useCallback(async () => {
+  const close = useCallback(async (restoreFocus = true) => {
     if (!isTauri()) return;
+    // A pinned popup's global Escape hot key must not outlive the popup.
+    setEscapeShortcut(false);
     // Leave true fullscreen first so the next open is a normal window and
     // no elevated (above-menu-bar) window survives the hide.
     await exitFullscreen();
-    await invoke('hide_extension_tool_window', { label: PANEL_LABEL }).catch(
+    if (restoreFocus) handoff.current = null;
+    await invoke('hide_extension_tool_window', {
+      label: PANEL_LABEL,
+      ...(!restoreFocus && { restoreFocus: false }),
+    }).catch(
       (err: unknown) => {
         console.warn('[extension-tool] hide failed:', err);
       },
@@ -310,6 +363,7 @@ export function ExtensionToolApp() {
     const next = !isPinnedRef.current;
     isPinnedRef.current = next;
     setIsPinned(next);
+    if (!next) setEscapeShortcut(false);
   }, []);
 
   // Unpinned blur-auto-hide: a user click on another app resigns key →
@@ -326,6 +380,9 @@ export function ExtensionToolApp() {
         const { listen } = await import('@tauri-apps/api/event');
         const target = { target: { kind: 'Window' as const, label: PANEL_LABEL } };
        const un = await listen('tauri://blur', () => {
+          // Focusing the main window is part of the handoff. Only its
+          // confirmation may hide this popup, without restoring another app.
+          if (handoff.current) return;
           // Skip blur events within the grace window after an open —
           // the surface's polite app activation + the iframe's onLoad
           // focus re-assert fire spurious blurs that would instantly
@@ -335,6 +392,9 @@ export function ExtensionToolApp() {
           if (!isPinnedRef.current) {
             void close();
           } else {
+            // Pinned and unfocused: register a global Escape hot key so Esc
+            // still closes the floating popup while another app is active.
+            setEscapeShortcut(true);
             // Pinned: no auto-hide, but the same dialog must not be covered
             // — leave true fullscreen (an above-menu-bar window would sit
             // above the dialog) and drop below it while it runs (restore on
@@ -349,6 +409,8 @@ export function ExtensionToolApp() {
         // just ended, or any re-focus): float back to the Dock level.
         // Idempotent when the level was never lowered.
         const unFocusLocal = await listen('tauri://focus', () => {
+          // Back in focus: DOM Escape handling owns the key again.
+          setEscapeShortcut(false);
           // Never re-assert the Dock level while in TRUE fullscreen — the
           // Rust command deliberately raised the window above the menu bar,
           // and the Dock level would let the menu bar/Dock back over it.
@@ -367,6 +429,36 @@ export function ExtensionToolApp() {
       disposed = true;
       unBlur?.();
       unFocus?.();
+      setEscapeShortcut(false);
+    };
+  }, [close, exitFullscreen]);
+
+  // Global Escape from the pinned-but-unfocused hot key (registered on blur
+  // above). Mirrors the DOM handler's dismiss path: true fullscreen leaves
+  // fullscreen first, everything else closes the popup.
+  useEffect(() => {
+    if (!isTauri()) return undefined;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event');
+        const un = await listen('extension-tool://escape', () => {
+          if (isFullscreenRef.current) {
+            void exitFullscreen();
+          } else {
+            void close();
+          }
+        });
+        if (cancelled) un();
+        else unlisten = un;
+      } catch (err) {
+        console.warn('[extension-tool] escape listener failed:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
     };
   }, [close, exitFullscreen]);
 
@@ -376,6 +468,36 @@ export function ExtensionToolApp() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isPageRef.current) {
+          // A full-page extension has its own Esc interactions (menus,
+          // dialogs, filters, inline editors). If the key was pressed inside
+          // an editable field or while a page overlay is open, the first Esc
+          // belongs to the page — never dismiss the popup out from under a
+          // closing menu. Otherwise let the page's handlers run first and
+          // only dismiss when nothing claimed the key (handlers that call
+          // preventDefault, e.g. CodeMirror completion).
+          const target = e.target instanceof Element ? e.target : null;
+          const inEditable = Boolean(
+            target?.closest(
+              'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+            ),
+          );
+          const overlayOpen = Boolean(
+            document.querySelector(
+              '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-modal="true"]',
+            ),
+          );
+          if (inEditable || overlayOpen) return;
+          window.setTimeout(() => {
+            if (e.defaultPrevented) return;
+            if (isFullscreenRef.current) {
+              void exitFullscreen();
+            } else {
+              void close();
+            }
+          }, 0);
+          return;
+        }
         e.preventDefault();
         if (isFullscreenRef.current) {
           void exitFullscreen();
@@ -454,7 +576,27 @@ export function ExtensionToolApp() {
   // gets blocked). Only third-party tools load an iframe — the builtin
   // popups (translation, inbox) render React content (TranslationToolHost /
   // InboxToolHost), so src stays undefined there.
-  const iframeSrc = tool && !isBuiltinToolId(tool.extensionId)
+  const pagePayload = isPagePayload(tool) ? tool : null;
+  const mainPageId = pagePayload?.pageId ?? tool?.mainPageId;
+  const translation = tool?.extensionId === 'builtin:translation';
+  const openMain = async () => {
+    if (!tool || handoff.current) return;
+    handoff.current = tool;
+    setHandoffError(false);
+    try {
+      const opened = await openPopupInMain(tool.extensionId, mainPageId);
+      // A newer payload may already own the shared window.
+      if (handoff.current !== tool) return;
+      if (opened) await close(false);
+      else setHandoffError(true);
+    } catch (err) {
+      if (handoff.current === tool) setHandoffError(true);
+      console.warn('[extension-tool] Main window handoff failed', err);
+    } finally {
+      if (handoff.current === tool) handoff.current = null;
+    }
+  };
+  const iframeSrc = tool && !pagePayload && !isBuiltinToolId(tool.extensionId) && tool.entry
     ? extensionAssetUrl(tool.extensionId, tool.entry)
     : undefined;
 
@@ -473,6 +615,18 @@ export function ExtensionToolApp() {
           className="ext-tool-controls"
           onPointerDown={suppressDrag}
         >
+          {handoffError && <span role="alert">{t('pet:extensionTool.mainFailed')}</span>}
+          {(translation || mainPageId) && (
+            <button
+              type="button"
+              className="ext-tool-ctrl"
+              aria-label={t('pet:extensionTool.openMain')}
+              title={translation ? t('pet:extensionTool.openMain') : t('pet:extensionTool.openSeparate')}
+              onClick={() => void openMain()}
+            >
+              <ExternalLink size={14} />
+            </button>
+          )}
           <button
             type="button"
             className={`ext-tool-ctrl${isPinned ? ' is-active' : ''}`}
@@ -512,7 +666,15 @@ export function ExtensionToolApp() {
           </button>
         </div>
       </div>
-      {tool?.extensionId === 'builtin:translation' ? (
+      {pagePayload ? (
+        <ExtensionPageHost
+          key={`${pagePayload.extensionId}:${pagePayload.pageId}`}
+          extensionId={pagePayload.extensionId}
+          pageId={pagePayload.pageId}
+          title={pagePayload.title ?? pagePayload.extensionId}
+          onClose={() => { void close(); }}
+        />
+      ) : tool?.extensionId === 'builtin:translation' ? (
         <TranslationToolHost />
       ) : tool?.extensionId === 'builtin:inbox' ? (
         <InboxToolHost />

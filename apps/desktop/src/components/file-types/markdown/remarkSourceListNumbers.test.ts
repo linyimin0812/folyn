@@ -42,6 +42,27 @@ describe('remarkSourceListNumbers', () => {
     expect(html).toContain('<li value="3" data-struck-list-item=""><del>实现一个<strong>知识库</strong>的插件</del></li>');
   });
 
+  it.each(['-', '*', '+'])('handles standalone and continued struck %s bullets', (marker) => {
+    const html = render(`~~${marker} First~~\r\n${marker} Next\r\n~~${marker} Last~~  `);
+    expect(liValues(html)).toEqual([null, null, null]);
+    expect(html).toContain('<li data-struck-list-item=""><del>First</del></li>');
+    expect(html).toContain('<li data-struck-list-item=""><del>Last</del></li>');
+  });
+
+  it('preserves real headings, partial deletions, rules and literal bullets in code', () => {
+    const html = render([
+      '标题', '-', '', '~~- 标题~~', '---', '', '标题', '~~- 说明~~', '-', '',
+      '正文 ~~- 部分~~', '~~- 开头~~ 和 ~~结尾~~', '', '---', '',
+      '```md', '~~- 代码~~', '-', '```',
+    ].join('\n'));
+    expect(liValues(html)).toEqual([]);
+    expect(html.match(/<h2>/g)).toHaveLength(3);
+    expect(html).toContain('<del>- 部分</del>');
+    expect(html).toContain('<del>- 开头</del> 和 <del>结尾</del>');
+    expect(html).toContain('<hr');
+    expect(html).toContain('~~- 代码~~');
+  });
+
   it('preserves indented continuations, inline deletion, and code fences', () => {
     const html = render('1. A\n   ~~2. Indented prose~~\n~~3. Deleted prefix~~ and more\n\n```md\n~~4. Code~~\n```');
     expect(liValues(html)).toEqual(['1']);

@@ -19,6 +19,7 @@
 
 import { create } from 'zustand';
 import { isTauri } from '@/utils/platform';
+import { useExtensionPageStore } from '@/store/extensionPageStore';
 import { usePetStore } from '@/store/petStore';
 import type { ToolContribution } from '@folyn/extension-host';
 
@@ -75,6 +76,9 @@ export const useToolWindowStore = create<ToolWindowState>((set, get) => ({
     try {
       label = await invoke<string>('open_extension_tool_window', {
         extensionId,
+        mainPageId: useExtensionPageStore.getState().pages.find(
+          (page) => page.id.startsWith(`ext:${extensionId}.`),
+        )?.id,
         toolId: tool.id,
         entry: tool.entry,
         title,

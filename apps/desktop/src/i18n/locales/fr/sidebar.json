@@ -163,7 +163,8 @@
     "failed": "Échec du chargement du panneau"
   },
   "dragDrop": {
-    "itemsCount": "{{count}} élément(s)"
+    "itemsCount": "{{count}} élément(s)",
+    "dragOutFailed": "Impossible de glisser le fichier"
   },
   "info": {
     "title": "Informations",

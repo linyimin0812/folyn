@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/desktop/frontend/file-type-editors.md", "reason": "Check split mode and mode preference behavior against the documented view-mode contract"}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "Check persisted selector/order state and store usage"}

@@ -128,8 +128,13 @@ function toUiState(s: string | undefined): ExtensionUiState {
   }
 }
 
+export type ExtensionOpenMode = 'main' | 'popup' | 'both';
+
 /** Display-facing row: the on-disk entry + the host's runtime state. */
+
 export interface ExtensionRow {
+  /** Declared launch destinations. Only trusted extensions can register pages. */
+  openMode?: ExtensionOpenMode;
   entry: ExtensionEntry;
   state: ExtensionUiState;
   /** Present when `state === 'failed'`, for diagnostics. */
@@ -336,6 +341,7 @@ async function fetchRows(): Promise<ExtensionRow[]> {
       let icon: string | undefined;
       let description: string | undefined;
       let contributesContainers: number | undefined;
+      let openMode: ExtensionOpenMode | undefined;
       try {
         const manifestText = await invoke<string>('read_extension_file', {
           id: entry.id,
@@ -344,8 +350,22 @@ async function fetchRows(): Promise<ExtensionRow[]> {
         const manifest = JSON.parse(manifestText) as {
           icon?: string;
           description?: string;
-          contributes?: Record<string, Array<{ icon?: string; description?: string }>>;
+          contributes?: Record<string, Array<{
+            icon?: string;
+            description?: string;
+            window?: boolean;
+            popup?: boolean;
+          }>>;
         };
+        const pages = manifest.contributes?.pages;
+        const tools = manifest.contributes?.tools;
+        const mainPages = entry.tier === 'trusted' && entry.trusted && Array.isArray(pages)
+          ? pages.filter((page) => page.icon?.trim())
+          : [];
+        const popup = (Array.isArray(tools) && tools.some((tool) => tool.window === true))
+          || mainPages.some((page) => page.popup === true);
+        if (mainPages.length) openMode = popup ? 'both' : 'main';
+        else if (popup) openMode = 'popup';
         icon = resolveManifestIcon(manifest);
         description = manifest.description
           ?? (Array.isArray(manifest.contributes?.containers)
@@ -364,7 +384,7 @@ async function fetchRows(): Promise<ExtensionRow[]> {
       } catch {
         // manifest read failed — leave icon/description/contributes undefined
       }
-      return { entry, state, error, icon, description, contributesContainers };
+      return { entry, state, error, icon, description, contributesContainers, openMode };
     }),
   );
   // Registry order is oldest installation first; keep built-ins ahead of newest-first external rows.
@@ -416,6 +436,8 @@ function parsePermissionLines(manifest: {
     if (perms.fs) out.push('文件读写（受限于插件数据目录）');
     const origins = declaredList(perms.http, 'origins');
     if (origins.length > 0) out.push(`网络请求：${origins.join('、')}`);
+    const netHosts = declaredList(perms.net, 'hosts');
+    if (netHosts.length > 0) out.push(`原始网络连接：${netHosts.join('、')}`);
     const programs = declaredList(perms.exec, 'programs');
     if (programs.length > 0) out.push(`运行本机程序：${programs.join('、')}`);
     const system = perms.system as { frontWindow?: unknown } | undefined;
@@ -423,6 +445,7 @@ function parsePermissionLines(manifest: {
     const web = perms.web as { fetch?: unknown; render?: unknown } | undefined;
     if (web?.fetch === true) out.push('访问任意公开网站（不含内网和本机地址）');
     if (web?.render === true) out.push('在独立的隐私浏览器中打开公开网页并读取其内容');
+    if (perms.terminal === true) out.push('打开交互式终端会话（可运行任意命令）');
     if (perms.clipboard) out.push('剪贴板读写');
     if (perms.dialog) out.push('文件对话框');
     if (perms.window) out.push('打开工具窗口');

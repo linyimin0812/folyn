@@ -39,6 +39,7 @@ vi.mock('@/services/providers/catalog', () => ({
     { id: 'openai' },
     ...Object.keys(customerProviders).map((id) => ({ id })),
   ],
+  providerAvatarChar: () => 'A',
   providerDisplayName: (e: { id: string }) => `Label:${e.id}`,
 }));
 vi.mock('@/services/providers/icon', () => ({ providerIconUrl: () => undefined }));
@@ -654,13 +655,13 @@ describe('dispatchExtensionRpc / ai:chat', () => {
     const manifest = sandboxManifest();
     storageGetMock.mockResolvedValue({ hello: 1 });
     const v = await dispatchExtensionRpc(
-      manifest, 'demo', 'storage:get', { key: 'ai-assistant:messages' }, async (p) => p,
+      manifest, manifest.id, 'storage:get', { key: 'ai-assistant:messages' }, async (p) => p,
     );
     expect(v).toEqual({ hello: 1 });
     expect(storageGetMock).toHaveBeenCalledWith('ext:demo-extension:ai-assistant:messages');
 
     await dispatchExtensionRpc(
-      manifest, 'demo', 'storage:set', { key: 'pair', value: { provider: 'openai' } }, async (p) => p,
+      manifest, manifest.id, 'storage:set', { key: 'pair', value: { provider: 'openai' } }, async (p) => p,
     );
     expect(storageSetMock).toHaveBeenCalledWith('ext:demo-extension:pair', { provider: 'openai' });
   });
@@ -668,17 +669,21 @@ describe('dispatchExtensionRpc / ai:chat', () => {
   it('storage RPC validates params and treats a missing value as null', async () => {
     const manifest = sandboxManifest();
     await expect(
-      dispatchExtensionRpc(manifest, 'demo', 'storage:get', {}, async (p) => p),
+      dispatchExtensionRpc(manifest, manifest.id, 'storage:get', {}, async (p) => p),
     ).rejects.toThrow(/storage:get requires/);
     await dispatchExtensionRpc(
-      manifest, 'demo', 'storage:set', { key: 'k' }, async (p) => p,
+      manifest, manifest.id, 'storage:set', { key: 'k' }, async (p) => p,
     );
     expect(storageSetMock).toHaveBeenCalledWith('ext:demo-extension:k', null);
   });
 
-  it('ai:chat-poll surfaces the job error from runRigChat rejection', async () => {
+  it.each([
+    { failure: new Error('boom'), message: 'boom' },
+    { failure: { category: 'io', detail: 'connection reset' }, message: 'connection reset' },
+    { failure: { metadata: 'private' }, message: 'AI request failed without error details' },
+  ])('ai:chat-poll surfaces the job error $message', async ({ failure, message }) => {
     const manifest = sandboxManifest({ permissions: { ai: { chat: true } } });
-    runRigChatMock.mockRejectedValue(new Error('boom'));
+    runRigChatMock.mockRejectedValue(failure);
     const result = await dispatchExtensionRpc(
       manifest, 'demo', 'ai:chat',
       { sessionId: 's', prompt: 'p' },
@@ -689,7 +694,23 @@ describe('dispatchExtensionRpc / ai:chat', () => {
     const poll = await dispatchExtensionRpc(
       manifest, 'demo', 'ai:chat-poll', { jobId }, async (p) => p,
     );
-    expect(poll).toEqual({ done: true, error: 'boom', text: '', thinking: '' });
+    expect(poll).toEqual({ done: true, error: message, text: '', thinking: '' });
+  });
+
+  it('preserves the streamed provider error when the chat also rejects', async () => {
+    const manifest = sandboxManifest({ permissions: { ai: { chat: true } } });
+    runRigChatMock.mockImplementation(async (p: { onEvent: (e: { type: string; content: string }) => void }) => {
+      p.onEvent({ type: 'error', content: 'HTTP 503: service unavailable' });
+      throw { category: 'internal', detail: 'chat failed' };
+    });
+    const job = await dispatchExtensionRpc(
+      manifest, 'demo', 'ai:chat', { sessionId: 's', prompt: 'p' }, async (p) => p,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    const poll = await dispatchExtensionRpc(
+      manifest, 'demo', 'ai:chat-poll', job, async (p) => p,
+    );
+    expect(poll).toMatchObject({ done: true, error: 'HTTP 503: service unavailable' });
   });
 
   it('rejects when no pair is configured', async () => {
@@ -859,6 +880,20 @@ describe('dispatchExtensionRpc / ai:pairs', () => {
       { provider: 'openai', model: 'gpt-b', label: 'Label:openai' },
       { provider: 'custom', model: 'c-1', label: 'Label:custom' },
     ]);
+  });
+
+  it('renders the shared selector with escaped labels and matching pair indices', async () => {
+    const manifest = sandboxManifest({ permissions: { ai: { chat: true } } });
+    aiConfigGetMock().providerSettings.anthropic.selectedModelIds = ['sonnet', '<img onerror="x">'];
+    const result = await dispatchExtensionRpc(
+      manifest, 'demo', 'ai:pairs', { includeSelector: true }, async (p) => p,
+    ) as { pairs: { model: string }[]; panel: string };
+    expect(result.pairs[1].model).toBe('<img onerror="x">');
+    expect(result.panel).toContain('role="listbox"');
+    expect(result.panel).toContain('data-index="1"');
+    expect(result.panel).toContain('&lt;img');
+    expect(result.panel).not.toContain('<img');
+    expect(JSON.stringify(result)).not.toContain('sk-test');
   });
 
   it('skips disabled providers and providers without selected models', async () => {

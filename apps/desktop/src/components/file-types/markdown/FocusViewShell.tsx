@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
@@ -37,19 +37,25 @@ export function FocusViewShell({
 }: FocusViewShellProps) {
   const active = usePreviewActive();
   const overlayRef = useRef<HTMLDivElement>(null);
-  const restoreRef = useRef<HTMLElement | null>(null);
 
-  // Restore keyboard focus to the pre-overlay element on unmount.
-  useEffect(() => {
-    restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => { restoreRef.current?.focus?.(); };
-  }, []);
+  // Keep keyboard scrolling inside the overlay. Never scroll the source
+  // pane when returning to a toolbar that may no longer be in view.
+  useLayoutEffect(() => {
+    if (!active) return;
+    const previous = document.activeElement;
+    const scrollport = overlayRef.current?.querySelector<HTMLElement>('.md-focus-table-body > .md-table-wrap');
+    scrollport?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [active]);
 
   // Esc closes — capture + stopImmediatePropagation so window-level Esc
   // handlers registered earlier (presentation exit etc.) don't also fire.
   // PresentationOverlay additionally skips while `.md-code-focus-overlay`
   // is in the DOM, so both orderings resolve the same way.
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
@@ -58,7 +64,7 @@ export function FocusViewShell({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, [active, onClose]);
 
   // Wheel outside the scrollable body must not scroll the page behind the
   // overlay; .md-code-focus-body carries overscroll-behavior: contain for its
@@ -74,7 +80,7 @@ export function FocusViewShell({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [active]);
 
   // Hidden pane → no portal. The owner component (and its focus state) stays
   // mounted in the parked pane; returning to the tab re-renders the overlay.

@@ -33,6 +33,7 @@ aside button[data-tip]::after { bottom: auto; top: 100%; margin-bottom: 0; margi
   transition: color .15s;
   border: none; background: transparent;
 }
+.activity-icon.dragging { opacity: .35; }
 .activity-icon:hover { color: var(--t1); }
 .activity-icon.active { color: var(--acc); }
 .activity-icon.active::before {
@@ -306,6 +307,10 @@ html.is-resizing::after { content: ''; position: fixed; inset: 0; z-index: 99999
 .cm-wrapper .cm-activeLine { background: transparent !important; }
 .cm-wrapper .cm-selectionBackground { background: var(--rd-sel, #b3d4fc) !important; }
 [data-theme="dark"] .cm-wrapper .cm-selectionBackground { background: var(--rd-sel, #3a5da8) !important; }
+/* Inactive selection recedes by tone only — no geometry changes on blur. */
+.cm-wrapper .cm-markdown-live:not(.cm-focused) .cm-selectionBackground {
+  background: color-mix(in srgb, var(--rd-sel) 58%, transparent) !important;
+}
 /* ⌘F match mirror (FindBar → findMarksField decorations): all matches tinted
    with the accent, the current one stronger + outlined. Browsers give a
    mark decoration a subtle dark tint by default; explicit colors keep light/
@@ -1288,4 +1293,3 @@ mjx-container svg {
   --markmap-code-bg: #1a1b26;
   --markmap-code-color: #ddd;
 }
-

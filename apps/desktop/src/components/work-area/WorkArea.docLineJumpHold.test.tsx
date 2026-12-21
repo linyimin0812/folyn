@@ -57,7 +57,7 @@ vi.mock('@/editor/EditorView', async () => {
     }),
   };
 });
-vi.mock('../file-types/web/WebViewer', () => ({ getWebviewLabels: () => [] }));
+vi.mock('../file-types/web/WebViewer', () => ({ hideAllWebviews: vi.fn() }));
 vi.mock('../file-types/excalidraw/ExcalidrawPreview', () => ({ ExcalidrawPreview: () => null }));
 // MarkdownPreview's graph (CodeBlockWrapper) reads the AI config; keep the
 // store out of the jsdom load (same mock every markdown preview test uses).

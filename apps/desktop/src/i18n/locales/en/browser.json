@@ -15,5 +15,14 @@
   "fillFailed": "Fill failed:",
   "copied": "Copied to clipboard",
   "copyFailed": "Copy failed",
-  "navigateFailed": "Navigation failed"
+  "navigateFailed": "Navigation failed",
+  "importCookiesHint": "Import your cookies into the built-in browser",
+  "syncingChrome": "Importing…",
+  "syncChromeDone": "Imported {{count}} cookies from Chrome",
+  "syncChromeFailed": "Failed to import Chrome cookies: {{error}}",
+  "tlsTitle": "Couldn’t establish a secure connection",
+  "tlsHint": "The site’s certificate could not be verified. Check the address and whether your system trusts the server certificate.",
+  "timeoutTitle": "Page load timed out",
+  "timeoutHint": "The site did not respond in time. Check your connection and try again.",
+  "loadFailed": "The page failed to load. Try again."
 }

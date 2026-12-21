@@ -6,7 +6,6 @@ import { debounce } from '@/utils/debounce';
 import { MarkmapCanvas } from '../file-types/markmap/MarkmapCanvas';
 import { resolveAssetBase } from '../file-types/previewPath';
 import { usePreviewZoom } from '../file-types/markdown/usePreviewZoom';
-import { MARKDOWN_TOOL_RAIL_CLASS, MarkmapRailButton, OutlineRailButton, PresentationRailButton } from './markdownToolRail';
 import { navigateToHeadingId, restoreComponentState, snapshotComponentState } from '../file-types/markdown/headingNav';
 import { computeOutlineSource, computeActiveHeading, mergeOutlineVisibility } from '../file-types/markdown/outlineModel';
 import { useEditorStore } from '@/store/editorStore';
@@ -296,7 +295,6 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
     // Store-lifted (PRD §12) so the live view's rail can ENTER markmap
     // (switch here + turn it on); WorkArea resets it when leaving reading.
     const markmapMode = useEditorViewStateStore((s) => s.markmapMode);
-    const setMarkmapMode = useEditorViewStateStore((s) => s.setMarkmapMode);
     const [markmapAssetBase, setMarkmapAssetBase] = useState<string | null>(null);
     // In-document find (spec 5.3) lives at the WorkArea level now — editor
     // and preview share the one FindBar, and its Cmd+F listener is bound
@@ -437,20 +435,6 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
         data-markmap={activeTab.fileType === 'markdown' && markmapMode ? 'on' : undefined}
         aria-hidden={active ? undefined : true}
       >
-        {/* Preview-mode toggle (markmap) + outline toggle -- markdown only.
-            Shared with the live view's rail (markdownToolRail): same buttons,
-            same position, so the two panes can't drift apart. */}
-        {activeTab.fileType === 'markdown' && (
-          <div className={MARKDOWN_TOOL_RAIL_CLASS}>
-            <MarkmapRailButton
-              group="prev"
-              active={markmapMode}
-              onClick={() => setMarkmapMode(!markmapMode)}
-            />
-            <OutlineRailButton group="prev" />
-            <PresentationRailButton group="prev" />
-          </div>
-        )}
         <div className="flex-1 flex overflow-hidden">
           {/* Portaled focus views (code/table/diagram focus, image lightbox)
               read this to unmount while another tab is shown — parking this

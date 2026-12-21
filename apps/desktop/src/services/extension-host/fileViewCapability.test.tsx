@@ -19,6 +19,7 @@ const handlers = vi.hoisted(() => ({
     modes: [
       { id: 'edit', kind: 'shell-editor' },
       { id: 'live', kind: 'shell-editor' },
+      { id: 'split', kind: 'split', split: { left: 'edit', right: 'preview' } },
       { id: 'preview', kind: 'component', component: () => null },
     ],
   },
@@ -53,7 +54,7 @@ vi.mock('@/store/editorStore', async importOriginal => ({
 }));
 
 vi.mock('@/components/work-area/EditorPane', () => ({
-  EditorPane: forwardRef((props: { markdownLive?: boolean; onEnterMarkmap?: () => void }, _ref) => {
+  EditorPane: forwardRef((props: { markdownLive?: boolean }, _ref) => {
     captured.editor = props;
     return createElement('div', { 'data-testid': 'editor' });
   }),
@@ -91,7 +92,7 @@ describe('extension file view', () => {
     useExtensionFileViewStore.setState({ mode: 'edit' });
     render(createElement(FileView, { path: 'a.md', content: '# hi' }));
 
-    expect(useExtensionFileViewStore.getState().modes).toEqual(['edit', 'live', 'preview']);
+    expect(useExtensionFileViewStore.getState().modes).toEqual(['edit', 'live', 'split', 'preview']);
     expect(useExtensionFileViewStore.getState().mode).toBe('edit');
     expect(screen.getByTestId('editor')).toBeTruthy();
     expect(screen.queryByTestId('preview')).toBeNull();
@@ -107,18 +108,12 @@ describe('extension file view', () => {
     expect(screen.getByTestId('outline')).toBeTruthy();
   });
 
-  it('passes live mode to the editor and routes its mind-map button back here', () => {
+  it('passes live mode to the editor', () => {
     render(createElement(FileView, { path: 'a.md', content: '# hi' }));
     act(() => useExtensionFileViewStore.getState().setMode('live'));
 
     expect(captured.editor?.markdownLive).toBe(true);
-    expect(captured.editor?.onEnterMarkmap).toBeTypeOf('function');
-
-    act(() => captured.editor.onEnterMarkmap());
-    // Mind map is a reading-view state: the flag turns on and the mode moves
-    // to reading — never the Vault editor's mode, which is a different tab.
-    expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
-    expect(useExtensionFileViewStore.getState().mode).toBe('preview');
+    expect(useExtensionFileViewStore.getState().mode).toBe('live');
   });
 
   it('drops markmap when the mode leaves reading, as the Vault does', () => {

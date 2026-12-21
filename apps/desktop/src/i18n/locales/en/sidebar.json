@@ -163,7 +163,8 @@
     "failed": "Panel failed to load"
   },
   "dragDrop": {
-    "itemsCount": "{{count}} item(s)"
+    "itemsCount": "{{count}} item(s)",
+    "dragOutFailed": "Could not drag the file out"
   },
   "info": {
     "title": "Info",

@@ -13,7 +13,7 @@ import { chunkMarkdown } from './chunkMarkdown';
 import { renderMarkdownBody } from './markdownPipeline';
 import { LinkPreviewPopover } from './LinkPreviewPopover';
 import { useWindowedChunks, CHUNK_ESTIMATE_LINE_HEIGHT } from './useWindowedChunks';
-import { navigateToDocLine } from './headingNav';
+import { navigateToDocLine, scrollToMountedHeading } from './headingNav';
 import { usePreviewActive } from './PreviewActiveContext';
 import { applyPreviewFindMarks, clearPreviewFindMarks } from './previewFindMarks';
 import { claimDocLineScroller, releaseDocLineScroller, type DocLineScrollOptions } from './docLineNavBridge';
@@ -150,7 +150,19 @@ export function MarkdownPreview({
     && chunks.length > CHUNKED_MAX_CHUNKS
     && body.length > CHUNKED_MIN_CHARS;
 
+  // ponytail: blank-line gaps exist ONLY for cursor-sync alignment — they make
+  // the preview descend at the editor's line rate past blank lines so the
+  // synced block tracks the cursor. When sync is off (preview-only reading,
+  // or split with sync toggled off, cursorLine===0) the gaps are pure noise,
+  // so the gap plugin is skipped and the preview reads like normal markdown.
+  // syncActive is a primitive boolean — it flips only on the sync on/off
+  // transition, NOT on every cursor move (once sync is on, cursorLine stays
+  // ≥1), so this does not re-parse per keystroke or per cursor move; only
+  // one re-parse when the user toggles sync.
+  const syncActive = (cursorLine ?? 0) > 0;
+
   const windowed = useWindowedChunks({
+    syncActive,
     enabled: useChunked,
     chunks,
     containerRef,
@@ -215,17 +227,6 @@ export function MarkdownPreview({
   const componentMap = useMemo(() => {
     return buildPreviewComponentMap({ filePath, assetBase, contentRef, onChangeRef, frontmatterLineCount });
   }, [filePath, vaultRoot, resolvedVaultRoot, assetBase, frontmatterLineCount]);
-
-  // ponytail: blank-line gaps exist ONLY for cursor-sync alignment — they make
-  // the preview descend at the editor's line rate past blank lines so the
-  // synced block tracks the cursor. When sync is off (preview-only reading,
-  // or split with sync toggled off, cursorLine===0) the gaps are pure noise,
-  // so the gap plugin is skipped and the preview reads like normal markdown.
-  // syncActive is a primitive boolean — it flips only on the sync on/off
-  // transition, NOT on every cursor move (once sync is on, cursorLine stays
-  // ≥1), so this does not re-parse per keystroke or per cursor move; only
-  // one re-parse when the user toggles sync.
-  const syncActive = (cursorLine ?? 0) > 0;
 
   // ponytail: full-document render — the exact pipeline that used to live
   // inline here, now shared with the chunked path (markdownPipeline.ts) so
@@ -416,7 +417,7 @@ export function MarkdownPreview({
     applyPreviewFindMarks(root, findText);
   }, [findText, parsedState, mountedChunkEls, fullRender]);
 
-  // Host-side "scroll to source line" (find-bar jumps — docLineNavBridge).
+  // Host-side source-line navigation (outline, find and mode switches).
   // Parse-and-mount-then-walk, the same contract cursor-sync uses: on a
   // fresh open the async markdown parse may not have rendered any
   // [data-source-line] content yet — a walk right then would find nothing
@@ -426,56 +427,36 @@ export function MarkdownPreview({
   // mountVersion re-triggers the walk effect so it sees the freshly
   // mounted blocks. Non-chunked docs with content already rendered walk
   // immediately.
-  const pendingFindLineRef = useRef<{ line: number; options?: DocLineScrollOptions } | null>(null);
+  const pendingLineRef = useRef<{ line: number; options?: DocLineScrollOptions } | null>(null);
   const scrollToSourceLine = useCallback((line: number, options?: DocLineScrollOptions) => {
     const root = containerRef.current;
     if (!root || options?.isCurrent?.() === false) return;
-    // Parse not landed (no [data-source-line] content yet): hold the line —
-    // the walk effect below re-runs when the parse commits (its parsedState
-    // / mountedChunkEls deps) and completes the jump then.
-    if (!root.querySelector('[data-source-line]')) {
-      pendingFindLineRef.current = { line, options };
+    if (!root.querySelector('[data-source-line]') || windowed.ensureChunkMountedForLine(line)) {
+      pendingLineRef.current = { line, options };
       return;
     }
-    if (windowed.ensureChunkMountedForLine(line)) {
-      pendingFindLineRef.current = { line, options };
-      return;
-    }
-    // flash:false —— 查找跳转不再整块高亮，词级 <mark> 已标出命中内容。
-    pendingFindLineRef.current = null;
-    navigateToDocLine(root, line, { flash: false, ...options });
+    pendingLineRef.current = null;
+    if (options?.heading) scrollToMountedHeading(root, line);
+    else navigateToDocLine(root, line, { flash: false, ...options });
   }, [windowed.ensureChunkMountedForLine]);
+
+  const previewActive = usePreviewActive();
   useLayoutEffect(() => {
-    const pending = pendingFindLineRef.current;
+    const pending = pendingLineRef.current;
     if (!pending) return;
-    const { line, options } = pending;
-    if (options?.isCurrent?.() === false) {
-      pendingFindLineRef.current = null;
-      return;
-    }
-    const root = containerRef.current;
-    if (!root) return;
-    // Keep holding while the parse has not rendered any content — the walk
-    // would dead-end (findBlockAtOrBefore finds no block). parsedState /
-    // mountedChunkEls re-trigger this effect when the parse lands, exactly
-    // like the find-marks effect above keys on the pipeline state.
-    if (!root.querySelector('[data-source-line]')) return;
-    // Rare: the commit landed without the target chunk (set got trimmed by
-    // another staging pass) — re-stage instead of walking to a wrong block.
-    if (windowed.ensureChunkMountedForLine(line)) return;
-    pendingFindLineRef.current = null;
-    navigateToDocLine(root, line, { flash: false, ...options });
-  }, [windowed.mountVersion, windowed.ensureChunkMountedForLine, parsedState, mountedChunkEls]);
+    pendingLineRef.current = null;
+    if (previewActive) scrollToSourceLine(pending.line, pending.options);
+  }, [previewActive, scrollToSourceLine, windowed.mountVersion, parsedState, mountedChunkEls]);
 
   // Claim the bridge only while THIS pane is the active preview — parked
   // panes stay mounted but invisible; the token release below is a no-op
   // for stale owners (tab-switch ordering races).
-  const previewActive = usePreviewActive();
-  useEffect(() => {
-    if (!previewActive) return;
-    const token = claimDocLineScroller(scrollToSourceLine);
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!previewActive || !root) return;
+    const token = claimDocLineScroller(scrollToSourceLine, useChunked ? root : undefined);
     return () => releaseDocLineScroller(token);
-  }, [previewActive, scrollToSourceLine]);
+  }, [previewActive, scrollToSourceLine, useChunked]);
 
   // ponytail: memoize VaultContext value — without this, every keystroke
   // (content change → MarkdownPreview re-renders) creates a fresh value object,

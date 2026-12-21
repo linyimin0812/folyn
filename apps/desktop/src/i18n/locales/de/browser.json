@@ -15,5 +15,14 @@
   "fillFailed": "Eintragen fehlgeschlagen:",
   "copied": "In die Zwischenablage kopiert",
   "copyFailed": "Kopieren fehlgeschlagen",
-  "navigateFailed": "Navigation fehlgeschlagen"
+  "navigateFailed": "Navigation fehlgeschlagen",
+  "importCookiesHint": "Cookies in den integrierten Browser importieren",
+  "syncingChrome": "Import läuft…",
+  "syncChromeDone": "{{count}} Cookies aus Chrome importiert",
+  "syncChromeFailed": "Chrome-Cookies konnten nicht importiert werden: {{error}}",
+  "tlsTitle": "Keine sichere Verbindung möglich",
+  "tlsHint": "Das Zertifikat der Website konnte nicht geprüft werden. Prüfe die Adresse und ob dein System dem Serverzertifikat vertraut.",
+  "timeoutTitle": "Zeitüberschreitung beim Laden",
+  "timeoutHint": "Die Website hat nicht rechtzeitig geantwortet. Prüfe die Verbindung und versuche es erneut.",
+  "loadFailed": "Die Seite konnte nicht geladen werden. Versuche es erneut."
 }

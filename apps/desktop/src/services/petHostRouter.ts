@@ -11,7 +11,7 @@
 // Spec: tauri-window-patterns.md (pet:// event channels, window isolation),
 // hook-guidelines.md (data fetching via store getState + service functions).
 
-import type { PetMenuAction } from '@/components/pet/PetContextMenu';
+import type { ExtensionOpenOptions, PetMenuAction } from '@/components/pet/PetContextMenu';
 import type { PetBubbleActionEvent } from '@/components/pet/PetBubbleApp';
 import { useNavStore } from '@/store/navStore';
 import { usePetStore } from '@/store/petStore';
@@ -24,15 +24,62 @@ import * as editorIoService from './editorIoService';
 /** Focus the main editor window (show + setFocus). Swallows errors so a
  *  missing `core:window:allow-*` permission or a non-Tauri env does not
  *  break the routing path. Mirrors App.tsx `focusMain`. */
-async function focusMain(): Promise<void> {
+async function focusMain(): Promise<boolean> {
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     const win = getCurrentWindow();
     await win.show();
     await win.setFocus();
+    return true;
   } catch {
-    // Non-fatal.
+    return false;
   }
+}
+
+/**
+ * Open a popup-enabled extension page in the pet-style floating popup
+ * (`extension-tool-panel`) without switching to the main window. Returns
+ * false (after warning) when the command rejects so callers can fall back to
+ * the main-window page navigation. Records the extension id for the pet
+ * panel's 最近使用 row on success.
+ */
+async function openExtensionPagePopup(
+  extensionId: string,
+  pageId: string,
+  title: string,
+): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('open_extension_page_window', { extensionId, pageId, title });
+    usePetStore.getState().recordRecentExtension(extensionId);
+    return true;
+  } catch (err) {
+    console.warn(
+      '[pet-host] open extension page popup failed, falling back to main window:',
+      err,
+    );
+    return false;
+  }
+}
+
+/** Resolve against the live registry. A popup handoff must land on its
+ * own page, even if another page registered first or the extension changed. */
+async function openExtensionInMain(extensionId: string, pageId?: string): Promise<boolean> {
+  if (extensionId.startsWith('builtin:')) {
+    const { getCommand } = await import('@/services/commandRegistry');
+    const command = getCommand(`panel.${extensionId.slice('builtin:'.length)}`);
+    if (!command || command.enabled?.() === false) return false;
+    await command.run();
+  } else {
+    const page = useExtensionPageStore.getState().pages.find((candidate) =>
+      candidate.id.startsWith(`ext:${extensionId}.`) && (!pageId || candidate.id === pageId),
+    );
+    if (!page) return false;
+    useNavStore.getState().setCurrentPage(page.id);
+  }
+  if (!(await focusMain())) return false;
+  usePetStore.getState().recordRecentExtension(extensionId);
+  return true;
 }
 
 /** Route a `pet://menu-action` payload. Verbatim port of App.tsx `handleAction`
@@ -45,6 +92,7 @@ export async function routePetMenuAction(
   clickThrough?: boolean,
   commandId?: string,
   extensionId?: string,
+  options: ExtensionOpenOptions = {},
 ): Promise<void> {
   switch (action) {
     case 'show-main':
@@ -190,30 +238,20 @@ export async function routePetMenuAction(
       await focusMain();
       break;
     case 'open-extension-tool':
-      // Pet-panel search → open a extension's tool window (popup). The panel is a
-      // separate realm whose command registry lacks extension commands (extensions
-      // are activated in the main window), so it sends the extension id and the
-      // MAIN window resolves the registered "Open: <tool>" command. No
-      // focusMain on success — on macOS the Rust `open_extension_tool_window`
-      // builds the window with .focused(false) (build() surfaces it via
-      // `orderFront:`, not `makeKeyAndOrderFront:`) and raises it to
-      // ScreenSaver level, so it appears over the user's current app WITHOUT
-      // activating Folyn (singleton: reuses an existing window of the same
-      // tool instead of creating a duplicate). Calling focusMain here would
-      // switch the user into the Folyn app — the very app-switch this path
-      // must avoid. Extensions without a window tool fall back to their
-      // contributed page (if any), then to the Extensions settings tab. A
-      // builtin PANEL id (`builtin:activity` …) is resolved BEFORE those two:
-      // it is neither an on-disk tool nor a page, it is a `panel.<name>`
-      // command of the main window.
+      if (extensionId && options.target === 'main') {
+        let opened = false;
+        try {
+          opened = await openExtensionInMain(extensionId, options.pageId);
+        } catch (error) {
+          console.warn('[pet-host] Cannot open extension in main window', error);
+        }
+        if (options.requestId) {
+          const { emit } = await import('@tauri-apps/api/event');
+          await emit('pet://extension-main-result', { requestId: options.requestId, opened });
+        }
+        break;
+      }
       if (extensionId) {
-        // ponytail: the built-in translation popup is NOT an on-disk
-        // extension — there is no `extension.openTool.*` command for it. Invoke
-        // the window open directly (PRD 09-18-translation-popup-refactor):
-        // the extension-tool host renders the builtin TranslationPanel for
-        // this payload instead of an iframe, so `entry`/`title` only need to
-        // identify the tool (the title feeds the iframe title attribute on the
-        // third-party path; the builtin branch never reads it).
         if (extensionId === 'builtin:translation') {
           try {
             const { invoke } = await import('@tauri-apps/api/core');
@@ -242,30 +280,8 @@ export async function routePetMenuAction(
           await runCommand('action.open-inbox');
           break;
         }
-        // Builtin PANELS (activity / sessions / knowledge — the built-in
-        // extensions in `extensionStore.BUILTIN_PANEL_DEFS`) are on-disk-less
-        // entities like the two special cases above, but unlike them they are
-        // opened by a plain `panel.<name>` command in the MAIN window (the same
-        // command `PetPanelSearchResults` emits via `run-command`). Without this
-        // channel a builtin panel sitting in `recentExtensionIds` would fall
-        // through to the Extensions settings tab when its tile is clicked — so
-        // the channel has to exist BEFORE the panel can ever be recorded as
-        // recently used (a missing channel is the R8 bug). The `focusMain()`
-        // matches the `run-command` case: a panel lives in the main window, so
-        // it must surface. Only `builtin:` ids are considered — a normal
-        // extension has no `panel.<id>` command and falls through untouched.
-        if (extensionId.startsWith('builtin:')) {
-          const panelCmdId = `panel.${extensionId.replace(/^builtin:/, '')}`;
-          const { getCommand, runCommand } = await import('@/services/commandRegistry');
-          if (getCommand(panelCmdId)) {
-            await runCommand(panelCmdId);
-            // Record the builtin id (not the panel command) so the 最近使用 tile
-            // resolves through the same petPanelRecents path as every other
-            // entry and re-enters this very branch on click.
-            usePetStore.getState().recordRecentExtension(extensionId);
-            await focusMain();
-            break;
-          }
+        if (extensionId.startsWith('builtin:') && await openExtensionInMain(extensionId)) {
+          break;
         }
         const { getCommands, runCommand } = await import('@/services/commandRegistry');
         const toolCmd = getCommands().find((c) =>
@@ -275,26 +291,15 @@ export async function routePetMenuAction(
           await runCommand(toolCmd.id);
           break;
         }
-        // Third party extensions can also contribute a PAGE instead of a
-        // window tool (registered in `extensionPageStore` with a nav id of
-        // `ext:<extensionId>.<pageId>`). Such an extension is searchable but
-        // has no `extension.openTool.*` command, so its only openable surface
-        // is that page. Looked up AFTER the tool command: a window tool is the
-        // more direct "open this extension", a page is the fallback surface.
-        // `pages` only appends (register preserves relative order), so
-        // `find` returns the first page the extension registered — a stable
-        // choice when it contributes several.
-        const page = useExtensionPageStore
-          .getState()
-          .pages.find((p) => p.id.startsWith(`ext:${extensionId}.`));
-        if (page) {
-          useNavStore.getState().setCurrentPage(page.id);
-          // Record the EXTENSION id, not the page nav id: the 最近使用 tile
-          // resolves an extension's icon/name from `extensionStore.rows` and
-          // re-enters this case with the extension id, exactly like the window
-          // tool and builtin entries do.
-          usePetStore.getState().recordRecentExtension(extensionId);
-          await focusMain();
+        // Prefer a window tool, then the first popup-enabled page. A
+        // normal page remains available if opening the popup fails.
+        const pages = useExtensionPageStore.getState().pages.filter(
+          (page) => page.id.startsWith(`ext:${extensionId}.`),
+        );
+        const popup = pages.find((page) => page.popup);
+        if (popup && await openExtensionPagePopup(extensionId, popup.id, popup.title)) break;
+        if (pages.length) {
+          await openExtensionInMain(extensionId, popup?.id);
           break;
         }
       }
@@ -354,15 +359,30 @@ export async function routePetBubbleAction(
       break;
     }
     case 'extension-page': {
-      // Extension notification bubble → jump to an extension-contributed
-      // page. The id is the full nav id (`ext:<extensionId>.<pageId>`);
-      // check the registry so a dangling id (extension deactivated / typo)
-      // degrades to a plain window-focus instead of the ExtensionPageView's
-      // null render.
-      const registered = useExtensionPageStore
+      // Extension notification bubble → open an extension-contributed page.
+      // The id is the full nav id (`ext:<extensionId>.<pageId>`); check the
+      // registry so a dangling id (extension deactivated / typo) degrades to
+      // a plain window-focus instead of the ExtensionPageView's null render.
+      // Popup-opted pages (`popup: true`, e.g. 示例面板) open in the pet-style
+      // floating popup instead of switching the host app to the main window;
+      // only if the popup open fails do they fall back to main-window nav.
+      const page = useExtensionPageStore
         .getState()
-        .pages.some((page) => page.id === target.id);
-      if (registered) useNavStore.getState().setCurrentPage(target.id);
+        .pages.find((entry) => entry.id === target.id);
+      if (page?.popup === true) {
+        // Extension ids are kebab-case (no dots), so the first dot after
+        // `ext:` separates the extension id from the page id.
+        const rest = target.id.startsWith('ext:') ? target.id.slice(4) : '';
+        const dot = rest.indexOf('.');
+        const extensionId = dot > 0 ? rest.slice(0, dot) : '';
+        if (
+          extensionId &&
+          (await openExtensionPagePopup(extensionId, page.id, page.title))
+        ) {
+          return;
+        }
+      }
+      if (page) useNavStore.getState().setCurrentPage(target.id);
       await focusMain();
       break;
     }

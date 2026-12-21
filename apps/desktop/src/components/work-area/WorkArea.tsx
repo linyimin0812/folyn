@@ -9,13 +9,13 @@ import { useSessionsUiStore } from '@/store/sessionsUiStore';
 import { SessionDetailView } from '@/components/sessions/SessionDetailView';
 import { EvidenceViewer } from '@/components/sessions/EvidenceViewer';
 import { KnowledgeWorkbench } from '@/components/knowledge/KnowledgeWorkbench';
-import { isTauri } from '@/utils/platform';
 import type { FolynEditorHandle } from '@/editor/EditorView';
 import { EditorView } from '@codemirror/view';
-import { getHandlerById, getSupportedModes, getDefaultMode, getMode } from '../file-types/registry';
+import { getHandlerById, getDefaultMode, getMode } from '../file-types/registry';
+import { resolveSupportedModes } from '../file-types/modeAvailability';
 import type { PreviewProps } from '../file-types/types';
 import { setActiveEditorHandle } from '@/services/editorHandleRegistry';
-import { getWebviewLabels } from '../file-types/web/WebViewer';
+import { hideAllWebviews } from '../file-types/web/WebViewer';
 import { TabBar } from './TabBar';
 import { EditorPane } from './EditorPane';
 import { PreviewPane } from './PreviewPane';
@@ -104,6 +104,8 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   const wrapColumn = useEditorPrefsStore((s) => s.wrapColumn);
   const editorFont = useEditorPrefsStore((s) => s.editorFont);
   const editorFontSize = useEditorPrefsStore((s) => s.editorFontSize);
+  const markdownLiveEnabled = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
+  const markdownSplitEnabled = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
   const vaultRoot = useVaultStore((s) => s.currentVault?.basePath ?? '');
 
   // ── Sessions panel main-area views ─────────────────────────────────────
@@ -143,14 +145,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       // Hide every native webview on ANY tab switch. The active web tab's
       // WebViewer re-shows itself via its position-sync effect, so nothing
       // stale can cover the newly selected file page.
-      if (isTauri()) {
-        const labels = getWebviewLabels();
-        if (labels.length > 0) {
-          import('@tauri-apps/api/core').then(({ invoke }) => {
-            invoke('hide_all_webviews', { labels }).catch(() => {});
-          });
-        }
-      }
+      hideAllWebviews();
 
       prevTabIdRef.current = activeTabId;
     }
@@ -158,7 +153,10 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
     // Wait until the active tab is the one rendered: during a switch the store's
     // viewMode already belongs to the new tab while the old one is still shown.
     if (activeTabId && handler && shownTabId === activeTabId) {
-      const supported = getSupportedModes(handler);
+      const supported = resolveSupportedModes(handler, {
+        markdownLive: markdownLiveEnabled,
+        markdownSplit: markdownSplitEnabled,
+      });
       if (supported.length > 0 && !supported.includes(viewMode)) {
         // 当前 viewMode 不被该文件类型支持（如从 HTML 的 'visual' 切到 markdown），
         // 重置为该 handler 的默认模式或首个支持模式，避免所有渲染门为 false 导致编辑区空白。
@@ -167,7 +165,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
         setViewMode(getDefaultMode(handler)!);
       }
     }
-  }, [activeTabId, shownTabId, handler, viewMode, setViewMode, activeTab]);
+  }, [activeTabId, shownTabId, handler, viewMode, setViewMode, activeTab, markdownLiveEnabled, markdownSplitEnabled]);
 
   // Pane resize (editor vs preview split ratio)
   const [editorFlex, setEditorFlex] = useState(1);
@@ -276,13 +274,23 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
     // find-bar jumps land ON the match: the selection spans the matched
     // text (colStart/colEnd from the source match) instead of collapsing
     // at the line head, so the editor shows exactly what was found.
-    const selection = opts?.colStart != null
-      ? { anchor: from + Math.min(opts.colStart, lineInfo.length), head: from + Math.min(opts.colEnd ?? opts.colStart, lineInfo.length) }
+    const matchStart = opts?.colStart != null ? from + Math.min(opts.colStart, lineInfo.length) : null;
+    const matchEnd = opts?.colStart != null ? from + Math.min(opts.colEnd ?? opts.colStart, lineInfo.length) : null;
+    const selection = matchStart !== null && matchEnd !== null
+      ? { anchor: matchStart, head: matchEnd }
       : { anchor: from };
     view.dispatch({
       selection,
       effects: EditorView.scrollIntoView(from, { y: 'start' }),
     });
+    // A find match, outline heading or doc link may sit inside a rendered
+    // live block (table, fence, container, image, formula). Only these
+    // navigation paths reveal that block's source; ordinary pointer
+    // selection keeps it rendered. The live editor ignores targets that are
+    // already visible.
+    const revealFrom = matchStart ?? from;
+    const revealTo = matchEnd ?? revealFrom;
+    editorRef.current?.revealLiveSource?.(revealFrom, revealTo);
   }, []);
 
   // Outline heading click (spec 4.4): record the current reading position
@@ -359,8 +367,8 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   // read-only deck presentation deactivates it, as before.
   const editorActive = editorVisible && shownTabId === activeTabId && !showVersionHistoryDiff && !(presentationMode && !markdownLive);
   // Markmap is strictly a reading-view state (PRD §12): only the reading pane
-  // renders MarkmapCanvas. The live view's rail button ENTERS it (sets the
-  // flag, then switches the mode), so the flag must not linger on after the
+  // renders MarkmapCanvas. The Topbar's markmap button ENTERS it from live
+  // (sets the flag, then switches the mode), so the flag must not linger on after the
   // shown mode leaves `preview` — reset it there, else live mode shows a
   // highlighted rail button for a state it cannot display. Runs when
   // shownViewMode changes (not on every markmapMode write: the enter path

@@ -15,5 +15,14 @@
   "fillFailed": "Error al rellenar:",
   "copied": "Copiado al portapapeles",
   "copyFailed": "Error al copiar",
-  "navigateFailed": "Navegación fallida"
+  "navigateFailed": "Navegación fallida",
+  "importCookiesHint": "Importa tus cookies al navegador integrado",
+  "syncingChrome": "Importando…",
+  "syncChromeDone": "Se importaron {{count}} cookies de Chrome",
+  "syncChromeFailed": "No se pudieron importar las cookies de Chrome: {{error}}",
+  "tlsTitle": "No se pudo establecer una conexión segura",
+  "tlsHint": "No se pudo verificar el certificado del sitio. Comprueba la dirección y si el sistema confía en el certificado del servidor.",
+  "timeoutTitle": "Se agotó el tiempo de carga",
+  "timeoutHint": "El sitio no respondió a tiempo. Comprueba la conexión y vuelve a intentarlo.",
+  "loadFailed": "No se pudo cargar la página. Vuelve a intentarlo."
 }

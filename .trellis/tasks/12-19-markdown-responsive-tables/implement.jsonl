@@ -1,0 +1,4 @@
+{"file":".trellis/spec/desktop/frontend/markdown-rendering.md","reason":"Shared rendering, sync, zoom, tables"}
+{"file":".trellis/spec/desktop/frontend/file-type-editors.md","reason":"Live table widget"}
+{"file":".trellis/spec/desktop/frontend/i18n-guidelines.md","reason":"Localized controls"}
+{"file":".trellis/spec/desktop/frontend/component-guidelines.md","reason":"Shared table focus components"}

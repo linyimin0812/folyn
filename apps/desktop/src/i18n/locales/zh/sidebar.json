@@ -163,7 +163,8 @@
     "failed": "面板加载失败"
   },
   "dragDrop": {
-    "itemsCount": "{{count}} 个项目"
+    "itemsCount": "{{count}} 个项目",
+    "dragOutFailed": "无法拖出文件"
   },
   "info": {
     "title": "简介",

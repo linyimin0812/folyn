@@ -81,6 +81,17 @@ export function normalizePathQuery(rawQuery: string): string {
       q = q.slice(1, -1);
     }
   }
+  if (/^file:\/\//i.test(q)) {
+    try {
+      const url = new URL(q);
+      if (url.hostname || /%2f|%00/i.test(url.pathname)) return q;
+      // Browser URLs encode filenames and prefix Windows drive letters with '/'.
+      return decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:\/)/, '$1');
+    } catch {
+      // An incomplete URL or percent escape can occur while typing.
+      return q;
+    }
+  }
   return q.replace(/\\([\\ "'])/g, '$1');
 }
 

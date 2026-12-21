@@ -270,6 +270,16 @@
     "custom": "Custom"
   },
   "table": {
+    "focusView": {
+      "widen": "Expand to pane width",
+      "restoreWidth": "Restore text width",
+      "expand": "Expand table",
+      "pinFirst": "Pin first column",
+      "unpinFirst": "Unpin first column",
+      "copyTsv": "Copy as TSV",
+      "title": "Table",
+      "lineTitle": "Table · Line {{line}}"
+    },
     "insertButton": {
       "title": "Insert table"
     },

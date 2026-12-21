@@ -4,11 +4,15 @@
 //! moves bytes.
 //!
 //! Which hosts is the extension's own declaration —
-//! `permissions.net.hosts` (`"imap.gmail.com:993"`, or `"*:993"` for any host
-//! on that port — a mail client reaching whatever server the user names),
+//! `permissions.net.hosts` (`"imap.gmail.com:993"`, `"*:993"` for any host
+//! on that port — a mail client reaching whatever server the user names — or
+//! `"*:*"` for arbitrary user-configured hosts and ports),
 //! listed in the consent dialog. JS fast-fails; `extension_net_connect` re-checks the on-disk
 //! manifest. TLS only: certificates are verified against the Mozilla roots,
 //! and the name verified is the declared host.
+//!
+//! Plain TCP with an in-place TLS upgrade (`api.network.connectTcp`) lives in
+//! `extension_tcp.rs` and shares this module's host check and TLS config.
 //!
 //! A connection is a reader task that pushes received bytes to the extension
 //! over an IPC channel, plus a write half kept here under an id. Closing (by
@@ -16,6 +20,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -183,24 +188,38 @@ async fn owned(
     }
 }
 
-async fn tls_connect(host: &str, port: u16) -> Result<TlsStream<TcpStream>, AppError> {
+/// Build a rustls config that verifies servers against the Mozilla root set.
+/// Shared with the plain-TCP `startTls` path.
+pub(crate) fn client_config() -> rustls::ClientConfig {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder()
+    rustls::ClientConfig::builder()
         .with_root_certificates(roots)
-        .with_no_client_auth();
-    let server_name = ServerName::try_from(host.to_string())
-        .map_err(|e| format!("net:connect: bad host name {host:?}: {e}"))?;
+        .with_no_client_auth()
+}
+
+/// `ServerName` for certificate verification / SNI. IP literals must use the
+/// IP variant so certificates issued for an address can verify.
+pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>, String> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(ServerName::IpAddress(ip.into()));
+    }
+    ServerName::try_from(host.to_string())
+        .map_err(|e| format!("net:connect: bad host name {host:?}: {e}"))
+}
+
+async fn tls_connect(host: &str, port: u16) -> Result<TlsStream<TcpStream>, AppError> {
+    let server_name = server_name(host)?;
     let tcp = TcpStream::connect((host, port))
         .await
         .map_err(|e| format!("net:connect to {host}:{port} failed: {e}"))?;
-    TlsConnector::from(Arc::new(config))
+    TlsConnector::from(Arc::new(client_config()))
         .connect(server_name, tcp)
         .await
         .map_err(|e| format!("net:connect: TLS with {host} failed: {e}").into())
 }
 
-fn read_manifest(
+pub(crate) fn read_manifest(
     app: &tauri::AppHandle,
     extension_id: &str,
 ) -> Result<serde_json::Value, AppError> {
@@ -218,9 +237,10 @@ fn read_manifest(
 }
 
 /// Trusted tier only, and `host:port` must be listed in
-/// `permissions.net.hosts` (host compared case-insensitively), or the port
-/// declared for any host as `*:port`. Pure.
-fn check_net_host(manifest: &serde_json::Value, host: &str, port: u16) -> Result<(), String> {
+/// `permissions.net.hosts` (host compared case-insensitively), the port
+/// declared for any host as `*:port`, or every host/port declared as `*:*`.
+/// Pure.
+pub(crate) fn check_net_host(manifest: &serde_json::Value, host: &str, port: u16) -> Result<(), String> {
     if manifest["tier"].as_str() != Some("trusted") {
         return Err("net:connect denied: trusted tier only".to_string());
     }
@@ -233,7 +253,7 @@ fn check_net_host(manifest: &serde_json::Value, host: &str, port: u16) -> Result
         .iter()
         .filter_map(|v| v.as_str())
         .map(|h| h.to_ascii_lowercase())
-        .any(|h| h == wanted || h == any_host)
+        .any(|h| h == wanted || h == any_host || h == "*:*")
     {
         return Err(format!(
             "net:connect denied: {host}:{port} not in net.hosts"
@@ -272,6 +292,20 @@ mod tests {
         assert!(check_net_host(&m, "imap.example.org", 993).is_ok());
         assert!(check_net_host(&m, "imap.example.org", 143).is_err());
         assert!(check_net_host(&manifest(serde_json::json!(["*"])), "a.com", 993).is_err());
+    }
+
+    #[test]
+    fn global_wildcard_allows_any_host_and_port() {
+        let m = manifest(serde_json::json!(["*:*"]));
+        assert!(check_net_host(&m, "db.example.org", 5432).is_ok());
+        assert!(check_net_host(&m, "127.0.0.1", 3306).is_ok());
+        assert!(check_net_host(&m, "redis.example.test", 6379).is_ok());
+    }
+
+    #[test]
+    fn server_name_handles_dns_and_ip_hosts() {
+        assert!(matches!(server_name("db.example.org"), Ok(ServerName::DnsName(_))));
+        assert!(matches!(server_name("127.0.0.1"), Ok(ServerName::IpAddress(_))));
     }
 
     #[test]

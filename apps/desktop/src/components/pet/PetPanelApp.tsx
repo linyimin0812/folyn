@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import { isTauri } from '@/utils/platform';
 import { currentWindowScaleFactor } from '@/utils/windowScale';
+import { useExtensionStore } from '@/store/extensionStore';
 import { usePetStore } from '@/store/petStore';
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
 import type { Locale } from '@/i18n';
@@ -15,12 +16,14 @@ import {
   type PetWorkArea,
 } from './petPosition';
 import { PetPanelCompactBody } from './PetPanelCompactBody';
+import { extensionTarget, mainModifier } from './extensionTargets';
 import { PetPanelSearchResults, emitOpenExtensionTool } from './PetPanelSearchResults';
 import {
   clampTileSelection,
   moveTileGridSelection,
   usePetPanelPinnedTools,
   usePetPanelRecentTools,
+  type PetPanelTool,
   type TileSelection,
 } from './petPanelRecents';
 import {
@@ -192,6 +195,28 @@ export function PetPanelApp() {
   const setPetPanelPosition = usePetStore((s) => s.setPetPanelPosition);
   const setPetPanelWidth = usePetStore((s) => s.setPetPanelWidth);
   const togglePinnedExtension = usePetStore((s) => s.togglePinnedExtension);
+  // Keep destination metadata fresh for both the tiles and the search list,
+  // including when the launcher stays mounted while hidden.
+  const refreshRows = useExtensionStore((s) => s.refresh);
+  useEffect(() => {
+    if (!isTauri()) return;
+    const stops: Array<() => void> = [];
+    let disposed = false;
+    void refreshRows();
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      for (const event of ['installed', 'uninstalled', 'approved', 'state-changed']) {
+        if (disposed) return;
+        const stop = await listen(`extension://${event}`, () => void refreshRows());
+        if (disposed) safeUnlisten(stop);
+        else stops.push(stop);
+      }
+    }).catch((error) => console.warn('[pet-panel] Extension refresh listener failed', error));
+    return () => {
+      disposed = true;
+      stops.forEach(safeUnlisten);
+    };
+  }, [refreshRows]);
+
   // Imperative keyboard controls for the search results (Arrow/Enter).
   const searchResultsRef = useRef<PetPathSearchResultsHandle>(null);
   // Search input element — focused when the panel is summoned via the
@@ -275,9 +300,9 @@ export function PetPanelApp() {
    * changes CSS opacity — so the popup still inherits the panel's position.
    */
   const openRecentTool = useCallback(
-    (id: string) => {
+    (tool: PetPanelTool, preferMain: boolean) => {
       closeThen(() => {
-        void emitOpenExtensionTool(id);
+        void emitOpenExtensionTool(tool.id, extensionTarget(tool.mode, preferMain));
       });
     },
     [closeThen],
@@ -351,7 +376,7 @@ export function PetPanelApp() {
       }
       if (searchQuery.trim() !== '') return;
       if (e.isComposing) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.altKey || ((e.metaKey || e.ctrlKey) && !(e.key === 'Enter' && mainModifier(e)))) return;
       if (recentTools.length + pinnedTools.length === 0) return;
       // Tile counts per section, in display order — built here (not at
       // component scope) so the effect's dependency list never has to hold a
@@ -381,7 +406,7 @@ export function PetPanelApp() {
         const tool = [recentTools, pinnedTools][cur.row]?.[cur.col];
         if (!tool) return;
         e.preventDefault();
-        openRecentTool(tool.id);
+        openRecentTool(tool, mainModifier(e));
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -1152,7 +1177,7 @@ export function PetPanelApp() {
                   searchResultsRef.current?.movePrev();
                 } else if (e.key === 'Enter') {
                   e.preventDefault();
-                  searchResultsRef.current?.activate();
+                  searchResultsRef.current?.activate(mainModifier(e));
                 } else if (pathMode && e.key === 'Tab') {
                   // Path mode: Tab completes the selected directory segment
                   // into the query (non-path mode keeps Tab's focus-move).

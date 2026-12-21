@@ -37,7 +37,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePetStore } from '@/store/petStore';
-import { useExtensionStore, type ExtensionRow } from '@/store/extensionStore';
+import { extensionMode } from './extensionTargets';
+import { useExtensionStore, type ExtensionOpenMode, type ExtensionRow } from '@/store/extensionStore';
 
 /** Tile columns of the compact launcher. Both the 最近使用 and the 已固定
  *  sections are one row of this many tiles. MUST match
@@ -47,6 +48,7 @@ export const PET_PANEL_TILE_COLUMNS = 7;
 export interface PetPanelTool {
   /** Extension id / tool id — the argument to `emitOpenExtensionTool`. */
   id: string;
+  mode?: ExtensionOpenMode;
   /** Display label (already translated for built-ins). */
   name: string;
   /** Raw icon source from the extension row: inline SVG, emoji, ThemeIcon
@@ -90,6 +92,7 @@ export function resolveToolTiles(
     const nameKey = row?.nameKey ?? fallback?.nameKey;
     tools.push({
       id,
+      mode: extensionMode(id, row),
       name: nameKey ? t(nameKey) : row ? row.entry.name : id,
       icon: row?.icon,
       iconDark: row?.iconDark,

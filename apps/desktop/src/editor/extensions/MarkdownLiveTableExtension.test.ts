@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deleteCharBackward, history, undo } from '@codemirror/commands';
+import { history, undo } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { computeDiffHunks, inlineDiffExtension, setDiffHunks } from './InlineDiffExtension';
 import { markdownLiveBlocksExtension } from './MarkdownLiveBlocksExtension';
 import { commitMarkdownLiveTableCell, markdownLiveTableExtension } from './MarkdownLiveTableExtension';
+import { markdownLiveSourceExtension, setMarkdownLiveSource } from './markdownLiveSource';
 
 // markdownLiveBlocksExtension (the container widget) transitively imports
 // VaultImage → ExcalidrawPreview, whose @excalidraw import breaks under
@@ -27,7 +28,7 @@ let view: EditorView | undefined;
 function openTable(source = doc, extraExtensions: Extension[] = []) {
   view = new EditorView({
     parent: document.body,
-    state: EditorState.create({ doc: source, extensions: [markdown({ base: markdownLanguage }), history(), inlineDiffExtension, markdownLiveTableExtension, ...extraExtensions] }),
+    state: EditorState.create({ doc: source, extensions: [markdown({ base: markdownLanguage }), markdownLiveSourceExtension, history(), inlineDiffExtension, markdownLiveTableExtension, ...extraExtensions] }),
   });
   return view;
 }
@@ -56,16 +57,16 @@ afterEach(() => {
   view?.destroy();
   view = undefined;
   // Drop any caretRangeFromPoint stub a test installed — jsdom has none
-  // natively (markdownLiveZoomCoords.test.ts precedent), and a leak would
+  // natively, and a leak would
   // flip the click tests below onto the stubbed path.
   if ('caretRangeFromPoint' in document) Reflect.deleteProperty(document, 'caretRangeFromPoint');
 });
 
 // research/live-zoom-cursor-fix.md 追加六 — a GFM table inside an active
 // container renders through the container's reading pipeline (static
-// .md-table-wrap, no live grid); focusing the container hands the table back
-// to the live table extension.
-it('renders a table inside an active container through the container and restores the live grid when focused', async () => {
+// .md-table-wrap, no live grid). Selection stays rendered; source editing
+// keeps the whole container as one raw slice, including its nested table.
+it('renders a table inside a container without layering a live grid over it', async () => {
   // One editor, one view: a live table OUTSIDE the container plus one
   // INSIDE it (openTable assigns the module-level view, so a second call
   // would leak the first editor's React root into document.body).
@@ -76,12 +77,21 @@ it('renders a table inside an active container through the container and restore
   expect(editor.dom.querySelector('.cm-live-block-container .md-table-wrap tbody strong')?.textContent).toBe('10 s');
   expect(editor.dom.querySelectorAll('.cm-live-table')).toHaveLength(1);
 
-  await act(async () => { editor.dispatch({ selection: { anchor: source.indexOf(':::callout') } }); });
-  // Focused container: the container widget is gone and the inner table
-  // takes over as a live grid.
+  await act(async () => {
+    editor.dispatch({ selection: { anchor: source.indexOf(':::callout'), head: source.length } });
+  });
+  expect(editor.dom.querySelector('.cm-live-block-container')).not.toBeNull();
+  expect(editor.dom.querySelectorAll('.cm-live-table')).toHaveLength(1);
+
+  await act(async () => {
+    editor.dom.querySelector<HTMLButtonElement>('.cm-live-block-container .cm-live-block-edit')!.click();
+  });
   expect(editor.dom.querySelector('.cm-live-block-container')).toBeNull();
-  expect(editor.dom.querySelectorAll('.cm-live-table')).toHaveLength(2);
-  expect(editor.dom.querySelectorAll('.cm-live-table .md-table-wrap tbody strong')).toHaveLength(1);
+  expect(editor.dom.querySelectorAll('.cm-live-table')).toHaveLength(1);
+  expect(editor.dom.textContent).toContain('| Endpoint | Timeout |');
+
+  await act(async () => { editor.dispatch({ selection: { anchor: 0 } }); });
+  expect(editor.dom.querySelector('.cm-live-block-container')).not.toBeNull();
 });
 
 // 追加六 regression: an unclosed container runs to its parent's end, so a
@@ -112,6 +122,25 @@ it('gives the cell draft input a stable guard class', () => {
   expect(editor.dom.querySelector('.cm-live-table-draft-input')).toBeNull();
 });
 
+it('consumes the cell mousedown so the browser and CodeMirror do not move the view or selection', () => {
+  const editor = openTable();
+  const cell = editor.dom.querySelector<HTMLElement>('tbody td')!;
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  cell.dispatchEvent(down);
+  // defaultPrevented is what makes CodeMirror's bubble-phase mousedown
+  // handler ignore the event (eventBelongsToEditor), while native focus and
+  // focus-scroll never happen before the draft textarea takes over.
+  expect(down.defaultPrevented).toBe(true);
+
+  cell.click();
+  const input = editor.dom.querySelector<HTMLTextAreaElement>('tbody textarea');
+  if (!input) throw new Error('Cell draft did not open');
+  const downInInput = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  input.dispatchEvent(downInInput);
+  // An open draft keeps native caret placement/selection behavior.
+  expect(downInInput.defaultPrevented).toBe(false);
+});
+
 it('renders the grid and commits only the edited cell as one undo step', () => {
   const editor = openTable();
   expect(editor.dom.querySelector('.md-table-wrap tbody strong')?.textContent).toBe('10 s');
@@ -137,6 +166,51 @@ it('soft-wraps ordinary cell drafts and commits them on Enter', () => {
   expect(enter.defaultPrevented).toBe(true);
   expect(editor.dom.querySelector('tbody textarea')).toBeNull();
   expect(editor.state.doc.toString()).toBe(doc.replace('**10 s**', value));
+});
+
+it('keeps table width hints stable during a draft and updates them on commit', () => {
+  const editor = openTable();
+  const grid = editor.dom.querySelector('table')!;
+  const size = () => grid.tHead?.rows[0].cells[1].style.getPropertyValue('--md-col');
+  const initial = size();
+  expect(initial).toBeTruthy();
+  const area = editTimeout(editor);
+  area.value = '保留本地和远程版本，确认合并后再同步到其他设备。';
+  expect(size()).toBe(initial);
+  expect(commitMarkdownLiveTableCell(editor)).toBe(true);
+  expect(size()).not.toBe(initial);
+  editTimeout(editor).value = '1 s';
+  expect(commitMarkdownLiveTableCell(editor)).toBe(true);
+  expect(size()).toBe(initial);
+});
+
+it('toggles live table width independently of focus view and source editing', () => {
+  const editor = openTable();
+  const host = editor.dom.querySelector('.cm-live-table')!;
+  const width = host.querySelector<HTMLButtonElement>('.md-table-width')!;
+  expect(host.hasAttribute('data-wide')).toBe(false);
+  width.click();
+  expect(host.hasAttribute('data-wide')).toBe(true);
+  expect(width.getAttribute('aria-pressed')).toBe('true');
+  expect(document.querySelector('.md-code-focus-overlay')).toBeNull();
+  width.click();
+  expect(host.hasAttribute('data-wide')).toBe(false);
+  expect(width.getAttribute('aria-pressed')).toBe('false');
+  expect(editor.state.doc.toString()).toBe(doc);
+});
+
+it('focuses a committed live table without cloning cell editors and returns on Escape', async () => {
+  const editor = openTable();
+  editTimeout(editor).value = '15 s';
+  const expand = editor.dom.querySelector<HTMLButtonElement>('.cm-live-table-expand')!;
+  await act(async () => expand.click());
+  const frame = document.querySelector('.md-focus-table-body .md-table-wrap')!;
+  expect(frame.querySelector('tbody td:last-child')?.textContent).toBe('15 s');
+  expect(frame.querySelector('textarea, td[tabindex]')).toBeNull();
+  expect(document.activeElement).toBe(frame);
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  expect(document.querySelector('.md-code-focus-overlay')).toBeNull();
+  expect(editor.state.doc.toString()).toBe(doc.replace('**10 s**', '15 s'));
 });
 
 it('uses reading alignment for unaligned CJK descriptions and preserves explicit alignment', () => {
@@ -226,19 +300,45 @@ it('renders the formatted cells of a table nested two list levels deep', () => {
   expect(grid?.querySelector('tbody strong')?.textContent).toBe('10 s');
 });
 
-it('renders with a restored caret inside a table and reveals a selected source match', () => {
+it('keeps a selected table mounted and opens source only on an explicit reveal', () => {
   const editor = openTable();
   const anchor = doc.indexOf('10 s');
   editor.dispatch({ selection: { anchor } });
   expect(editor.dom.querySelector('.cm-live-table')).not.toBeNull();
   expect(editor.state.selection.main.head).toBe(doc.indexOf('| Endpoint') - 1);
 
+  // A range selection crossing the grid leaves it rendered in place.
   editor.dispatch({ selection: { anchor, head: anchor + 4 } });
+  const selectedGrid = editor.dom.querySelector('.cm-live-table');
+  expect(selectedGrid).not.toBeNull();
+  expect(selectedGrid?.classList.contains('cm-live-selected')).toBe(true);
+
+  // Find-style navigation reveals the table source explicitly.
+  const tableFrom = doc.indexOf('| Endpoint');
+  const tableTo = tableFrom + tableDoc.length;
+  editor.dispatch({ effects: setMarkdownLiveSource.of({ from: tableFrom, to: tableTo, kind: 'table' }) });
   expect(editor.dom.querySelector('.cm-live-table')).toBeNull();
-  editor.dispatch({ selection: { anchor } });
+  expect(editor.dom.querySelector('.cm-live-table-source-actions')).not.toBeNull();
+  expect(editor.dom.textContent).toContain('| Endpoint | Timeout |');
+
+  editor.dispatch({ selection: { anchor: 0 } });
   expect(editor.dom.querySelector('.cm-live-table')).not.toBeNull();
-  deleteCharBackward(editor);
-  expect(editor.state.doc.toString()).toContain('| Endpoint | Timeout |\n| :--- | ---: |\n| GET /orders | **10 s** |');
+});
+
+it('keeps a just-typed table in source until the caret leaves', () => {
+  const head = '# Review\n\n';
+  const editor = openTable(head);
+  editor.dispatch({ selection: { anchor: head.length } });
+  editor.dispatch({
+    changes: { from: head.length, insert: tableDoc },
+    selection: { anchor: head.length + tableDoc.length },
+    userEvent: 'input',
+  });
+  expect(editor.dom.querySelector('.cm-live-table')).toBeNull();
+  expect(editor.dom.textContent).toContain('| Endpoint | Timeout |');
+
+  editor.dispatch({ selection: { anchor: 0 } });
+  expect(editor.dom.querySelector('.cm-live-table tbody strong')?.textContent).toBe('10 s');
 });
 
 it('restores the grid after moving from the last source row onto a new blank line', () => {
@@ -440,8 +540,6 @@ it('places a collapsed caret at the end of the cell when a click cannot be resol
 
 // Same research section — with caretRangeFromPoint available (the real
 // WebKit/Chromium path), the caret lands exactly at the resolved offset.
-// The stub pattern follows markdownLiveZoomCoords.test.ts: installed via
-// defineProperty, deleted by the shared afterEach.
 it('places the caret at the offset caretRangeFromPoint resolves for the click', () => {
   const editor = openTable();
   const cell = editor.dom.querySelector<HTMLTableCellElement>('tbody td:nth-child(2)');

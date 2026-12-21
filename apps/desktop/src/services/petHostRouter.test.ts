@@ -168,11 +168,10 @@ describe('routePetMenuAction', () => {
     expect(showMock).toHaveBeenCalledTimes(1);
   });
 
-  it('open-extension-tool navigates to a contributed page when the extension has no window tool', async () => {
-    // A third-party extension may contribute a PAGE (extensionPageStore, nav
-    // id `ext:<extensionId>.<pageId>`) instead of a window tool. It is
-    // searchable but has no `extension.openTool.*` command, so the page is its
-    // only openable surface — not the Extensions settings tab.
+  it('open-extension-tool navigates a non-popup contributed page in the main window', async () => {
+    // A page that does NOT opt into the popup may depend on the main window's
+    // vault/workspace/editor realm (工作日程, 订阅, …), so it keeps the original
+    // main-window navigation + focusMain.
     useExtensionPageStore.setState({
       pages: [
         { id: 'ext:demo-ext.report', title: 'Demo report', icon: null, component: () => null, order: 70 },
@@ -188,8 +187,78 @@ describe('routePetMenuAction', () => {
       'demo-ext',
     );
     expect(useNavStore.getState().currentPage).toBe('ext:demo-ext.report');
-    // The settings fallback must NOT have run.
     expect(useNavStore.getState().settingsTab).toBe('appearance');
+    expect(showMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      'open_extension_page_window',
+      expect.anything(),
+    );
+  });
+
+  it('open-extension-tool opens a popup-enabled contributed page in the pet popup without focusing main', async () => {
+    // `popup: true` pages are self-contained in the popup realm (数据库). Pet
+    // search pops the WHOLE feature out in the pet-style popup
+    // (`extension-tool-panel`) instead of switching the user into the host app
+    // — no nav change, no focusMain, no Extensions settings fallback.
+    useExtensionPageStore.setState({
+      pages: [
+        {
+          id: 'ext:demo-ext.report',
+          title: 'Demo report',
+          icon: null,
+          component: () => null,
+          order: 70,
+          popup: true,
+        },
+      ],
+    });
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'demo-ext',
+    );
+    expect(invokeMock).toHaveBeenCalledWith('open_extension_page_window', {
+      extensionId: 'demo-ext',
+      pageId: 'ext:demo-ext.report',
+      title: 'Demo report',
+    });
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    expect(useNavStore.getState().settingsTab).toBe('appearance');
+    expect(showMock).not.toHaveBeenCalled();
+    expect(usePetStore.getState().recentExtensionIds).toEqual(['demo-ext']);
+  });
+
+  it('open-extension-tool falls back to the main page + focusMain when the popup open fails', async () => {
+    useExtensionPageStore.setState({
+      pages: [
+        {
+          id: 'ext:demo-ext.report',
+          title: 'Demo report',
+          icon: null,
+          component: () => null,
+          order: 70,
+          popup: true,
+        },
+      ],
+    });
+    useNavStore.setState({ currentPage: 'editor', settingsTab: 'appearance' });
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'open_extension_page_window') throw new Error('popup unavailable');
+      return undefined;
+    });
+    await routePetMenuAction(
+      'open-extension-tool',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'demo-ext',
+    );
+    expect(useNavStore.getState().currentPage).toBe('ext:demo-ext.report');
     expect(showMock).toHaveBeenCalledTimes(1);
   });
 
@@ -223,10 +292,10 @@ describe('routePetMenuAction', () => {
     disposable.dispose();
   });
 
-  it('open-extension-tool records a recent extension when it lands on a contributed page', async () => {
-    // R13: page-contributed extensions open in the MAIN window (no popup), so
-    // nothing else in the chain records them. The router must record the
-    // EXTENSION id here — that is what the 最近使用 tile resolves and re-opens.
+  it('open-extension-tool records a recent extension when it lands on a non-popup contributed page', async () => {
+    // R13: non-popup page-contributed extensions open in the MAIN window (no
+    // popup), so nothing else in the chain records them. The router must record
+    // the EXTENSION id here — that is what the 最近使用 tile resolves and opens.
     useExtensionPageStore.setState({
       pages: [
         { id: 'ext:demo-ext.report', title: 'Demo report', icon: null, component: () => null, order: 70 },
@@ -459,6 +528,58 @@ describe('routePetBubbleAction', () => {
     expect(showSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('extension-page target opens a popup-opted page in the extension popup without focusing main', async () => {
+    useExtensionPageStore.setState({
+      pages: [{
+        id: 'ext:demo-console.deploy',
+        title: '示例面板',
+        icon: null,
+        component: () => null,
+        order: 70,
+        popup: true,
+      }],
+    });
+    useNavStore.setState({ currentPage: 'editor' });
+    await routePetBubbleAction({
+      type: 'action',
+      actionId: 'open-deploy',
+      source: 'demo-console',
+      target: { kind: 'extension-page', id: 'ext:demo-console.deploy' },
+    });
+    expect(invokeMock).toHaveBeenCalledWith('open_extension_page_window', {
+      extensionId: 'demo-console',
+      pageId: 'ext:demo-console.deploy',
+      title: '示例面板',
+    });
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    expect(showSpy).not.toHaveBeenCalled();
+    expect(usePetStore.getState().recentExtensionIds).toEqual(['demo-console']);
+  });
+
+  it('extension-page target falls back to main-window navigation when the popup open fails', async () => {
+    useExtensionPageStore.setState({
+      pages: [{
+        id: 'ext:demo-ext.report',
+        title: 'Demo report',
+        icon: null,
+        component: () => null,
+        order: 70,
+        popup: true,
+      }],
+    });
+    useNavStore.setState({ currentPage: 'editor' });
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'open_extension_page_window') throw new Error('popup unavailable');
+      return undefined;
+    });
+    await routePetBubbleAction({
+      type: 'navigate',
+      target: { kind: 'extension-page', id: 'ext:demo-ext.report' },
+    });
+    expect(useNavStore.getState().currentPage).toBe('ext:demo-ext.report');
+    expect(showSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('extension-page target only focuses main when the page id is not registered (dangling id)', async () => {
     useExtensionPageStore.setState({ pages: [] });
     useNavStore.setState({ currentPage: 'editor' });
@@ -469,5 +590,65 @@ describe('routePetBubbleAction', () => {
     });
     expect(useNavStore.getState().currentPage).toBe('editor');
     expect(showSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('explicit pet extension destination', () => {
+  const first = { id: 'ext:demo.first', title: 'First', icon: null, component: () => null, order: 1 };
+  const second = { ...first, id: 'ext:demo.second', popup: true };
+  beforeEach(() => {
+    useExtensionPageStore.setState({ pages: [first, second] });
+    useNavStore.setState({ currentPage: 'editor' });
+  });
+
+  it('opens translation in main through its built-in panel command', async () => {
+    const { registerCommand } = await import('@/services/commandRegistry');
+    registerCommand({
+      id: 'panel.translation', title: 'Go to Translation', category: 'panel-mode',
+      run: () => useNavStore.getState().setCurrentPage('translation'),
+    });
+    await routePetMenuAction('open-extension-tool', undefined, undefined, undefined, undefined,
+      'builtin:translation', { target: 'main' });
+    expect(useNavStore.getState().currentPage).toBe('translation');
+    expect(setFocusMock).toHaveBeenCalledOnce();
+    expect(invokeMock).not.toHaveBeenCalledWith('open_extension_tool_window', expect.anything());
+  });
+
+  it('opens the first popup-capable page even when a regular page is registered first', async () => {
+    await routePetMenuAction('open-extension-tool', undefined, undefined, undefined, undefined,
+      'demo', { target: 'popup' });
+    expect(invokeMock).toHaveBeenCalledWith('open_extension_page_window',
+      expect.objectContaining({ pageId: second.id }));
+    expect(showMock).not.toHaveBeenCalled();
+  });
+
+  it('bypasses the tool and popup for the exact main page and confirms after focus', async () => {
+    const { registerCommand } = await import('@/services/commandRegistry');
+    const run = vi.fn();
+    registerCommand({ id: 'extension.openTool.demo.quick', title: 'Quick', category: 'action', run });
+    await routePetMenuAction('open-extension-tool', undefined, undefined, undefined, undefined,
+      'demo', { target: 'main', pageId: second.id, requestId: 'switch' });
+    expect(run).not.toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith('open_extension_page_window', expect.anything());
+    expect(useNavStore.getState().currentPage).toBe(second.id);
+    expect(setFocusMock).toHaveBeenCalledTimes(1);
+    expect(usePetStore.getState().recentExtensionIds).toEqual(['demo']);
+    expect(emitMock).toHaveBeenCalledWith('pet://extension-main-result', { requestId: 'switch', opened: true });
+  });
+
+  it('does not replace a missing or unrelated page with another page', async () => {
+    await routePetMenuAction('open-extension-tool', undefined, undefined, undefined, undefined,
+      'demo', { target: 'main', pageId: 'ext:other.first', requestId: 'missing' });
+    expect(useNavStore.getState().currentPage).toBe('editor');
+    expect(showMock).not.toHaveBeenCalled();
+    expect(emitMock).toHaveBeenCalledWith('pet://extension-main-result', { requestId: 'missing', opened: false });
+  });
+
+  it('rejects a handoff if main window focus failed', async () => {
+    setFocusMock.mockRejectedValueOnce(new Error('no focus'));
+    await routePetMenuAction('open-extension-tool', undefined, undefined, undefined, undefined,
+      'demo', { target: 'main', requestId: 'failed' });
+    expect(emitMock).toHaveBeenCalledWith('pet://extension-main-result', { requestId: 'failed', opened: false });
+    expect(usePetStore.getState().recentExtensionIds).toEqual([]);
   });
 });

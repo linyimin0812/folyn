@@ -204,6 +204,15 @@ pub fn validate_manifest(manifest: &serde_json::Value) -> Result<(), String> {
             return Err("permissions.web requires a trusted extension and boolean fetch/render grants".into());
         }
     }
+    // PTY terminal sessions can run arbitrary interactive commands: trusted
+    // tier only, and a plain boolean the consent dialog can show.
+    if let Some(permission) = manifest.get("permissions").and_then(|p| p.get("terminal")) {
+        if tier != "trusted" || !permission.is_boolean() {
+            return Err(
+                "permissions.terminal requires a trusted extension and a boolean grant".into(),
+            );
+        }
+    }
     Ok(())
 }
 
@@ -866,6 +875,20 @@ mod tests {
         assert!(validate_manifest(&base("sandbox", serde_json::json!({ "fetch": true }))).is_err());
         assert!(validate_manifest(&base("trusted", serde_json::json!({ "fetch": "yes" }))).is_err());
         assert!(validate_manifest(&base("trusted", serde_json::json!(true))).is_err());
+    }
+
+    // ── permissions.terminal shape ──
+
+    #[test]
+    fn terminal_grant_must_be_trusted_boolean() {
+        let base = |tier: &str, terminal: serde_json::Value| {
+            let mut m = serde_json::json!({ "id": "term-ext", "name": "T", "version": "1.0.0", "tier": tier, "main": "index.js", "html": "index.html" });
+            m["permissions"] = serde_json::json!({ "terminal": terminal });
+            m
+        };
+        assert!(validate_manifest(&base("trusted", serde_json::json!(true))).is_ok());
+        assert!(validate_manifest(&base("sandbox", serde_json::json!(true))).is_err());
+        assert!(validate_manifest(&base("trusted", serde_json::json!("yes"))).is_err());
     }
 
     // ── check_exec_program ──

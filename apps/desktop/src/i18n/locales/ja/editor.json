@@ -263,6 +263,16 @@
     "custom": "カスタム"
   },
   "table": {
+    "focusView": {
+      "widen": "ペインの幅に広げる",
+      "restoreWidth": "本文の幅に戻す",
+      "expand": "表を拡大",
+      "pinFirst": "先頭列を固定",
+      "unpinFirst": "先頭列の固定を解除",
+      "copyTsv": "TSV としてコピー",
+      "title": "表",
+      "lineTitle": "表 · {{line}} 行目"
+    },
     "insertButton": {
       "title": "表を挿入"
     },

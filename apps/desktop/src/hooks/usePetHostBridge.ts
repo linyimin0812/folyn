@@ -14,7 +14,7 @@ import { usePetStore } from '@/store/petStore';
 import { settingsLoadDone, collectPersistedBlob } from '@/store/settingsPersistence';
 import { dispatchNotification } from '@/services/petNotifyDispatcher';
 import { routePetMenuAction, routePetBubbleAction } from '@/services/petHostRouter';
-import type { PetMenuAction } from '@/components/pet/PetContextMenu';
+import type { PetMenuActionPayload } from '@/components/pet/PetContextMenu';
 import type { PetBubbleActionEvent, PetBubblePayload } from '@/components/pet/PetBubbleApp';
 
 /**
@@ -107,14 +107,7 @@ export function usePetHostBridge(): void {
       }
       // Event listener for pet → main window actions.
       const { listen } = await import('@tauri-apps/api/event');
-      const unAction = await listen<{
-        action: PetMenuAction;
-        size?: '50' | '75' | '100' | '125' | '150';
-        opacity?: '25' | '50' | '75' | '100';
-        clickThrough?: boolean;
-        commandId?: string;
-        extensionId?: string;
-      }>(
+      const unAction = await listen<PetMenuActionPayload>(
         'pet://menu-action',
         (event) => {
           if (event.payload?.action) {
@@ -124,7 +117,8 @@ export function usePetHostBridge(): void {
               event.payload?.opacity,
               event.payload?.clickThrough,
               event.payload?.commandId,
-              event.payload?.extensionId,
+              event.payload.extensionId,
+              event.payload,
             );
           }
         },

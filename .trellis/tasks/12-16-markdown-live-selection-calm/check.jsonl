@@ -1,0 +1,2 @@
+{"file":".trellis/spec/desktop/frontend/file-type-editors.md","reason":"Check live editing, source reveal and table behavior against the updated contract"}
+{"file":".trellis/spec/desktop/frontend/markdown-rendering.md","reason":"Check selection layering, live surfaces and code block behavior"}

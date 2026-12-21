@@ -130,6 +130,14 @@
       "label": "自动保存",
       "description": "每 5 秒自动保存当前文档"
     },
+    "markdownLiveMode": {
+      "label": "实时编辑模式",
+      "description": "在 Markdown 中启用单栏实时编辑视图"
+    },
+    "markdownSplitMode": {
+      "label": "分屏模式",
+      "description": "在 Markdown 中启用源码与预览左右分屏"
+    },
     "linkOpenMode": {
       "label": "链接打开方式",
       "description": "点击链接时的默认打开方式",

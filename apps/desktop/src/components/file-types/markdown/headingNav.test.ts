@@ -152,26 +152,14 @@ describe('navigateToHeadingLine', () => {
     void buttons;
   });
 
-  it('nudges to the nearest mounted block when the heading is unmounted (far chunk), then jumps once mounted', async () => {
+  it('does not scroll to an unrelated block when the requested heading is missing', () => {
     const preview = document.createElement('div');
     preview.className = 'md-preview';
-    const before = document.createElement('p');
-    before.setAttribute('data-source-line', '10');
-    preview.appendChild(before);
-
+    headingEl(preview, 10);
     navigateToHeadingLine(preview, 99);
-    // Nudge: scrolled the nearest mounted block.
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect((scrollIntoView.mock.contexts[0] as unknown as HTMLElement)).toBe(before);
-
-    // The windowed chunk mounts the heading asynchronously; the internal
-    // MutationObserver fires and the jump completes without further input.
-    headingEl(preview, 99);
-    await new Promise((r) => setTimeout(r, 0));   // observer callback tick
     flushRaf();
     flushRaf();
-    expect(scrollIntoView).toHaveBeenCalledTimes(2);
-    expect((scrollIntoView.mock.contexts[1] as unknown as HTMLElement).getAttribute('data-source-line')).toBe('99');
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
 

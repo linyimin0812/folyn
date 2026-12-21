@@ -17,7 +17,9 @@
     "exitApp": "Quitter l'application"
   },
   "search": {
-    "placeholder": "Rechercher fichiers, commandes, extensions",
+    "placeholder": "Rechercher applications, fichiers, commandes, extensions",
+    "applications": "Applications",
+    "appOpenFailed": "Impossible d’ouvrir l’application",
     "recents": "Utilisés récemment",
     "recentsEmpty": "Les extensions utilisées apparaîtront ici",
     "pinned": "Épinglés",
@@ -31,14 +33,15 @@
     "commands": "Commandes",
     "extensions": "Extensions",
     "noResults": "Aucun résultat correspondant",
-    "translationMain": "Traduction (app principale)",
-    "translationPopup": "Traduction (fenêtre)",
     "recentsInbox": "Boîte de réception",
     "pathFile": "Fichier",
     "pathFolder": "Dossier",
     "pathMissing": "Le chemin n'existe pas",
     "pathInaccessible": "Chemin inaccessible",
-    "pathCompletions": "Complétion de chemin"
+    "pathCompletions": "Complétion de chemin",
+    "popup": "Fenêtre",
+    "main": "App principale",
+    "tileMainHint": "{{name}} · {{modifier}} + clic pour ouvrir dans l’app principale"
   },
   "panel": {
     "keysHint": "↑↓←→ sélectionner · ↵ ouvrir · Esc fermer"
@@ -55,6 +58,9 @@
   },
   "extensionTool": {
     "fullscreen": "Plein écran",
-    "exitFullscreen": "Quitter le plein écran"
+    "exitFullscreen": "Quitter le plein écran",
+    "openMain": "Ouvrir dans l’app principale",
+    "openSeparate": "Ouvrir dans l’app principale. Enregistrez vos modifications pour éviter de perdre les changements non synchronisés.",
+    "mainFailed": "Impossible d’ouvrir dans l’app principale"
   }
 }

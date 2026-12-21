@@ -15,6 +15,8 @@ void i18n.changeLanguage('zh');
 // effects (no import.meta.glob), so it's safe to import here.
 vi.mock('@/components/file-types/registry', async () => {
   const { HandlerRegistry } = await import('@/components/file-types/HandlerRegistry');
+  const { resolveSupportedModes } = await import('@/components/file-types/modeAvailability');
+  const { useEditorPrefsStore } = await import('@/store/editorPrefsStore');
   const instance = new HandlerRegistry({ text: 'markdown' });
   return {
     registerFileTypeHandler: (h: Parameters<HandlerRegistry['register']>[0]) =>
@@ -23,8 +25,11 @@ vi.mock('@/components/file-types/registry', async () => {
     getHandlerByExtension: (ext: string) => instance.getByExtension(ext),
     getHandlerById: (id: string) => instance.getById(id),
     getAllHandlers: () => instance.getAll(),
-    getSupportedModes: (h: { modes?: Array<{ id: string }> } | undefined) =>
-      h?.modes?.map((m) => m.id) ?? [],
+    getSupportedModes: (h: { id: string; modes?: Array<{ id: string; hidden?: boolean }> } | undefined) =>
+      resolveSupportedModes(h as never, {
+        markdownLive: useEditorPrefsStore.getState().enableMarkdownLiveMode,
+        markdownSplit: useEditorPrefsStore.getState().enableMarkdownSplitMode,
+      }),
     getDefaultMode: (h: { defaultMode?: string; modes?: Array<{ id: string }> } | undefined) =>
       h?.defaultMode ?? h?.modes?.[0]?.id,
     getMode: (h: { modes?: Array<{ id: string }> } | undefined, id: string) =>
@@ -55,4 +60,16 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
+}
+
+// jsdom has no Range.getClientRects. CodeMirror schedules measurements on an
+// animation frame; when a file's local shim is removed at teardown while one
+// of those frames is still pending, the batch surfaces an unhandled error.
+// Provide the empty-list fallback once for the whole desktop project; tests
+// that need real geometry still override the method locally.
+if (typeof Range !== 'undefined' && typeof Range.prototype.getClientRects !== 'function') {
+  Object.defineProperty(Range.prototype, 'getClientRects', {
+    configurable: true,
+    value: () => [],
+  });
 }

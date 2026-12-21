@@ -349,8 +349,9 @@ empirically proven to float over every app/Space:
   `fs:scope { allow: [$HOME/.folyn/storage, $HOME/.folyn/storage/**] }` +
   `fs:allow-exists` / `fs:allow-mkdir` / `fs:allow-write-text-file` — the
   minimum storageClient's write path needs (glob `dir/**` does not match
-  `dir` itself, hence the bare directory entry; NO read perms — the realm
-  hydrates from the broadcast). With that grant the popup's
+  `dir` itself, hence the bare directory entry; the builtin branch still
+  hydrates from the broadcast — read perms were added later for the
+  full-page extension popup below). With that grant the popup's
   translation.json writes (`markSettingsHydrated()`-gated persist() →
   debounced `storageClient.set` → `writeTextFile`) land on disk
   immediately, so they survive crash / dev-restart. The previous v2
@@ -366,13 +367,98 @@ empirically proven to float over every app/Space:
   net. The iframe tools need no fs grant either (their RPC goes through
   the MAIN window's listener). Translation itself invokes the custom
   `chat_stream` command (custom commands bypass the ACL).
-- **open**: `open_extension_tool_window` emits `extension-tool://open`
-  {extensionId, toolId, entry, title} to the window (iframe swap) and
+- **Pet extension destinations** (search, recent and pinned tiles, popup title bar)
+  - **Scope** — Give each extension one keyboard index. Offer both destinations for
+    translation, trusted popup pages and extensions with a window tool plus a page.
+    Default to popup. Cmd on macOS or Ctrl elsewhere with Enter or click selects
+    main when supported. Single-destination rows keep their only action.
+  - **Signatures** — `pet://menu-action` carries
+    `{ action: 'open-extension-tool', extensionId, target?: 'main' | 'popup', pageId?, requestId? }`.
+    A tool payload can include `mainPageId` from the main page registry.
+  - **Contracts** — Resolve main against registered pages or enabled built-in commands.
+    An explicit main destination bypasses popup placement and previous-app capture.
+    For title-bar requests emit `pet://extension-main-result { requestId, opened }`
+    after navigation and focus. The popup suppresses blur while waiting and hides
+    only on matching success, with `hide_extension_tool_window({ label, restoreFocus: false })`.
+    Normal close consumes and restores the saved app on macOS. Translation sends
+    its persisted fields before navigation. Third-party drafts are extension-owned.
+  - **Errors** — Missing, foreign or removed page / failed focus → negative reply.
+    No reply in five seconds → keep popup open and allow retry. A new payload
+    invalidates any earlier reply.
+  - **Examples** — A page with `popup: true` accepts both actions. A regular
+    page alone opens main. A standalone window tool and inbox open only as popups.
+  - **Tests** — Cover input modifiers and one index in PetPanelApp, registry
+    priority and page ownership in petHostRouter, and stale replies, success,
+    failure and translation sync in ExtensionToolApp.
+  - **Wrong vs correct** — Successful event emission alone cannot confirm main
+    navigation. Wait for the matching host response before hiding the popup.
+- **full-page extension popup (opted-in page contributions, 2026-12-20)**:
+  By default, pet search for a page-contributing extension with no window tool must NOT
+  switch the main window to the page when that page opts in with
+  `contributes.pages[].popup: true` (currently the database page). The
+  flag is carried by `pageAdapter` into `PageEntry.popup`; pages that do
+  NOT opt in may depend on the main window's vault session / workspace /
+  editor realm (工作日程, 订阅, …) and keep the original main-window
+  navigation + focusMain path. For an opted-in page, `petHostRouter`'s page
+  fallback invokes
+  `open_extension_page_window` (same static `extension-tool-panel`, payload
+  `{ kind: 'page', extensionId, pageId, title, fingerprint }`; `pageId` is
+  the nav id `ext:<extensionId>.<pageId>`) and records the recent
+  extension. On success there is no `setCurrentPage` and no `focusMain`;
+  only if the popup open fails does the router fall back to the old
+  main-window page + focus. The popup realm is a separate JS realm: it
+  boots `registerBuiltinExtensionHost()` and installs+activates ONLY the
+  target trusted extension (`list_extensions` enabled/trusted checks → read
+  its manifest via plugin-fs → `extensionHost.install/activate`), then
+  renders the matching page from its own `extensionPageStore` through
+  `ExtensionPageHost` (independent of main-window stores). The command
+  enlarges the popup once per app session for the full-page layout (clamped
+  to the current monitor's work area, capped at 1180×780) and centers it on
+  the current monitor's work area on EVERY open (including reused/moved
+  popups; later opens keep the user's size, clamped to the work area). On a
+  page payload, Esc is deferred to the
+  page first: pressing it inside an editable field or while a
+  dialog/menu/listbox overlay is open NEVER dismisses the popup (database
+  history/favorites/statement popovers close on Esc without
+  `preventDefault`), and otherwise it hides/exits fullscreen after the
+  dispatch only when the page's handlers did not `preventDefault` the key.
+  Capability
+  additions for this branch: `fs:allow-read-text-file` + `fs:allow-remove`
+  + read scope for `$HOME/.folyn/extensions/**` and
+  `$HOME/.folyn/extensions-data/**` (manifest + storage hydration),
+  `dialog:default` (page save dialogs; plugin-dialog adds the chosen path
+  to the window's fs scope), and storage read/write under
+  `$HOME/.folyn/storage/**`. Tool popups keep their iframe / builtin
+  branches unchanged (a window tool still wins over a page when both are
+  contributed).
+  The same `popup: true` opt-in governs pet-bubble jumps
+  (`petHostRouter.routePetBubbleAction` `extension-page` target): the bubble
+  opens the popup via `open_extension_page_window` with no main-window
+  navigation or `focusMain`, and only falls back to main-window nav if the
+  popup open rejects (e.g. 示例面板 notifications land in the floating console,
+  not a host-app jump). Because trusted pages bring their manifest-authorized
+  host capabilities into the popup realm, `extension-tool.json` keeps the
+  full fs command set + `**` scope (same parity as trusted extensions in the
+  main window); sandbox tool iframes remain RPC-only.
+- **open**: `open_extension_tool_window` /
+  `open_extension_page_window` send the payload to the window via webview
+  `eval` (`window.__extensionToolOpen` + `extension-tool-open` DOM
+  CustomEvent; `get_last_extension_tool` covers mounts after the eval) and
   surfaces it via `pet_panel_macos::surface_extension_tool_panel` —
   attribute re-assert (store-based, no class swap) +
   `orderFrontRegardless` (a nonactivating panel shows without
   `makeKeyAndOrderFront:`, so no IMK attach, no app switch, no focus
   steal).
+- **pinned Escape**: clicking another app blurs the pinned popup but does not
+  hide it; macOS routes keydown only to the active app, so DOM Esc cannot
+  reach an unfocused popup. On pinned blur the shell enables a global
+  `Escape` hot key via `extension_tool_set_escape_shortcut` (the existing
+  `tauri-plugin-global-shortcut` Carbon path — no Input Monitoring trust
+  needed); lib.rs routes that hot key to `extension-tool://escape`, which
+  dismisses the popup (leaving true fullscreen first). Focus, unpin, close
+  and `hide_extension_tool_window` clear the hot key so a focused popup
+  keeps normal DOM Esc behavior (page inputs/menus win) and no system-wide
+  Esc interception leaks after the popup is hidden.
 - **close**: never destroyed — the shell's X → `hide_extension_tool_window`;
   lib.rs CloseRequested for `extension-tool-*` (the panel matches the
   prefix) → `prevent_close` + hide; reopen re-surfaces the same window.

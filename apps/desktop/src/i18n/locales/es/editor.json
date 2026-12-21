@@ -263,6 +263,16 @@
     "custom": "Personalizado"
   },
   "table": {
+    "focusView": {
+      "widen": "Ampliar al ancho del panel",
+      "restoreWidth": "Restaurar el ancho del texto",
+      "expand": "Ampliar tabla",
+      "pinFirst": "Fijar primera columna",
+      "unpinFirst": "Desfijar primera columna",
+      "copyTsv": "Copiar como TSV",
+      "title": "Tabla",
+      "lineTitle": "Tabla · Línea {{line}}"
+    },
     "insertButton": {
       "title": "Insertar tabla"
     },

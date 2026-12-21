@@ -17,7 +17,9 @@
     "exitApp": "Salir de la app"
   },
   "search": {
-    "placeholder": "Buscar archivos, comandos, extensiones",
+    "placeholder": "Buscar aplicaciones, archivos, comandos, extensiones",
+    "applications": "Aplicaciones",
+    "appOpenFailed": "No se pudo abrir la aplicación",
     "recents": "Usados recientemente",
     "recentsEmpty": "Las extensiones que uses aparecerán aquí",
     "pinned": "Fijados",
@@ -31,14 +33,15 @@
     "commands": "Comandos",
     "extensions": "Extensions",
     "noResults": "Sin resultados coincidentes",
-    "translationMain": "Traducción (app principal)",
-    "translationPopup": "Traducción (ventana emergente)",
     "recentsInbox": "Bandeja de entrada",
     "pathFile": "Archivo",
     "pathFolder": "Carpeta",
     "pathMissing": "La ruta no existe",
     "pathInaccessible": "No se puede acceder a la ruta",
-    "pathCompletions": "Autocompletado de rutas"
+    "pathCompletions": "Autocompletado de rutas",
+    "popup": "Ventana",
+    "main": "App principal",
+    "tileMainHint": "{{name}} · {{modifier}} + clic para abrir en la app principal"
   },
   "panel": {
     "keysHint": "↑↓←→ seleccionar · ↵ abrir · Esc cerrar"
@@ -55,6 +58,9 @@
   },
   "extensionTool": {
     "fullscreen": "Pantalla completa",
-    "exitFullscreen": "Salir de pantalla completa"
+    "exitFullscreen": "Salir de pantalla completa",
+    "openMain": "Abrir en la app principal",
+    "openSeparate": "Abrir en la app principal. Guarda los cambios antes de abrirla. Los cambios sin guardar podrían no sincronizarse.",
+    "mainFailed": "No se pudo abrir en la app principal"
   }
 }

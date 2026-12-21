@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { EditorState } from '@codemirror/state';
+import { EditorSelection, EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
-import { findContainerDirectiveBlocks } from './markdownLiveContainers';
+import { activeContainerBlocks, findContainerDirectiveBlocks } from './markdownLiveContainers';
 
 // research/live-zoom-cursor-fix.md 追加六 — the live scanner's directive
 // semantics: fence pairing (≥ colons), no space before the name, no trailing
@@ -147,5 +147,21 @@ describe('findContainerDirectiveBlocks', () => {
     const doc = ['- item', '  :::outer', '  - nested', '    :::inner', '    x', '  y', '  :::', '  tail'].join('\n');
     const blocks = scan(doc);
     expect(blocks).toEqual([{ from: doc.indexOf('  :::outer'), to: doc.indexOf('\n  tail'), base: 2 }]);
+  });
+});
+
+describe('activeContainerBlocks', () => {
+  it('ignores selection and excludes only the source-editing range', () => {
+    const doc = 'intro\n\n:::callout\n\n- item one\n- item two\n\n:::\n\noutro';
+    const state = EditorState.create({
+      doc,
+      selection: EditorSelection.range(doc.indexOf('item one'), doc.indexOf('item two') + 4),
+      extensions: language,
+    });
+    expect(activeContainerBlocks(state, null)).toHaveLength(1);
+    const from = doc.indexOf(':::callout');
+    const to = doc.indexOf(':::', from + 3) + 3;
+    expect(activeContainerBlocks(state, { from, to })).toEqual([]);
+    expect(activeContainerBlocks(state, { from: 0, to: 5 })).toHaveLength(1);
   });
 });

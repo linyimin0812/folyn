@@ -37,6 +37,8 @@
 import { describe, it, expect } from 'vitest';
 import { isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseFrontmatter } from './frontmatter';
 import { chunkMarkdown } from './chunkMarkdown';
 import { renderMarkdownBody, type MarkdownPipelineOptions } from './markdownPipeline';
@@ -67,6 +69,26 @@ it('gives struck ordered items their own source lines in a synced split preview'
     ['1', '4'], ['2', '5'], ['3', '6'], ['4', '7'],
   ]);
   expect(items.map(item => item.querySelector('del')?.textContent ?? null)).toEqual([null, 'Finished', null, 'Finished']);
+});
+
+it('keeps struck bullets and a trailing empty item out of Setext headings', () => {
+  const body = [
+    '- 左侧扩展支持拖动排序，并持久化顺序', '',
+    '~~- 数据库扩展查询页中的语句要持久化存储~~',
+    '~~- 通过sql查询出来的结果表支持**双击修改**、全选等内容~~', '-',
+  ].join('\n');
+  for (const blankGap of [undefined, { offset: 12, totalLines: 17 }]) {
+    const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 12, blankGap }));
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelector('h2')).toBeNull();
+    const items = Array.from(doc.querySelectorAll('ul > li'));
+    expect(items.map(item => item.getAttribute('data-source-line'))).toEqual(['13', '15', '16', '17']);
+    expect(items.map(item => item.hasAttribute('data-struck-list-item'))).toEqual([false, true, true, false]);
+    expect(items[1].querySelector('del')?.textContent).toBe('数据库扩展查询页中的语句要持久化存储');
+    expect(items[2].querySelector('del strong')?.textContent).toBe('双击修改');
+    expect(items[3].textContent).toBe('');
+  }
+  expectChunkedMatchesFull(body);
 });
 
 it('reflows soft source breaks in reading mode and keeps explicit breaks', () => {
@@ -126,6 +148,32 @@ it('aligns mixed-script body prose by paragraph without rewriting words or expli
   expect(paragraphs[1].querySelectorAll('br')).toHaveLength(1);
 });
 
+it('lets inline identifiers wrap within justified list text without changing copied text', () => {
+  const identifier = 'DocumentPreviewLayoutManager.resolveWidth';
+  const body = [
+    `1. 生成文档预览时，先读取当前页面的布局设置，再调用 \`${identifier}\` 获取结果。计算完成后返回页面的宽度和边距，布局结果只在内存中缓存。`,
+    '   - English text with `code`.',
+    '',
+    '也可以查看 **[`resolveWidth`](#api)** 的接口说明和调用示例。',
+  ].join('\n');
+  const preview = document.createElement('div');
+  preview.className = 'md-preview';
+  preview.innerHTML = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const style = document.createElement('style');
+  style.textContent = readFileSync(resolve(__dirname, '../../../styles/markdown-preview.css'), 'utf8');
+  preview.append(style);
+  document.body.append(preview);
+  try {
+    const code = preview.querySelector('li[data-justify-cjk] > code')!;
+    expect(code.textContent).toBe(identifier);
+    expect(getComputedStyle(code).wordBreak).toBe('break-all');
+    expect(getComputedStyle(preview.querySelector('p strong a code')!).wordBreak).toBe('break-all');
+    expect(getComputedStyle(preview.querySelector('li li code')!).wordBreak).not.toBe('break-all');
+  } finally {
+    preview.remove();
+  }
+});
+
 it('allows a break between inline file extensions without changing the text or forcing a new line', () => {
   const body = [
     '直接上传支持文本文件以及 `.png`、`.jpg`、`.jpeg`、`.svg` 和 `.pdf`。压缩包中也可以包含相同的文件类型。',
@@ -183,6 +231,45 @@ it('justifies list prose dominated by Han or kana independently of the UI locale
     ['P', 'この項目は日本語の文章です。'],
     ['P', '列表外的中文段落。'],
   ]);
+});
+
+it('sizes whole columns by visible lines, including aligned and formatted cells', () => {
+  const body = [
+    '| ID | 负责人 | 涉及的功能模块 | 说明 | Notes |',
+    '| --- | --- | --- | :---: | --- |',
+    '| 1 | [小林](https://example.com/a/long/target/that/is/not/rendered) | 同步<br>备份<br>导出 | **同时编辑同一篇笔记时**，保留两个版本以便比较。 | `DocumentPreviewLayoutManager.resolveWidth` |',
+    '| 2 |  | 文件同步状态 |  | Reopen the document to see the latest edits. |',
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const rows = Array.from(doc.querySelectorAll('tr'));
+  expect(doc.querySelector('table')?.dataset.mdWidths).toBe('2 4 8 23 24');
+  expect(rows[1].cells[2].querySelectorAll('br')).toHaveLength(2);
+  expect(rows[1].cells[3].style.textAlign).toBe('center');
+  expect(rows[1].cells[3].hasAttribute('data-justify-cjk')).toBe(false);
+});
+
+it('bounds one very long token while preserving room for recurring prose and dates', () => {
+  const body = [
+    '| ID | 日期 | 描述 |', '| --- | --- | --- |',
+    '| 01 | 2026-01-02 | 这段说明需要足够的空间，便于在阅读时快速找到对应的操作。 |',
+    '| 02 | 2026-02-01 | 这段说明也比较长，不能让其他列的个别超长值占满整张表。 |',
+    `| ${'a'.repeat(300)} | 2026-03-04 | 短说明 |`,
+  ].join('\n');
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const widths = doc.querySelector('table')!.dataset.mdWidths!.split(' ').map(Number);
+  expect(widths[0]).toBeLessThan(widths[1]);
+  expect(widths[1]).toBeGreaterThanOrEqual(6);
+  expect(widths[2]).toBe(24);
+  expect(doc.querySelector('tbody tr:last-child td')?.textContent).toBe('a'.repeat(300));
+});
+
+it('leaves raw tables with spanning cells to native layout', () => {
+  const body = '<table><thead><tr><th colspan="2">Region</th></tr></thead><tbody><tr><td>A</td><td>B</td></tr></tbody></table>';
+  const html = renderToStaticMarkup(renderMarkdownBody(body, { componentMap: CM, sourceLineOffset: 0 }));
+  expect(html).not.toContain('data-md-widths');
+  expect(html).toContain('colSpan="2"');
 });
 
 it('justifies long Han or kana table cells with no explicit column alignment', () => {

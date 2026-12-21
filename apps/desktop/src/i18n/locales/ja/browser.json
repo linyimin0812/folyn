@@ -15,5 +15,14 @@
   "fillFailed": "入力失敗:",
   "copied": "クリップボードにコピーしました",
   "copyFailed": "コピーアウト",
-  "navigateFailed": "ナビゲーション失敗"
+  "navigateFailed": "ナビゲーション失敗",
+  "importCookiesHint": "Cookie を内蔵ブラウザにインポートします",
+  "syncingChrome": "インポート中…",
+  "syncChromeDone": "Chrome から {{count}} 件の Cookie をインポートしました",
+  "syncChromeFailed": "Chrome の Cookie をインポートできませんでした：{{error}}",
+  "tlsTitle": "安全な接続を確立できません",
+  "tlsHint": "サイトの証明書を検証できません。アドレスが正しいか、システムがサーバー証明書を信頼しているか確認してください。",
+  "timeoutTitle": "読み込みがタイムアウトしました",
+  "timeoutHint": "サイトから応答がありません。接続を確認して再試行してください。",
+  "loadFailed": "ページを読み込めませんでした。再試行してください。"
 }

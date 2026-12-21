@@ -263,6 +263,16 @@
     "custom": "Personnalisé"
   },
   "table": {
+    "focusView": {
+      "widen": "Élargir à la largeur du volet",
+      "restoreWidth": "Revenir à la largeur du texte",
+      "expand": "Agrandir le tableau",
+      "pinFirst": "Figer la première colonne",
+      "unpinFirst": "Libérer la première colonne",
+      "copyTsv": "Copier au format TSV",
+      "title": "Tableau",
+      "lineTitle": "Tableau · Ligne {{line}}"
+    },
     "insertButton": {
       "title": "Insérer un tableau"
     },

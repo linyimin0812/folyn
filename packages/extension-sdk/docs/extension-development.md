@@ -836,7 +836,7 @@ code, under the manifest `permissions` the user approved at install:
 | --- | --- | --- |
 | A remote API | `ctx.api.network.fetch(url, init)` — runs in Rust (no CORS) and times out on its own | `permissions.http.origins` (exact origin) |
 | A local program (`git`, `osascript`, a helper of your own) | `ctx.api.process.exec(program, args, { cwd })` — see [Running local programs](#running-local-programs-trusted-tier) | `permissions.exec.programs` (exact program string) |
-| A mail server or another non-HTTP service | `ctx.api.network.connect(host, port)` — a TLS socket; see [Talking a protocol other than HTTP](#talking-a-protocol-other-than-http-trusted-tier) | `permissions.net.hosts` (`host:port`, or `*:port`) |
+| A mail server, database, or another non-HTTP service | `ctx.api.network.connect(host, port)` — TLS socket; or `connectTcp(host, port)` + `startTls()` for protocols that upgrade themselves; see [Talking a protocol other than HTTP](#talking-a-protocol-other-than-http-trusted-tier) | `permissions.net.hosts` (`host:port`, `*:port`, or `*:*`) |
 | The frontmost app and window title | `ctx.api.system.frontWindow()` — fixed host queries; `null` when unreadable. macOS asks the user for Automation permission on first use | `permissions.system.frontWindow: true` |
 | The vault's files | `ctx.api.vault.listFiles({ exclude, includeHidden })` (each with `size` / `mtimeMs`), `ctx.api.vault.readText(path, { maxBytes })` (at most that many bytes; `null` for binary) | — |
 
@@ -1126,7 +1126,7 @@ yourself — the host only moves bytes.
 
 ```jsonc
 "permissions": {
-  "net": { "hosts": ["imap.gmail.com:993"] }   // or "*:993": any host, that port only
+  "net": { "hosts": ["imap.gmail.com:993"] }   // "*:993" = any host on that port; "*:*" = any host/port
 }
 ```
 
@@ -1146,6 +1146,23 @@ await socket.close();
   `close()`, or a read error (`socket.error` then says why). One read at a time.
 - At most 8 open connections per extension. Close what you open.
 - Example: `extensions/email-collector/src/imap.ts`, an IMAP client on top of it.
+
+For a protocol that starts in cleartext and negotiates TLS itself (PostgreSQL,
+MySQL), open the socket with `api.network.connectTcp(host, port)` and call
+`startTls()` after the server agrees to the protocol's SSL request:
+
+```ts
+const socket = await api.network.connectTcp('db.example.org', 5432);
+await socket.write(sslRequest);                 // protocol-specific bytes
+const answer = await socket.read();
+if (answer?.[0] !== 0x53) throw new Error('server refused TLS'); // PostgreSQL 'S'
+await socket.startTls();                        // same socket; read/write now use TLS
+```
+
+- `startTls()` verifies the certificate for the host passed to `connectTcp`,
+  uses the same connection slot as `connect()`, and needs no read pending.
+- Use `"*:*"` in `permissions.net.hosts` for an extension that reaches
+  user-configured hosts and ports (a database client, for example).
 
 ### Running local programs (trusted tier)
 

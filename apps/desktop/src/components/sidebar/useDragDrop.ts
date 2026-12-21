@@ -9,6 +9,10 @@ interface UseDragDropOptions {
    *  `targetDir` (vault-relative, `''` = root). FilesPanel wires this to
    *  `useImportFlowStore.getState().startImportTo`. */
   importToDir: (paths: string[], targetDir: string) => Promise<void>;
+  /** Native drag-out dispatch: called once the pointer leaves the window
+   *  while a drag is active. FilesPanel resolves the paths to OS files and
+   *  starts a platform drag session (desktop / Finder / WeChat). */
+  dragOutFiles: (paths: string[], origin: 'vault' | 'external') => void | Promise<void>;
   onSelectionClear: () => void;
 }
 
@@ -33,6 +37,7 @@ export function useDragDrop({
   selectedPaths,
   moveFiles,
   importToDir,
+  dragOutFiles,
   onSelectionClear,
 }: UseDragDropOptions): UseDragDropReturn {
   const [dragOverDir, setDragOverDir] = useState<string | null>(null);
@@ -108,6 +113,9 @@ export function useDragDrop({
   const importToDirRef = useRef(importToDir);
   importToDirRef.current = importToDir;
 
+  const dragOutFilesRef = useRef(dragOutFiles);
+  dragOutFilesRef.current = dragOutFiles;
+
   const onSelectionClearRef = useRef(onSelectionClear);
   onSelectionClearRef.current = onSelectionClear;
 
@@ -129,7 +137,26 @@ export function useDragDrop({
         const dy = Math.abs(e.clientY - state.startY);
         if (dx < 5 && dy < 5) return;
         state.active = true;
+      }
 
+      // The pointer left the webview while the button is still held: hand
+      // the gesture to the OS (real file URLs) instead of continuing the
+      // in-window move/import drag. The native session owns the drag from
+      // here, so drop all in-page drag state first.
+      if (
+        e.clientX <= 0 ||
+        e.clientY <= 0 ||
+        e.clientX >= window.innerWidth ||
+        e.clientY >= window.innerHeight
+      ) {
+        if (state.ghost) state.ghost.remove();
+        mouseDragState.current = null;
+        setDragOverDir(null);
+        void Promise.resolve(dragOutFilesRef.current(state.paths, state.origin)).catch(() => {});
+        return;
+      }
+
+      if (!state.ghost) {
         const ghost = document.createElement('div');
         Object.assign(ghost.style, {
           position: 'fixed', zIndex: '99999', pointerEvents: 'none',

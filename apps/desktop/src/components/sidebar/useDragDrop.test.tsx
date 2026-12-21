@@ -96,16 +96,18 @@ function windowBlur() {
 function setup(opts?: { selectedPaths?: string[] }) {
   const moveFiles = vi.fn(async () => {});
   const importToDir = vi.fn(async () => {});
+  const dragOutFiles = vi.fn();
   const onSelectionClear = vi.fn();
   const utils = renderHook(() =>
     useDragDrop({
       selectedPaths: new Set(opts?.selectedPaths ?? ['vault/a.md']),
       moveFiles,
       importToDir,
+      dragOutFiles,
       onSelectionClear,
     }),
   );
-  return { moveFiles, importToDir, onSelectionClear, ...utils };
+  return { moveFiles, importToDir, dragOutFiles, onSelectionClear, ...utils };
 }
 
 beforeEach(() => {
@@ -247,7 +249,7 @@ describe('useDragDrop — vault-origin drags (regression guard)', () => {
   });
 
   it('a plain click (< 5px) never activates the drag nor moves anything', () => {
-    const { moveFiles, result } = setup();
+    const { moveFiles, dragOutFiles, result } = setup();
 
     act(() => {
       result.current.handleItemMouseDown(mouseEvent({ target: folderRow }), 'vault/a.md');
@@ -255,6 +257,76 @@ describe('useDragDrop — vault-origin drags (regression guard)', () => {
     moveMouse(11); // 1px away — under threshold
     mouseUp();
 
+    expect(moveFiles).not.toHaveBeenCalled();
+    expect(dragOutFiles).not.toHaveBeenCalled();
+    expect(findGhost()).toBeNull();
+  });
+});
+
+describe('useDragDrop — dragging out of the window', () => {
+  it('vault drag leaving the window starts a native drag with the selected paths', () => {
+    const { moveFiles, dragOutFiles, result } = setup({
+      selectedPaths: ['notes/a.md', 'notes/b.md'],
+    });
+
+    act(() => {
+      result.current.handleItemMouseDown(mouseEvent({ target: folderRow }), 'notes/a.md');
+    });
+    moveMouse(50);
+    expect(findGhost()).toBeTruthy();
+    expect(result.current.dragOverDir).toBe('docs');
+
+    moveMouse(window.innerWidth + 20);
+
+    expect(dragOutFiles).toHaveBeenCalledTimes(1);
+    expect(dragOutFiles).toHaveBeenCalledWith(['notes/a.md', 'notes/b.md'], 'vault');
+    expect(findGhost()).toBeNull();
+    expect(result.current.dragOverDir).toBeNull();
+
+    // Once the OS drag has taken over, releasing the button must not run an
+    // in-window move.
+    mouseUp();
+    expect(moveFiles).not.toHaveBeenCalled();
+  });
+
+  it('external drag leaving the window starts a native drag with the external path', () => {
+    const { importToDir, dragOutFiles, result } = setup();
+
+    act(() => {
+      result.current.handleExternalMouseDown(mouseEvent({ target: externalRow }), '/ext/report.pdf');
+    });
+    moveMouse(window.innerWidth + 20);
+
+    expect(dragOutFiles).toHaveBeenCalledWith(['/ext/report.pdf'], 'external');
+    expect(importToDir).not.toHaveBeenCalled();
+    expect(findGhost()).toBeNull();
+    expect(result.current.dragOverDir).toBeNull();
+  });
+
+  it('leaving the window immediately after mousedown (no in-window ghost yet) still starts a native drag', () => {
+    const { dragOutFiles, result } = setup();
+
+    act(() => {
+      result.current.handleItemMouseDown(mouseEvent({ target: folderRow }), 'notes/a.md');
+    });
+    moveMouse(window.innerWidth + 20);
+
+    expect(dragOutFiles).toHaveBeenCalledWith(['notes/a.md'], 'vault');
+    expect(findGhost()).toBeNull();
+  });
+
+  it('moving back into the window after the handoff does not resume an in-window drop', () => {
+    const { moveFiles, dragOutFiles, result } = setup();
+
+    act(() => {
+      result.current.handleItemMouseDown(mouseEvent({ target: folderRow }), 'notes/a.md');
+    });
+    moveMouse(window.innerWidth + 20);
+    moveMouse(50); // back over the docs folder
+    expect(result.current.dragOverDir).toBeNull();
+    mouseUp();
+
+    expect(dragOutFiles).toHaveBeenCalledTimes(1);
     expect(moveFiles).not.toHaveBeenCalled();
     expect(findGhost()).toBeNull();
   });

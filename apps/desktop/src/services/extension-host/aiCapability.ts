@@ -32,6 +32,28 @@ function assertChatPermission(manifest: ExtensionManifest): void {
   }
 }
 
+/** Readable text for extension-facing AI failures. Tauri `invoke` rejects
+ *  with the serialized Rust AppError `{category, detail}` rather than an
+ *  Error, so `String(err)` would surface "[object Object]". */
+export function extensionAiErrorText(err: unknown): string {
+  if (typeof err === 'string') return err;
+  if (err instanceof Error) return err.message || err.name;
+  if (err && typeof err === 'object') {
+    const record = err as Record<string, unknown>;
+    for (const key of ['detail', 'message', 'error']) {
+      const value = record[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (value && typeof value === 'object') {
+        const nested = (value as Record<string, unknown>).message;
+        if (typeof nested === 'string' && nested.trim()) return nested.trim();
+      }
+    }
+    // Do not send arbitrary rejected objects (possibly request metadata) to extensions.
+    return 'AI request failed without error details';
+  }
+  return String(err);
+}
+
 function assertEditPermission(manifest: ExtensionManifest): void {
   if (!manifest.permissions?.ai?.edit) {
     throw new Error(
@@ -121,21 +143,30 @@ export function buildExtensionAi(manifest: ExtensionManifest): ExtensionAiCapabi
         });
         finalize(false);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = extensionAiErrorText(err);
         params.onEvent({ type: 'error', content: msg });
         finalize(false);
-        throw err;
+        throw err instanceof Error ? err : new Error(msg);
       }
     },
 
     async pairs(): Promise<ExtensionAiPair[]> {
       assertChatPermission(manifest);
-      const [{ useAiConfigStore }, { allProviders, providerDisplayName }, { default: i18n }, { providerIconUrl }] =
+      const [
+        { useAiConfigStore },
+        { allProviders, providerDisplayName },
+        { default: i18n },
+        { providerIconUrl },
+        { findModelInCatalog },
+        { useModelRegistryStore },
+      ] =
         await Promise.all([
           import('@/store/aiConfigStore'),
           import('@/services/providers/catalog'),
           import('@/i18n'),
           import('@/services/providers/icon'),
+          import('@/services/modelRegistry/loader'),
+          import('@/store/modelRegistryStore'),
         ]);
       const state = useAiConfigStore.getState();
       // Same enumeration PairSelector uses (enabled providers × selected
@@ -143,13 +174,23 @@ export function buildExtensionAi(manifest: ExtensionManifest): ExtensionAiCapabi
       // the boundary.
       const t = (k: string) => i18n.t(k);
       const out: ExtensionAiPair[] = [];
+      const modelsByProvider = useModelRegistryStore.getState().modelsByProvider;
       for (const entry of allProviders(state.customerProviders)) {
         const slot = state.providerSettings[entry.id];
         if (!slot || !slot.enabled) continue;
         const label = providerDisplayName(entry, t);
         const iconUrl = providerIconUrl(entry.id);
         for (const model of slot.selectedModelIds) {
-          out.push({ provider: entry.id, model, ...(label ? { label } : {}), ...(iconUrl ? { iconUrl } : {}) });
+          const modelInfo = findModelInCatalog(entry.id, model)
+            ?? modelsByProvider[entry.id]?.find((item) => item.id === model);
+          const capabilities = modelInfo?.capabilities ?? [];
+          out.push({
+            provider: entry.id,
+            model,
+            ...(label ? { label } : {}),
+            ...(iconUrl ? { iconUrl } : {}),
+            ...(capabilities.length > 0 ? { capabilities } : {}),
+          });
         }
       }
       return out;

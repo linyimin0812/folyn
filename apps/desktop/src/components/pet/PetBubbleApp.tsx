@@ -46,10 +46,12 @@ export type PetBubbleKind = 'info' | 'reminder' | 'message' | 'event';
  *  `kind`: task/file → open the file, external-path → route an absolute path
  *  through `openExternalPaths`
  *  (file → external tab, folder → Files-panel external folder; used by the
- *  pet-panel search's path mode), extension-page → switch the main window
- *  to an extension-contributed page (`ext:<extensionId>.<pageId>` nav id;
- *  the router checks it against the page registry first — a dangling id
- *  only focuses the window). `id` is the entity id (path / nav id / etc). */
+ *  pet-panel search's path mode), extension-page → open an extension-
+ *  contributed page (`ext:<extensionId>.<pageId>` nav id): the router opens
+ *  a `popup: true` page in the pet-style floating popup without switching to
+ *  the main window, otherwise switches the main window to the page; it checks
+ *  the registry first — a dangling id only focuses the window. `id` is the
+ *  entity id (path / nav id / etc). */
 export interface PetBubbleTarget {
   kind: 'task' | 'file' | 'external-path' | 'extension-page';
   id: string;

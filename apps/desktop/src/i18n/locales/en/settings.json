@@ -130,6 +130,14 @@
       "label": "Auto save",
       "description": "Auto-save the current document every 5s"
     },
+    "markdownLiveMode": {
+      "label": "Live editing mode",
+      "description": "Enable the single-column live editing view for Markdown"
+    },
+    "markdownSplitMode": {
+      "label": "Split mode",
+      "description": "Enable side-by-side Markdown source and preview"
+    },
     "linkOpenMode": {
       "label": "Link open mode",
       "description": "Default behavior when clicking a link",

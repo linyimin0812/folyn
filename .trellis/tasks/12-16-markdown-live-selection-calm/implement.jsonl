@@ -1,0 +1,4 @@
+{"file":".trellis/spec/desktop/frontend/file-type-editors.md","reason":"Markdown live mode, table, container and source-editing contracts"}
+{"file":".trellis/spec/desktop/frontend/markdown-rendering.md","reason":"Markdown rendering, live surfaces, selection layering and code block contracts"}
+{"file":".trellis/spec/desktop/frontend/quality-guidelines.md","reason":"Frontend verification and quality expectations"}
+{"file":".trellis/tasks/archive/2026-12/12-05-markdown-live-editing/prd.md","reason":"Original live editing requirements and interaction reference"}

@@ -114,11 +114,15 @@ export function SettingsPage() {
   const tabSize = useEditorPrefsStore((s) => s.tabSize);
   const showLineNumbers = useEditorPrefsStore((s) => s.showLineNumbers);
   const autoSave = useEditorPrefsStore((s) => s.autoSave);
+  const enableMarkdownLiveMode = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
+  const enableMarkdownSplitMode = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
   const setEditorFont = useEditorPrefsStore((s) => s.setEditorFont);
   const setEditorFontSize = useEditorPrefsStore((s) => s.setEditorFontSize);
   const setTabSize = useEditorPrefsStore((s) => s.setTabSize);
   const setShowLineNumbers = useEditorPrefsStore((s) => s.setShowLineNumbers);
   const setAutoSave = useEditorPrefsStore((s) => s.setAutoSave);
+  const setEnableMarkdownLiveMode = useEditorPrefsStore((s) => s.setEnableMarkdownLiveMode);
+  const setEnableMarkdownSplitMode = useEditorPrefsStore((s) => s.setEnableMarkdownSplitMode);
 
   const shortcuts = usePrefsStore((s) => s.shortcuts);
   const resetShortcuts = usePrefsStore((s) => s.resetShortcuts);
@@ -485,6 +489,8 @@ export function SettingsPage() {
             </div>
             <div className="tr"><div className="tr-info"><div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.showLineNumbers.label')}</div><p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.showLineNumbers.description')}</p></div><Toggle label={t('settings:editor.showLineNumbers.label')} value={showLineNumbers} onChange={(v) => setShowLineNumbers(v)} /></div>
             <div className="tr"><div className="tr-info"><div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.autoSave.label')}</div><p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.autoSave.description')}</p></div><Toggle label={t('settings:editor.autoSave.label')} value={autoSave} onChange={(v) => setAutoSave(v)} /></div>
+            <div className="tr"><div className="tr-info"><div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.markdownLiveMode.label')}</div><p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.markdownLiveMode.description')}</p></div><Toggle label={t('settings:editor.markdownLiveMode.label')} value={enableMarkdownLiveMode} onChange={(v) => setEnableMarkdownLiveMode(v)} /></div>
+            <div className="tr"><div className="tr-info"><div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.markdownSplitMode.label')}</div><p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.markdownSplitMode.description')}</p></div><Toggle label={t('settings:editor.markdownSplitMode.label')} value={enableMarkdownSplitMode} onChange={(v) => setEnableMarkdownSplitMode(v)} /></div>
             <div className="tr">
               <div className="tr-info">
                 <div id="link-open-mode-label" className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:editor.linkOpenMode.label')}</div>

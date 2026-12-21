@@ -83,6 +83,7 @@ export function registerExtensionPages(
         `page:${manifest.id}:${page.id}`,
       ),
       order,
+      ...(page.popup === true ? { popup: true } : {}),
     });
     registered.push(navId);
   }

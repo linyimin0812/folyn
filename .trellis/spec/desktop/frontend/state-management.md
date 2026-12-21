@@ -70,7 +70,7 @@ by concern over extracting helper files.
 | Store | Responsibility |
 |-------|---------------|
 | `navStore` | Runtime navigation — `currentPage`, `settingsTab` (NOT persisted) |
-| `appearanceStore` | Theme, font/lineHeight, panel toggles, excludePatterns, linkOpenMode, vaultName |
+| `appearanceStore` | Theme, font/lineHeight, panel toggles, excludePatterns, linkOpenMode, vaultName, `activityBarOrder` (persisted drag order of reorderable Activity Bar entries) |
 | `localeStore` | Active locale (`zh/en/ja/es/de/fr`); persisted to its OWN key `folyn:locale` (i18next needs it sync at module init, before `settings:all` hydrates), NOT via the fan-out blob |
 | `editorPrefsStore` | Editor font/size, tab size, wrap, line numbers, syntax, autoSave, spellCheck |
 | `editorStore` | Open tabs, active tab, view mode, cursor position |

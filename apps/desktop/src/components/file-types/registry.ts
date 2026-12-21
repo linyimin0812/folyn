@@ -1,6 +1,8 @@
 import type { FileTypeProvider, PresentationModeId, PresentationModeRegistration } from './types';
 import { HandlerRegistry } from './HandlerRegistry';
 import { FOLYN_CORE_OWNER } from '@folyn/extension-host';
+import { resolveSupportedModes } from './modeAvailability';
+import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 
 /**
  * File-type handler registry.
@@ -71,7 +73,12 @@ export function getAllHandlers(): FileTypeProvider[] {
  * `hidden` modes (those stay resolvable via `getMode` but are filtered from
  * the mode switcher). */
 export function getSupportedModes(h: FileTypeProvider | undefined): PresentationModeId[] {
-  return h?.modes.filter((m) => !m.hidden).map((m) => m.id) ?? [];
+  if (!h) return [];
+  const prefs = useEditorPrefsStore.getState();
+  return resolveSupportedModes(h, {
+    markdownLive: prefs.enableMarkdownLiveMode,
+    markdownSplit: prefs.enableMarkdownSplitMode,
+  });
 }
 
 /** Default mode id: declared `defaultMode` else the first mode. */

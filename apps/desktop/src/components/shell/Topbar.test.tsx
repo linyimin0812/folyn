@@ -7,6 +7,8 @@ import { useNavStore } from '@/store/navStore';
 import { useTerminalStore } from '@/store/terminalStore';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import { useEditorStore } from '@/store/editorStore';
+import { useEditorPrefsStore } from '@/store/editorPrefsStore';
+import { useExtensionFileViewStore } from '@/store/extensionFileViewStore';
 import type { FileTab } from '@/store/editorStore';
 
 vi.mock('@/components/file-types/markdown/MarkdownPreview', () => ({ MarkdownPreview: () => null }));
@@ -26,11 +28,22 @@ vi.mock('@/hooks/useTheme', () => ({
 beforeEach(() => {
   useNavStore.setState({ currentPage: 'editor' });
   useTerminalStore.setState({ sessions: [], activeId: null });
-  useEditorViewStateStore.setState({ terminalPanelVisible: false, terminalInRightDock: false });
+  useEditorViewStateStore.setState({
+    terminalPanelVisible: false,
+    terminalInRightDock: false,
+    markmapMode: false,
+    outlineVisible: false,
+    presentationMode: false,
+  });
+  useExtensionFileViewStore.setState({ modes: [], mode: 'preview', current: null, presenting: null });
   useEditorStore.setState({ tabs: [], activeTabId: null, viewMode: 'split' });
+  useEditorPrefsStore.setState({ enableMarkdownLiveMode: true, enableMarkdownSplitMode: true });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  useEditorPrefsStore.setState({ enableMarkdownLiveMode: true, enableMarkdownSplitMode: true });
+});
 
 describe('Topbar terminal icon', () => {
   it('shows the terminal icon without the + menu', () => {
@@ -78,12 +91,12 @@ describe('Topbar Markdown modes', () => {
     return () => registration.dispose();
   });
 
-  it('keeps distinct Markdown icons paired with the source, live and reading controls', () => {
+  it('keeps distinct Markdown icons paired with the source, live, split and reading controls', () => {
     render(<Topbar />);
 
     expect(screen.queryByRole('button', { name: /后退|前进/ })).toBeNull();
     const icons = new Set<string>();
-    for (const [name, mode] of [['源码', 'edit'], ['实时编辑', 'live'], ['阅读', 'preview']]) {
+    for (const [name, mode] of [['源码', 'edit'], ['实时编辑', 'live'], ['分屏', 'split'], ['阅读', 'preview']]) {
       const button = screen.getByRole('button', { name });
       const icon = button.querySelector('svg[aria-hidden="true"]');
       if (!icon) throw new Error(`Missing icon for ${name}`);
@@ -92,20 +105,78 @@ describe('Topbar Markdown modes', () => {
       expect(useEditorStore.getState().viewMode).toBe(mode);
       expect(button.getAttribute('aria-pressed')).toBe('true');
     }
-    expect(icons.size).toBe(3);
+    expect(icons.size).toBe(4);
   });
 
-  // PRD §12: the live-only Topbar outline button was removed — the outline
-  // toggle lives in the per-pane floating tool rail (markdownToolRail) in
-  // BOTH the reading and live views. Regression guard: no outline button in
-  // the Topbar even with a markdown tab shown in live mode.
-  it('renders no outline button in live mode (moved to the pane rail)', () => {
+  it('hides the live and split mode buttons when disabled in editor preferences', () => {
+    useEditorPrefsStore.setState({ enableMarkdownLiveMode: false, enableMarkdownSplitMode: false });
     render(<Topbar />);
-    // The button is gone entirely — not even in live mode with a markdown tab
-    // active (the exact condition the old Topbar button rendered under).
+    expect(screen.getByRole('button', { name: '源码' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '阅读' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '实时编辑' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '分屏' })).toBeNull();
+  });
+
+  it('renders the markdown tool buttons for preview/live/split but not source mode', () => {
+    render(<Topbar />);
+    expect(screen.getByTitle('思维导图预览')).toBeTruthy();
+    expect(screen.getByTitle('大纲')).toBeTruthy();
+    expect(screen.getByTitle('演示模式 (Ctrl/Cmd+Shift+F5)')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '源码' }));
+    expect(screen.queryByTitle('思维导图预览')).toBeNull();
     expect(screen.queryByTitle('大纲')).toBeNull();
-    expect(screen.queryByLabelText('大纲')).toBeNull();
-    // Sanity: the Topbar itself rendered (terminal action present).
-    expect(screen.getByTitle('打开终端')).toBeTruthy();
+    expect(screen.queryByTitle('演示模式 (Ctrl/Cmd+Shift+F5)')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '阅读' }));
+    expect(screen.getByTitle('思维导图预览')).toBeTruthy();
+  });
+
+  it('toggles outline visibility from the Topbar', () => {
+    render(<Topbar />);
+    fireEvent.click(screen.getByTitle('大纲'));
+    expect(useEditorViewStateStore.getState().outlineVisible).toBe(true);
+    expect(screen.getByTitle('大纲').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTitle('大纲'));
+    expect(useEditorViewStateStore.getState().outlineVisible).toBe(false);
+  });
+
+  it('enters markmap from live mode (flag first, then reading mode) and toggles it in reading', () => {
+    render(<Topbar />);
+    fireEvent.click(screen.getByTitle('思维导图预览'));
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
+    expect(useEditorStore.getState().viewMode).toBe('preview');
+
+    fireEvent.click(screen.getByTitle('正常预览'));
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(false);
+    expect(useEditorStore.getState().viewMode).toBe('preview');
+  });
+
+  it('toggles markmap in place in reading/split and toggles presentation mode', () => {
+    useEditorStore.setState({ viewMode: 'split' });
+    render(<Topbar />);
+    fireEvent.click(screen.getByTitle('思维导图预览'));
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
+    expect(useEditorStore.getState().viewMode).toBe('split');
+
+    fireEvent.click(screen.getByTitle('演示模式 (Ctrl/Cmd+Shift+F5)'));
+    expect(useEditorViewStateStore.getState().presentationMode).toBe(true);
+  });
+
+  it('drives an extension-hosted markdown file view through its own mode store', () => {
+    useNavStore.setState({ currentPage: 'ext:demo-ext.preview' });
+    useExtensionFileViewStore.setState({
+      modes: ['edit', 'live', 'split', 'preview'],
+      mode: 'live',
+      current: { path: '/vault/doc.md', content: '# Doc' },
+      presenting: null,
+    });
+    render(<Topbar />);
+    fireEvent.click(screen.getByTitle('思维导图预览'));
+    expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
+    expect(useExtensionFileViewStore.getState().mode).toBe('preview');
+
+    fireEvent.click(screen.getByTitle('演示模式 (Ctrl/Cmd+Shift+F5)'));
+    expect(useExtensionFileViewStore.getState().presenting?.path).toBe('/vault/doc.md');
   });
 });

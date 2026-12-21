@@ -78,10 +78,21 @@ export interface ExtensionHttpCapability {
    * Open a TLS connection to `host:port`, for a protocol that is not HTTP
    * (IMAP, SMTP, …). The extension speaks the protocol; the host moves bytes.
    * `host:port` must be listed in `permissions.net.hosts` (or `*:port` for any
-   * host on that port). Certificates are verified for `host`. At most 8 open
-   * connections per extension.
+   * host on that port, `*:*` for any host and port). Certificates are verified
+   * for `host`. At most 8 open connections per extension.
    */
   connect(host: string, port: number): Promise<ExtensionSocket>;
+  /**
+   * Open a plain TCP connection to `host:port`, for protocols that start in
+   * cleartext and may upgrade to TLS themselves (PostgreSQL, MySQL). The
+   * extension speaks the protocol; the host moves bytes. Same
+   * `permissions.net.hosts` declaration and connection limit as
+   * {@link connect}. Certificate verification for a later
+   * {@link ExtensionTcpSocket.startTls} also uses `host`.
+   *
+   * Absent on hosts that only implement {@link connect}.
+   */
+  connectTcp?(host: string, port: number): Promise<ExtensionTcpSocket>;
 }
 
 /** An open connection from {@link ExtensionHttpCapability.connect}. */
@@ -97,6 +108,21 @@ export interface ExtensionSocket {
   close(): Promise<void>;
   /** Why the connection closed, when a read failed; else `null`. */
   readonly error: string | null;
+}
+
+/**
+ * A plain TCP connection from {@link ExtensionHttpCapability.connectTcp}.
+ * A database server may ask for TLS after an initial cleartext handshake
+ * (PostgreSQL SSLRequest, MySQL SSLRequest); call {@link startTls} at that
+ * point and keep using read/write on the upgraded connection.
+ */
+export interface ExtensionTcpSocket extends ExtensionSocket {
+  /**
+   * Upgrade the connection to TLS, verifying the server certificate for the
+   * host it was opened to. No read may be pending. Rejects when the
+   * connection is closed, already TLS, or the handshake fails.
+   */
+  startTls(): Promise<void>;
 }
 
 export interface ExtensionHttpBytesResponse {
@@ -261,13 +287,18 @@ export interface ExtensionPermissions {
   web?: { fetch?: boolean; render?: boolean };
   fs?: { scope: string[] };
   http?: { origins: string[] };
-  /** Hosts `api.network.connect` may open a TLS connection to (trusted only):
-   *  `"host:port"`, or `"*:port"` for any host on that port. */
+  /** Hosts `api.network.connect` / `connectTcp` may open a connection to
+   *  (trusted only): `"host:port"`, `"*:port"` for any host on that port, or
+   *  `"*:*"` for any host and port. */
   net?: { hosts: string[] };
   /** Programs the extension may run through `api.process.exec` (trusted
    * only): a name resolved on `PATH` (`git`, `osascript`) or an absolute
    * path. Listed in the consent dialog; the host runs nothing else. */
   exec?: { programs: string[] };
+  /** Interactive PTY terminal sessions through the `terminal:*` fetch-RPC
+   * methods (trusted only). The shell is interactive, so this grants running
+   * arbitrary commands — equivalent to a terminal app. Listed in consent. */
+  terminal?: boolean;
   /** Native desktop facts through `api.system` (trusted only).
    *  `frontWindow`: the frontmost app and its window title. */
   system?: { frontWindow?: boolean };
@@ -360,6 +391,10 @@ export interface ExtensionAiPair {
   label?: string;
   /** Host asset URL for the provider logo, when one exists. */
   iconUrl?: string;
+  /** Model capability ids (e.g. `reasoning`, `vision`, `function-call`) from
+   *  the host model registry; omitted when unknown. Lets extension pickers
+   *  render the same compact capability badges as the host PairSelector. */
+  capabilities?: string[];
 }
 
 export interface ExtensionAiChatParams {
@@ -519,6 +554,16 @@ export interface PageContribution {
   title?: string;
   /** Sort key among extension page-nav buttons (default: registration order from 100). */
   order?: number;
+  /**
+   * Open this page in the pet-style floating popup (`extension-tool-panel`)
+   * when picked from pet-panel search or targeted by a pet-bubble jump
+   * (`extension-page`), instead of switching the host main window to the
+   * page. Opt in ONLY pages that are self-contained in the popup realm (own
+   * service + storage/network/AI capabilities); pages that need the main
+   * window's vault session, workspace, editor, or other main-realm stores
+   * keep the default (false) and open in the main window.
+   */
+  popup?: boolean;
 }
 
 export interface ToolContribution {

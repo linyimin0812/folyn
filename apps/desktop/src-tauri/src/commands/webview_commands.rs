@@ -118,7 +118,13 @@ pub async fn create_webview(
     let load_label = label.clone();
     let load_url = url.clone();
     let load_app = app.clone();
-    let builder = WebviewBuilder::new(&label, tauri::WebviewUrl::External(parsed_url))
+    // Wry starts navigation during add_child. Defer the first network
+    // request until the child has a registered failure listener on macOS.
+    #[cfg(target_os = "macos")]
+    let initial_url = tauri::Url::parse("about:blank").map_err(|err| err.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    let initial_url = parsed_url;
+    let builder = WebviewBuilder::new(&label, tauri::WebviewUrl::External(initial_url))
         .user_agent(&user_agent)
         // No auto_resize: that flag resizes the webview to the WINDOW's
         // content size on window events, which fights our manual
@@ -133,6 +139,9 @@ pub async fn create_webview(
         // load-finished never arrives, the timeout fires and shows an
         // error page.
         .on_page_load(move |_wv, payload| {
+            if payload.url().as_str() == "about:blank" {
+                return;
+            }
             if let tauri::webview::PageLoadEvent::Finished = payload.event() {
                 let _ = load_app.emit(
                     "webview://load-finished",
@@ -146,11 +155,27 @@ pub async fn create_webview(
     // placed in contentView space. Shift it by the main webview's top
     // offset so the initial frame is correct (syncPosition will keep it
     // in sync on resizes).
-    window.add_child(
+    let child = window.add_child(
         builder,
         LogicalPosition::new(x, y),
         LogicalSize::new(width, height),
     ).map_err(|e| format!("Failed to create webview: {}", e))?;
+
+    // Start hidden: the frontend hides the child until the load finishes so
+    // the HTML spinner stays visible (a native WKWebView paints above all DOM).
+    let _ = child.hide();
+
+    #[cfg(target_os = "macos")]
+    {
+        let result = super::webview_macos::install_hooks(&app, &child, &label)
+            .await
+            .and_then(|()| child.navigate(parsed_url).map_err(|err| err.to_string()));
+        if let Err(err) = result {
+            super::webview_macos::remove_hooks(&label);
+            let _ = child.close();
+            return Err(err.into());
+        }
+    }
 
     Ok(())
 }
@@ -179,11 +204,9 @@ pub async fn check_webview_content(app: tauri::AppHandle, label: String) -> Resu
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     let js = r#"(function(){
         var b = document.body;
-        var h = document.documentElement;
         var bt = b ? (b.innerText || '').trim() : '';
         var bc = b ? b.children.length : 0;
-        var hc = h ? h.children.length : 0;
-        JSON.stringify({ blank: bc === 0 && bt.length === 0 && hc <= 1, title: document.title || '', bodyTextLen: bt.length });
+        return { blank: bc === 0 && bt.length === 0, title: document.title || '', bodyTextLen: bt.length };
     })()"#;
     wv.eval_with_callback(js, move |result: String| {
         let _ = tx.send(result);
@@ -195,6 +218,8 @@ pub async fn check_webview_content(app: tauri::AppHandle, label: String) -> Resu
 /// Close an embedded webview by label.
 #[tauri::command]
 pub async fn close_webview(app: tauri::AppHandle, label: String) -> Result<(), AppError> {
+    #[cfg(target_os = "macos")]
+    super::webview_macos::remove_hooks(&label);
     if let Some(wv) = app.get_webview(&label) {
         wv.close().map_err(|e| e.to_string())?;
     }
@@ -372,6 +397,14 @@ pub struct ExtensionToolWindowState {
     /// race where the webview's event listener is not yet attached when
     /// the open fires right after app launch).
     pub last_open: std::sync::Mutex<Option<serde_json::Value>>,
+    /// Whether the popup has already been enlarged for a full-page extension
+    /// open. One-shot per app session so a user-resized popup keeps its size;
+    /// every open still recenters it.
+    page_sized: std::sync::Mutex<bool>,
+    /// Global Escape hot key registered while a pinned popup is unfocused
+    /// (macOS routes keydown only to the active app). Cleared on focus,
+    /// unpin, close, or hide.
+    escape_hotkey: std::sync::Mutex<Option<tauri_plugin_global_shortcut::Shortcut>>,
 }
 
 impl ExtensionToolWindowState {
@@ -382,6 +415,36 @@ impl ExtensionToolWindowState {
             #[cfg(target_os = "macos")]
             saved_fullscreen: std::sync::Mutex::new(None),
             last_open: std::sync::Mutex::new(None),
+            page_sized: std::sync::Mutex::new(false),
+            escape_hotkey: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Claim the one-shot full-page popup enlargement. Returns true only for
+    /// the first page open in this app session.
+    pub fn claim_page_sizing(&self) -> bool {
+        self.page_sized
+            .lock()
+            .map(|mut sized| {
+                if *sized {
+                    false
+                } else {
+                    *sized = true;
+                    true
+                }
+            })
+            .unwrap_or(false)
+    }
+
+    /// The Escape hot key currently registered for a pinned, unfocused popup.
+    pub fn escape_hotkey(&self) -> Option<tauri_plugin_global_shortcut::Shortcut> {
+        self.escape_hotkey.lock().ok().and_then(|guard| *guard)
+    }
+
+    /// Store (or clear, with `None`) the Escape hot key.
+    pub fn set_escape_hotkey(&self, hotkey: Option<tauri_plugin_global_shortcut::Shortcut>) {
+        if let Ok(mut guard) = self.escape_hotkey.lock() {
+            *guard = hotkey;
         }
     }
 
@@ -598,49 +661,22 @@ pub async fn extension_tool_match_pet_panel(app: tauri::AppHandle) -> Result<(),
     }
 }
 
-/// Open an extension tool window — the pet-panel machinery ("桌宠弹窗同款"):
-/// the `extension-tool-panel` window is statically declared in
-/// tauri.conf.json and converted to an NSPanel at startup
-/// (`pet_panel_macos::convert_windows`), which is the one proven-safe
-/// conversion moment — and the reason it floats over every app/Space like
-/// the pet popup (probed 2026-09-18: dynamically created windows stayed
-/// pinned to Folyn's Space no matter the behavior bits or class swaps, and
-/// every runtime-conversion attempt crashed; the statically-declared pet
-/// panels have floated correctly since forever). This command:
-///   1. emits `extension-tool://open` {extensionId, toolId, entry, title} —
-///      the window's `#/extension-tool` host route (ExtensionToolApp) swaps
-///      its sandboxed `folyn-extension://` iframe to the tool's entry. RPC
-///      flows through the MAIN window's `extension-rpc-request` listener
-///      (Tauri events are global) — unchanged bridge;
-///   2. surfaces the window WITHOUT activating Folyn (macOS: the panel is
-///      already `nonactivating`, so `orderFrontRegardless` suffices; other
-///      platforms: `show()` + `set_focus()`).
-/// The window is never destroyed: close → `hide_extension_tool_window`,
-/// reopen → this command. Returns the window label (constant).
-#[tauri::command]
-pub async fn open_extension_tool_window(
-    app: tauri::AppHandle,
-    extension_id: String,
-    tool_id: String,
-    entry: String,
-    title: String,
+/// Send a payload to the shared `extension-tool-panel` popup and surface it
+/// WITHOUT activating Folyn — the pet-panel machinery ("桌宠弹窗同款").
+///
+/// The payload goes through webview `eval` (a DOM CustomEvent), NOT the
+/// Tauri event system: `listen()` in the extension-tool webview never
+/// resolved (probe-verified 2026-09-18: `listener attached` never logged
+/// while `invoke` in the same window worked), so Tauri-event delivery is
+/// unreliable here. `eval` is the same primitive `navigate_webview` uses —
+/// plain webview JS, no event-system dependency. Payload goes on
+/// `window.__extensionToolOpen` so a webview that mounts AFTER this eval
+/// still reads it on mount, and is cached for `get_last_extension_tool`.
+async fn surface_extension_tool_payload(
+    app: &tauri::AppHandle,
+    payload: serde_json::Value,
 ) -> Result<String, String> {
     let label = "extension-tool-panel".to_string();
-    // 1. Tell the host route which tool to load — via webview `eval`
-    //    (a DOM CustomEvent), NOT the Tauri event system: `listen()` in the
-    //    extension-tool webview never resolved (probe-verified 2026-09-18:
-    //    `listener attached` never logged while `invoke` in the same window
-    //    worked), so Tauri-event delivery is unreliable here. `eval` is the
-    //    same primitive `navigate_webview` uses — plain webview JS, no
-    //    event-system dependency. Payload goes on `window.__extensionToolOpen`
-    //    so a webview that mounts AFTER this eval still reads it on mount.
-    let payload = serde_json::json!({
-        "extensionId": extension_id,
-        "toolId": tool_id,
-        "entry": entry,
-        "title": title,
-        "fingerprint": extension_dir_fingerprint(&app, &extension_id),
-    });
     if let Some(w) = app.get_webview_window("extension-tool-panel") {
         let js = format!(
             "window.__extensionToolOpen = {}; window.dispatchEvent(new CustomEvent('extension-tool-open'));",
@@ -653,16 +689,16 @@ pub async fn open_extension_tool_window(
     if let Some(state) = app.try_state::<ExtensionToolWindowState>() {
         *state.last_open.lock().unwrap() = Some(payload);
     }
-    // 2. Surface without app activation. The panel conversion at startup
-    //    already set level/behavior; re-asserting `orderFrontRegardless`
-    //    here is idempotent and covers the hidden→shown transition (the
-    //    one ordering call that never activates a nonactivating panel).
-    //    BEFORE the surface's NSApp activate: capture the frontmost pid so
-    //    the close path can give the user's app its foreground back. Write
-    //    only on Some — a None capture (Folyn already frontmost, e.g. a
-    //    tool-switch while the popup is open) must not erase the pid from
-    //    the original open. NSWorkspace frontmostApplication is safe to
-    //    probe off-main (same pattern as voice.rs:1109).
+    // Surface without app activation. The panel conversion at startup
+    // already set level/behavior; re-asserting `orderFrontRegardless`
+    // here is idempotent and covers the hidden→shown transition (the
+    // one ordering call that never activates a nonactivating panel).
+    // BEFORE the surface's NSApp activate: capture the frontmost pid so
+    // the close path can give the user's app its foreground back. Write
+    // only on Some — a None capture (Folyn already frontmost, e.g. a
+    // tool-switch while the popup is open) must not erase the pid from
+    // the original open. NSWorkspace frontmostApplication is safe to
+    // probe off-main (same pattern as voice.rs:1109).
     #[cfg(target_os = "macos")]
     {
         let pid = crate::commands::capture_frontmost_pid();
@@ -706,6 +742,156 @@ pub async fn open_extension_tool_window(
         }
     }
     Ok(label)
+}
+
+/// Open an extension tool window — the pet-panel machinery ("桌宠弹窗同款"):
+/// the `extension-tool-panel` window is statically declared in
+/// tauri.conf.json and converted to an NSPanel at startup
+/// (`pet_panel_macos::convert_windows`), which is the one proven-safe
+/// conversion moment — and the reason it floats over every app/Space like
+/// the pet popup (probed 2026-09-18: dynamically created windows stayed
+/// pinned to Folyn's Space no matter the behavior bits or class swaps, and
+/// every runtime-conversion attempt crashed; the statically-declared pet
+/// panels have floated correctly since forever). This command:
+///   1. sends {extensionId, toolId, entry, title} to the window via webview
+///      `eval` (`window.__extensionToolOpen` + DOM CustomEvent) — the
+///      window's `#/extension-tool` host route (ExtensionToolApp) swaps its
+///      sandboxed `folyn-extension://` iframe to the tool's entry. RPC flows
+///      through the MAIN window's `extension-rpc-request` listener (Tauri
+///      events are global) — unchanged bridge;
+///   2. surfaces the window WITHOUT activating Folyn (macOS: the panel is
+///      already `nonactivating`, so `orderFrontRegardless` suffices; other
+///      platforms: `show()` only — never `set_focus()`).
+/// The window is never destroyed: close → `hide_extension_tool_window`,
+/// reopen → this command. Returns the window label (constant).
+#[tauri::command]
+pub async fn open_extension_tool_window(
+    app: tauri::AppHandle,
+    extension_id: String,
+    tool_id: String,
+    entry: String,
+    title: String,
+    main_page_id: Option<String>,
+) -> Result<String, String> {
+    let payload = serde_json::json!({
+        "extensionId": extension_id,
+        "toolId": tool_id,
+        "mainPageId": main_page_id,
+        "entry": entry,
+        "title": title,
+        "fingerprint": extension_dir_fingerprint(&app, &extension_id),
+    });
+    surface_extension_tool_payload(&app, payload).await
+}
+
+/// Open a page-contributing extension in the pet-style popup — the
+/// "桌面弹窗显示整体功能" path for pet-panel search. The host route
+/// (ExtensionToolApp) recognizes `kind: "page"`, boots a small extension
+/// runtime in the popup realm, and renders the requested full page
+/// (`pageId` is the nav id `ext:<extensionId>.<pageId>`). Same window,
+/// theme, pin/fullscreen/close chrome and no-focus-main surface behavior as
+/// `open_extension_tool_window`; the pet panel hides itself with
+/// `restoreFocus:false` so the popup floats over the user's current app.
+#[tauri::command]
+pub async fn open_extension_page_window(
+    app: tauri::AppHandle,
+    extension_id: String,
+    page_id: String,
+    title: String,
+) -> Result<String, String> {
+    // Full-page extensions (database, subscriptions, 示例面板, …) need more room
+    // than the 720×560 tool default. Enlarge once per session so a
+    // user-resized popup keeps its size; center the window on its current
+    // monitor on every open so a moved or reused popup always lands centered.
+    if let Some(w) = app.get_webview_window("extension-tool-panel") {
+        if !w.is_fullscreen().unwrap_or(false) {
+            let monitor = w
+                .current_monitor()
+                .ok()
+                .flatten()
+                .or_else(|| w.primary_monitor().ok().flatten());
+            if let Some(monitor) = monitor {
+                use tauri::{LogicalPosition, LogicalSize};
+                let scale = monitor.scale_factor();
+                let work = monitor.work_area();
+                let avail_w = work.size.width as f64 / scale;
+                let avail_h = work.size.height as f64 / scale;
+                let preferred_w = avail_w.clamp(480.0, 1180.0);
+                let preferred_h = avail_h.clamp(360.0, 780.0);
+                let enlarge = app
+                    .try_state::<ExtensionToolWindowState>()
+                    .map(|state| state.claim_page_sizing())
+                    .unwrap_or(true);
+                let size = if enlarge {
+                    let size = LogicalSize::new(preferred_w, preferred_h);
+                    let _ = w.set_size(size);
+                    size
+                } else {
+                    w.outer_size()
+                        .map(|size| size.to_logical::<f64>(scale))
+                        .unwrap_or_else(|_| LogicalSize::new(preferred_w, preferred_h))
+                };
+                let width = size.width;
+                let height = size.height;
+                // Clamp when the window is larger than the work area so no
+                // edge of the popup lands off-screen.
+                let x = work.position.x as f64 / scale + (avail_w - width).max(0.0) / 2.0;
+                let y = work.position.y as f64 / scale + (avail_h - height).max(0.0) / 2.0;
+                let _ = w.set_position(LogicalPosition::new(x, y));
+            }
+        }
+    }
+    let payload = serde_json::json!({
+        "kind": "page",
+        "extensionId": extension_id,
+        "pageId": page_id,
+        "title": title,
+        "fingerprint": extension_dir_fingerprint(&app, &extension_id),
+    });
+    surface_extension_tool_payload(&app, payload).await
+}
+
+/// Remove the pinned-popup global Escape hot key (no-op when not registered).
+fn clear_extension_tool_escape_shortcut(app: &tauri::AppHandle) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    if let Some(state) = app.try_state::<ExtensionToolWindowState>() {
+        if let Some(hotkey) = state.escape_hotkey() {
+            let _ = app.global_shortcut().unregister(hotkey);
+            state.set_escape_hotkey(None);
+        }
+    }
+}
+
+/// Toggle the global Escape hot key for the pinned extension-tool popup.
+///
+/// The frontend enables it when a pinned popup blurs (another app is active)
+/// and disables it on focus, unpin, close and hide. A focused popup keeps
+/// normal DOM Escape handling so page inputs and menus are not preempted;
+/// while blurred, a Carbon hot key from the existing global-shortcut plugin
+/// reaches the app without Input Monitoring / Accessibility trust (which a
+/// passive NSEvent monitor would need).
+#[tauri::command]
+pub async fn extension_tool_set_escape_shortcut(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    use std::str::FromStr;
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+
+    clear_extension_tool_escape_shortcut(&app);
+    if !enabled {
+        return Ok(());
+    }
+    let state = app
+        .try_state::<ExtensionToolWindowState>()
+        .ok_or_else(|| "extension-tool state not found".to_string())?;
+    let hotkey = Shortcut::from_str("Escape")
+        .map_err(|e| format!("invalid Escape shortcut: {e}"))?;
+    app.global_shortcut()
+        .register(hotkey)
+        .map_err(|e| format!("register Escape shortcut failed: {e}"))?;
+    state.set_escape_hotkey(Some(hotkey));
+    Ok(())
 }
 
 /// Hide (not destroy) an extension tool window — the pet-panel lifecycle.
@@ -799,7 +985,13 @@ pub async fn extension_tool_adopt_frontmost(app: tauri::AppHandle) -> Result<(),
 }
 
 #[tauri::command]
-pub async fn hide_extension_tool_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
+pub async fn hide_extension_tool_window(
+    app: tauri::AppHandle,
+    label: String,
+    restore_focus: Option<bool>,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = restore_focus;
     let Some(w) = app.get_webview_window(&label) else {
         return Ok(()); // already gone — nothing to hide
     };
@@ -817,6 +1009,9 @@ pub async fn hide_extension_tool_window(app: tauri::AppHandle, label: String) ->
     if extension_tool_lower_below_dialog_if_any(&app, &label) {
         return Ok(());
     }
+    if label == "extension-tool-panel" {
+        clear_extension_tool_escape_shortcut(&app);
+    }
     // An above-menu-bar (true-fullscreen) popup must never outlive its own
     // visibility — it would cover other apps' menu bars. The frontend exits
     // fullscreen before hiding; this is the safety net for OS-initiated
@@ -831,42 +1026,20 @@ pub async fn hide_extension_tool_window(app: tauri::AppHandle, label: String) ->
         crate::window_utils::hide_fullscreen_window_directly(app, &label).await;
         return Ok(());
     }
-    let _ = w.hide();
-    // Closing the popup while Folyn is the active app would otherwise hand
-    // the key window to the Folyn main window and raise it over the user's
-    // workspace (the "关闭弹窗跳转回 folyn" bug). Give the activation back
-    // to the app the popup took it from (captured at open, or adopted from
-    // the pet panel — see `extension_tool_adopt_frontmost`). Blur auto-hide
-    // skips the restore: the user is already in another app (frontmost !=
-    // Folyn, so capture_frontmost_pid returns Some), and re-activating the
-    // OLD app would steal focus from their current one. The take (not peek)
-    // consumes the pid on every hide so a stale target never survives into
-    // a later popup session.
+    // Queue activation before hiding the key panel. Otherwise AppKit can
+    // raise the main window (and switch Spaces) before focus is returned.
     #[cfg(target_os = "macos")]
-    {
-        let prev = app
+    if label == "extension-tool-panel" {
+        let previous = app
             .try_state::<crate::commands::ExtensionToolFrontmostApp>()
-            .and_then(|s| s.0.lock().ok().and_then(|mut g| g.take()));
-        let now_frontmost = crate::commands::capture_frontmost_pid();
-        eprintln!(
-            "[ext-tool-diag] hide: restore-target pid = {:?}, frontmost now = {:?} ({})",
-            prev,
-            now_frontmost,
-            if now_frontmost.is_some() { "user app frontmost -> restore skipped" } else { "folyn frontmost -> restore will fire" }
-        );
-        if let Some(pid) = prev {
-            if now_frontmost.is_none() {
-                let app2 = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    // Delayed ~150ms so the hide's window-server state
-                    // settles first (same race guard as pet_panel_hide).
-                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                    eprintln!("[ext-tool-diag] hide: firing restore for pid {}", pid);
-                    crate::commands::restore_frontmost_app(&app2, pid);
-                });
-            }
+            .and_then(|state| state.0.lock().ok()?.take());
+        // A deliberate handoff to the main window consumes the saved PID
+        // without reactivating the app underneath the popup.
+        if let Some(pid) = previous.filter(|_| restore_focus.unwrap_or(true)) {
+            crate::commands::restore_frontmost_app(&app, pid);
         }
     }
+    w.hide().map_err(|err| err.to_string())?;
     Ok(())
 }
 
@@ -1240,7 +1413,9 @@ pub fn extension_tool_start_drag(window: tauri::WebviewWindow) -> Result<(), Str
     Ok(())
 }
 
-/// Reposition an embedded webview.
+/// Position and show an embedded webview. Showing is explicit (native
+/// `setHidden(false)`); hiding goes through `hide_all_webviews`, so moving the
+/// webview off-screen is never the visibility mechanism.
 #[tauri::command]
 pub async fn set_webview_position(
     app: tauri::AppHandle,
@@ -1257,22 +1432,21 @@ pub async fn set_webview_position(
             position: LogicalPosition::new(x, y).into(),
             size: LogicalSize::new(width, height).into(),
         }).map_err(|e| e.to_string())?;
+        wv.show().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-/// Hide specific embedded webviews by labels — used when switching tabs.
+/// Hide specific embedded webviews by labels — used when switching tabs,
+/// leaving the editor, or opening an HTML overlay over the work area.
 /// Accepts a list of labels from the frontend since child webviews are not
-/// enumerable via webview_windows() in Tauri v2.
+/// enumerable via webview_windows() in Tauri v2. Native hide rather than an
+/// off-screen rect so the page can never paint above the main webview.
 #[tauri::command]
 pub async fn hide_all_webviews(app: tauri::AppHandle, labels: Vec<String>) -> Result<(), AppError> {
-    use tauri::LogicalPosition;
-    use tauri::LogicalSize;
-
     for label in labels {
         if let Some(wv) = app.get_webview(&label) {
-            let _ = wv.set_position(LogicalPosition::new(-10000.0, -10000.0));
-            let _ = wv.set_size(LogicalSize::new(1.0, 1.0));
+            let _ = wv.hide();
         }
     }
     Ok(())

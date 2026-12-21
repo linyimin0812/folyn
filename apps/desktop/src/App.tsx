@@ -39,7 +39,7 @@ import { useVaultStore } from './store/vaultStore';
 import { initExternalFileWatcher } from './utils/fileWatcher';
 import { settingsLoadDone, loadSettings, resolveSettingsLoadDone, hydrateAllStores } from './store/settingsPersistence';
 import { useEditorStore } from './store/editorStore';
-import { getWebviewLabels } from './components/file-types/web/WebViewer';
+import { bindWebviewLifecycle, hideAllWebviews } from './components/file-types/web/WebViewer';
 import * as editorIoService from './services/editorIoService';
 import { registerEditorFileChangeApplier } from './services/fileChangeApplier';
 import { PasteConflictDialog } from '@/components/editor/PasteConflictDialog';
@@ -83,6 +83,7 @@ export default function App() {
 
   useEffect(() => installExternalLinkInterceptor(), []);
   useEffect(bindDocLinkHistory, []);
+  useEffect(bindWebviewLifecycle, []);
 
   // Expose the configured tab size to CSS: rendered code blocks (preview,
   // knowledge, extensions) must indent tabs like the editor does. Browsers
@@ -306,12 +307,7 @@ export default function App() {
       if (!currentPage.startsWith('ext:') && useEditorViewStateStore.getState().focusMode) {
         useEditorViewStateStore.getState().setFocusMode(false);
       }
-      if (isTauri()) {
-        const labels = getWebviewLabels();
-        import('@tauri-apps/api/core').then(({ invoke }) => {
-          invoke('hide_all_webviews', { labels }).catch(() => {});
-        });
-      }
+      hideAllWebviews();
     }
   }, [currentPage]);
 

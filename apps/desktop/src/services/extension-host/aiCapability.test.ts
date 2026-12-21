@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { runRigChatMock, aiConfigGetMock, aiStoreMock, vaultStoreMock } = vi.hoisted(() => {
+const { runRigChatMock, aiConfigGetMock, aiStoreMock, vaultStoreMock, modelLookupMock } = vi.hoisted(() => {
   return {
     runRigChatMock: vi.fn(),
     aiConfigGetMock: vi.fn(),
@@ -14,6 +14,7 @@ const { runRigChatMock, aiConfigGetMock, aiStoreMock, vaultStoreMock } = vi.hois
       readFile: vi.fn(),
       writeFile: vi.fn(),
     },
+    modelLookupMock: vi.fn(),
   };
 });
 
@@ -50,6 +51,10 @@ vi.mock('@/store/aiConfigStore', () => ({
 vi.mock('@/store/aiStore', () => ({ useAiStore: { getState: () => aiStoreMock } }));
 vi.mock('@/store/vaultStore', () => ({
   useVaultStore: { getState: () => ({ manager: vaultStoreMock }) },
+}));
+vi.mock('@/services/modelRegistry/loader', () => ({ findModelInCatalog: modelLookupMock }));
+vi.mock('@/store/modelRegistryStore', () => ({
+  useModelRegistryStore: { getState: () => ({ modelsByProvider: {} }) },
 }));
 
 import { buildExtensionAi } from './aiCapability';
@@ -91,6 +96,7 @@ beforeEach(() => {
   vaultStoreMock.readFile.mockReset();
   vaultStoreMock.writeFile.mockReset();
   vaultStoreMock.readFile.mockResolvedValue('OLD');
+  modelLookupMock.mockReset();
 });
 
 describe('buildExtensionAi / ai.chat', () => {
@@ -210,6 +216,20 @@ describe('buildExtensionAi / ai.chat', () => {
     expect(seen).toContain('error:boom');
   });
 
+  it('formats serialized Rust AppError rejections for extensions', async () => {
+    runRigChatMock.mockRejectedValue({
+      category: 'internal',
+      detail: 'HTTP 400: prompt rejected by provider',
+    });
+    const seen: string[] = [];
+    const ai = buildExtensionAi(manifest({ permissions: { ai: { chat: true } } }));
+    await expect(
+      ai.chat({ sessionId: 's', prompt: 'p', onEvent: (e) => seen.push(`${e.type}:${e.content ?? ''}`) }),
+    ).rejects.toThrow('HTTP 400: prompt rejected by provider');
+    expect(seen).toContain('error:HTTP 400: prompt rejected by provider');
+    expect(seen.join('\n')).not.toContain('[object Object]');
+  });
+
   it('passes an explicit provider/model override to runRigChat', async () => {
     runRigChatMock.mockImplementation(async (p: { onEvent: (e: CliStreamEvent) => void }) => {
       p.onEvent({ type: 'done' });
@@ -245,6 +265,21 @@ describe('buildExtensionAi / ai.pairs', () => {
       { provider: 'anthropic', model: 'opus', label: 'Label:anthropic', iconUrl: '/assets/providers/anthropic.svg' },
       { provider: 'openai', model: 'gpt-x', label: 'Label:openai' },
     ]);
+  });
+
+  it('includes model capabilities when the registry knows the model', async () => {
+    modelLookupMock.mockImplementation((provider: string, model: string) =>
+      provider === 'anthropic' && model === 'sonnet'
+        ? { capabilities: ['reasoning', 'vision'] }
+        : undefined);
+    const ai = buildExtensionAi(manifest({ permissions: { ai: { chat: true } } }));
+    const pairs = await ai.pairs();
+    expect(pairs[0]).toMatchObject({
+      provider: 'anthropic',
+      model: 'sonnet',
+      capabilities: ['reasoning', 'vision'],
+    });
+    expect(pairs[1]?.capabilities).toBeUndefined();
   });
 
   it('skips disabled providers and providers without models', async () => {

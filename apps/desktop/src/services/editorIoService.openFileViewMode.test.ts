@@ -97,6 +97,7 @@ import { loadPersistedOpenTabs, type PersistedOpenTabs, type PersistedTabInfo } 
 import markdownHandler from '@/components/file-types/markdown';
 import type { FileTypeProvider } from '@/components/file-types/types';
 import { registerFileTypeHandler } from '@/components/file-types/registry';
+import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 
 const markmapHandler: FileTypeProvider = {
   id: 'markmap',
@@ -122,12 +123,13 @@ beforeEach(() => {
   mocks.state.activeTabId = null;
   mocks.state.viewMode = 'split';
   mocks.state.isFileLoading = false;
+  useEditorPrefsStore.setState({ enableMarkdownLiveMode: true, enableMarkdownSplitMode: true });
 });
 
 describe('openFile view-mode decision (PRD: existing md opens in preview)', () => {
-  it("markdown handler's defaultMode is 'preview' with source, live editing, and preview in order", () => {
+  it("markdown handler's defaultMode is 'preview' with source, live editing, split, and preview in order", () => {
     expect(markdownHandler.defaultMode).toBe('preview');
-    expect(markdownHandler.modes.map((m) => m.id)).toEqual(['edit', 'live', 'preview']);
+    expect(markdownHandler.modes.map((m) => m.id)).toEqual(['edit', 'live', 'split', 'preview']);
   });
 
   it('opening an existing .md without an override → preview tab + global viewMode preview', async () => {
@@ -189,12 +191,11 @@ describe('openFile view-mode decision (PRD: existing md opens in preview)', () =
   });
 });
 
-describe('persisted viewMode migration (markdown split was removed)', () => {
-  // PRD §12 removed markdown's split mode, but sessions persisted before
-  // the change carry `viewMode: 'split'` on markdown tabs (it was the old
-  // default). An unsupported mode resolves to NO mode in WorkArea → blank
-  // pane. Restore and re-open normalize a stale saved mode to the handler's
-  // current default; handlers that still offer split keep it.
+describe('persisted viewMode normalization', () => {
+  // A saved mode can outlive the provider that offered it. An unsupported
+  // mode resolves to NO mode in WorkArea → blank pane, so restore and re-open
+  // normalize a stale saved mode to the handler's current default. Modes the
+  // handler still offers — including markdown's restored split mode — keep it.
   const session = (t: PersistedTabInfo): PersistedOpenTabs => ({
     tabs: [t],
     activeTabPath: t.path,
@@ -206,16 +207,16 @@ describe('persisted viewMode migration (markdown split was removed)', () => {
     vi.mocked(loadPersistedOpenTabs).mockResolvedValue(null);
   });
 
-  it('a pre-upgrade markdown tab persisted as split restores to reading (not a blank pane)', async () => {
+  it('a markdown tab persisted as split restores to split', async () => {
     vi.mocked(loadPersistedOpenTabs).mockResolvedValue(session({
       id: 'v1:a.md', path: 'a.md', name: 'a.md', fileType: 'markdown', viewMode: 'split',
     }));
 
     await restoreOpenTabs();
 
-    expect(tab('a.md')?.viewMode).toBe('preview');
+    expect(tab('a.md')?.viewMode).toBe('split');
     expect(mocks.state.activeTabId).toBe('v1:a.md');
-    expect(mocks.state.viewMode).toBe('preview');
+    expect(mocks.state.viewMode).toBe('split');
   });
 
   it('a legacy restored markdown tab with NO saved viewMode lands on the handler default', async () => {
@@ -240,10 +241,22 @@ describe('persisted viewMode migration (markdown split was removed)', () => {
     expect(mocks.state.viewMode).toBe('split');
   });
 
-  it('re-opening a tab whose saved mode is stale rewrites the tab field (later activations stay valid)', async () => {
+  it('a mode hidden by the editor preference normalizes to the handler default', async () => {
+    useEditorPrefsStore.setState({ enableMarkdownLiveMode: false });
+    vi.mocked(loadPersistedOpenTabs).mockResolvedValue(session({
+      id: 'v1:live.md', path: 'live.md', name: 'live.md', fileType: 'markdown', viewMode: 'live',
+    }));
+
+    await restoreOpenTabs();
+
+    expect(tab('live.md')?.viewMode).toBe('preview');
+    expect(mocks.state.viewMode).toBe('preview');
+  });
+
+  it('re-opening a tab whose saved mode is unsupported rewrites the tab field (later activations stay valid)', async () => {
     mocks.state.tabs = [{
       id: 'v1:old.md', name: 'old.md', path: 'old.md', content: 'kept',
-      isDirty: false, fileType: 'markdown', activity: 'files', viewMode: 'split',
+      isDirty: false, fileType: 'markdown', activity: 'files', viewMode: 'visual',
     }];
 
     await openFile('old.md', 'old.md');

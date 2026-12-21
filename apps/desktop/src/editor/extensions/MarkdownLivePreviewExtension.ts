@@ -3,12 +3,16 @@ import { StateEffect, type EditorState, type Range, type Text } from '@codemirro
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { findSection, headingSlug } from '@/components/file-types/markdown/linkPreviewModel';
 import { classifyLinkHref } from '@/components/file-types/markdown/linkTarget';
-import { readStruckOrderedListPrefix } from '@/components/file-types/markdown/remarkSourceListNumbers';
+import { readStruckListPrefix } from '@/components/file-types/markdown/remarkSourceListNumbers';
 import { openFile } from '@/services/editorIoService';
 import { openLinkByMode } from '@/services/externalLinks';
 import { useEditorStore } from '@/store/editorStore';
 import { isInlineDiffActive } from './InlineDiffExtension';
 import { activeContainerBlocks } from './markdownLiveContainers';
+import {
+  currentMarkdownLiveSource,
+  sameMarkdownLiveSource,
+} from './markdownLiveSource';
 
 type MarkdownNode = ReturnType<ReturnType<typeof syntaxTree>['resolveInner']>;
 
@@ -32,7 +36,9 @@ const inlineStyles = new Map([
 ]);
 const rawBlocks = new Set(['FencedCode', 'CodeBlock', 'HTMLBlock', 'Table', 'Image', 'LinkReference']);
 const hide = Decoration.replace({});
+const syntax = Decoration.mark({ class: 'cm-live-syntax' });
 const compositionFinished = StateEffect.define<null>();
+export type InlineRevealMode = 'pointer' | 'keyboard' | 'format';
 
 export function markdownFrontmatterEnd(doc: Text): number {
   if (!/^---\s*$/.test(doc.line(1).text)) return 0;
@@ -43,10 +49,17 @@ export function markdownFrontmatterEnd(doc: Text): number {
   return 0;
 }
 
-function touchesSelection(state: EditorState, from: number, to: number): boolean {
-  return state.selection.ranges.some((range) => range.empty
-    ? range.head >= from && range.head <= to
-    : range.from < to && range.to > from);
+function selectionReveals(
+  state: EditorState,
+  from: number,
+  to: number,
+  mode: InlineRevealMode,
+): boolean {
+  if (mode === 'pointer') return false;
+  if (mode === 'keyboard') {
+    return state.selection.ranges.some((range) => range.empty && range.head >= from && range.head <= to);
+  }
+  return state.selection.ranges.some((range) => range.from >= from && range.to <= to);
 }
 
 class ListMarker extends WidgetType {
@@ -64,17 +77,18 @@ class ListMarker extends WidgetType {
   eq(other: ListMarker): boolean { return other.text === this.text && other.struck === this.struck; }
 }
 
-function struckOrderedListPrefix(state: EditorState, node: MarkdownNode): string | null {
-  const paragraph = node.parent;
-  const item = paragraph?.parent;
-  if (paragraph?.name !== 'Paragraph' || item?.parent?.name !== 'OrderedList') return null;
-  const marker = item.getChild('ListMark');
-  if (!marker) return null;
+function struckListPrefix(state: EditorState, node: MarkdownNode): string | null {
   const line = state.doc.lineAt(node.from);
-  const markerLine = state.doc.lineAt(marker.from);
-  if (line.number <= markerLine.number || node.to > line.to || state.sliceDoc(node.to, line.to).trim()) return null;
-  if (node.from - line.from !== marker.from - markerLine.from) return null;
-  return readStruckOrderedListPrefix(state.sliceDoc(node.from, node.to), state.sliceDoc(marker.to - 1, marker.to));
+  const item = node.parent?.parent;
+  const marker = item?.parent?.name === 'OrderedList' ? item.getChild('ListMark') : null;
+  let delimiter: string | undefined;
+  if (marker) {
+    const markerLine = state.doc.lineAt(marker.from);
+    if (line.number > markerLine.number && node.from - line.from === marker.from - markerLine.from) {
+      delimiter = state.sliceDoc(marker.to - 1, marker.to);
+    }
+  }
+  return readStruckListPrefix(line.text, node.from - line.from, node.to - line.from, delimiter);
 }
 
 class TaskCheckbox extends WidgetType {
@@ -117,14 +131,22 @@ export function buildMarkdownLiveDecorations(
   state: EditorState,
   ranges: readonly { from: number; to: number }[],
   frontmatterEnd = markdownFrontmatterEnd(state.doc),
-  showSelection = true,
+  revealMode: InlineRevealMode = 'pointer',
 ): { decorations: DecorationSet; atoms: DecorationSet } {
   if (isInlineDiffActive(state)) return { decorations: Decoration.none, atoms: Decoration.none };
   const marks: Range<Decoration>[] = [];
   const replacements: Range<Decoration>[] = [];
   const visited = new Set<string>();
+  const headingBullets = new Map<number, string>();
   const blankLines = new Set<number>();
-  const selected = (from: number, to: number) => showSelection && touchesSelection(state, from, to);
+  const activeSource = currentMarkdownLiveSource(state);
+  const inActiveSource = (from: number, to: number) => activeSource !== null
+    && activeSource.from <= from
+    && to <= activeSource.to;
+  const isActiveFence = (node: MarkdownNode) => activeSource !== null
+    && (activeSource.kind === 'code' || activeSource.kind === 'mermaid')
+    && activeSource.from === state.doc.lineAt(node.from).from
+    && node.to <= activeSource.to;
 
   function replace(from: number, to: number, decoration = hide) {
     if (to > from && to <= state.doc.lineAt(from).to) replacements.push(decoration.range(from, to));
@@ -139,13 +161,27 @@ export function buildMarkdownLiveDecorations(
     if (to > from) marks.push(Decoration.mark({ class: className }).range(from, to));
   }
 
+  function showSyntax(from: number, to: number) {
+    if (to > from) marks.push(syntax.range(from, to));
+  }
+
+  function codeSourceLines(node: MarkdownNode, firstVisible: number, lastVisible: number) {
+    const first = state.doc.lineAt(node.from).number;
+    const last = state.doc.lineAt(node.to).number;
+    const numbered = liveFence(state, node)?.kind === 'code';
+    for (let number = Math.max(first, firstVisible); number <= Math.min(last, lastVisible); number++) {
+      let className = `cm-live-code-source${number === first ? ' cm-live-code-start' : ''}${number === last ? ' cm-live-code-end' : ''}`;
+      if (numbered) className += ' cm-live-code-numbered';
+      const attributes = numbered && number > first && number < last
+        ? { 'data-code-line': String(number - first) } : undefined;
+      marks.push(Decoration.line({ class: className, attributes }).range(state.doc.line(number).from));
+    }
+  }
+
   const tree = syntaxTree(state);
-  // 追加六：active 容器（未选中、由容器 widget 整块渲染）内部不加任何
-  // heading/list/quote/inline 样式与行内 replace —— 会与容器块 widget 的
-  // replace 重叠。选中态（容器不是 active）时内部照旧走 live 样式，与今
-  // 天的编辑体验一致。判定与 Blocks/Table 扩展同公式（inclusive），同帧
-  // doc + selection → 三者结果一致。
-  const activeContainers = activeContainerBlocks(state);
+  // Rendered containers own their interior through the reading pipeline;
+  // decorating inside one would overlap its block replacement.
+  const activeContainers = activeContainerBlocks(state, activeSource);
   const inActiveContainer = (from: number, to: number) =>
     activeContainers.some((block) => from < block.to && block.from < to);
   let references: Map<string, string> | undefined;
@@ -155,12 +191,14 @@ export function buildMarkdownLiveDecorations(
     const lastVisible = state.doc.lineAt(range.to).number;
     for (let number = firstVisible; number <= lastVisible; number++) {
       const line = state.doc.line(number);
-      if (line.text.trim() || blankLines.has(number) || selected(line.from, line.to)) continue;
+      if (line.text.trim() || blankLines.has(number) || selectionReveals(state, line.from, line.to, revealMode)) continue;
       let owner = tree.resolveInner(line.from, 1);
       while (owner.parent && !rawBlocks.has(owner.name)) owner = owner.parent;
       if (rawBlocks.has(owner.name)) continue;
       // 追加六：active 容器覆盖的行不隐藏空行（块由容器 widget 整体渲染）。
       if (inActiveContainer(line.from, line.to)) continue;
+      // Raw source editing keeps every source line, including blank ones.
+      if (inActiveSource(line.from, line.to)) continue;
       blankLines.add(number);
       marks.push(blankLine.range(line.from));
     }
@@ -170,19 +208,16 @@ export function buildMarkdownLiveDecorations(
       enter(ref) {
         if (ref.name === 'Document') return;
         if (frontmatterEnd > 0 && ref.from < frontmatterEnd) return false;
+        if (inActiveSource(ref.from, ref.to)) {
+          if ((ref.name === 'FencedCode' || ref.name === 'CodeBlock') && isActiveFence(ref.node)) {
+            codeSourceLines(ref.node, firstVisible, lastVisible);
+          }
+          return false;
+        }
         // 追加六：与 active 容器相交的节点（含其子树）不加样式。
         if (inActiveContainer(ref.from, ref.to)) return false;
         if (ref.name === 'FencedCode' || ref.name === 'CodeBlock') {
-          const first = state.doc.lineAt(ref.from).number;
-          const last = state.doc.lineAt(ref.to).number;
-          const numbered = liveFence(state, ref.node)?.kind === 'code';
-          for (let number = Math.max(first, firstVisible); number <= Math.min(last, lastVisible); number++) {
-            let className = `cm-live-code-source${number === first ? ' cm-live-code-start' : ''}${number === last ? ' cm-live-code-end' : ''}`;
-            if (numbered) className += ' cm-live-code-numbered';
-            const attributes = numbered && number > first && number < last
-              ? { 'data-code-line': String(number - first) } : undefined;
-            marks.push(Decoration.line({ class: className, attributes }).range(state.doc.line(number).from));
-          }
+          codeSourceLines(ref.node, firstVisible, lastVisible);
           return false;
         }
         if (rawBlocks.has(ref.name)) return false;
@@ -192,23 +227,41 @@ export function buildMarkdownLiveDecorations(
 
         const isHeading = /^(?:ATX|Setext)Heading[1-6]$/.test(ref.name);
         const inline = inlineStyles.get(ref.name);
+        const reveal = selectionReveals(state, ref.from, ref.to, revealMode);
         if (isHeading) {
           const headingLevel = ref.name.slice(-1);
           const markerNodes = ref.node.getChildren('HeaderMark');
           const firstLine = state.doc.lineAt(ref.from);
+          if (ref.name === 'SetextHeading2' && markerNodes[0]) {
+            const marker = markerNodes[0];
+            const line = state.doc.lineAt(marker.from);
+            if (line.text.trim() === '-') {
+              const strikes = ref.node.getChildren('Strikethrough');
+              const prefixes = strikes.map(node => struckListPrefix(state, node));
+              if (strikes.length === line.number - firstLine.number && prefixes.every(prefix => prefix !== null)) {
+                strikes.forEach((node, i) => headingBullets.set(node.from, prefixes[i]));
+                marks.push(Decoration.line({ class: 'cm-live-list-item' }).range(line.from));
+                if (selectionReveals(state, line.from, line.to, revealMode)) showSyntax(marker.from, line.to);
+                else replace(marker.from, line.to, bulletDecoration);
+                return;
+              }
+            }
+          }
           const lastHeadingLine = ref.name.startsWith('Setext') && markerNodes[0]
             ? state.doc.lineAt(markerNodes[0].from).number - 1
             : firstLine.number;
           for (let line = firstLine.number; line <= lastHeadingLine; line++) {
             marks.push(Decoration.line({ class: `cm-live-heading cm-live-heading-${headingLevel}` }).range(state.doc.line(line).from));
           }
-          if (!selected(ref.from, ref.to)) {
+          if (!reveal) {
             for (const marker of markerNodes) {
               replace(marker.from, trailingSpace(marker.to));
               if (ref.name.startsWith('Setext')) {
                 marks.push(Decoration.line({ class: 'cm-live-setext-mark' }).range(state.doc.lineAt(marker.from).from));
               }
             }
+          } else {
+            for (const marker of markerNodes) showSyntax(marker.from, marker.to);
           }
         } else if (ref.name === 'Blockquote') {
           const first = state.doc.lineAt(ref.from).number;
@@ -222,19 +275,22 @@ export function buildMarkdownLiveDecorations(
           const start = delimiters[0];
           const end = delimiters.at(-1);
           if (start && end && start !== end) {
-            const prefix = ref.name === 'Strikethrough' ? struckOrderedListPrefix(state, ref.node) : null;
-            const showSource = selected(ref.from, ref.to);
+            const prefix = ref.name === 'Strikethrough' && ref.node.parent?.name === 'Paragraph'
+              ? struckListPrefix(state, ref.node) : headingBullets.get(ref.from);
+            const showSource = reveal;
             const contentFrom = prefix && !showSource ? ref.from + prefix.length : start.to;
             if (prefix) marks.push(Decoration.line({ class: 'cm-live-list-item' }).range(state.doc.lineAt(ref.from).from));
             style(contentFrom, end.from, inline.style);
             if (!showSource) {
               if (prefix) {
-                const marker = new ListMarker(prefix.slice(2).trimEnd().replace(/\)$/, '.'), true);
+                const marker = new ListMarker(prefix.slice(2).trimEnd().replace(/\)$/, '.').replace(/^[-+*]$/, '•'), true);
                 replace(ref.from, contentFrom, Decoration.replace({ widget: marker }));
                 replace(end.from, end.to);
               } else {
                 for (const delimiter of delimiters) replace(delimiter.from, delimiter.to);
               }
+            } else {
+              for (const delimiter of delimiters) showSyntax(delimiter.from, delimiter.to);
             }
           }
         } else if (ref.name === 'Link' || ref.name === 'Autolink') {
@@ -245,14 +301,19 @@ export function buildMarkdownLiveDecorations(
               if (!references.has(linkLabel(state, ref.node))) return;
             }
             style(start.to, end.from, 'cm-live-link');
-            if (!selected(ref.from, ref.to) && state.doc.lineAt(start.from).number === state.doc.lineAt(ref.to).number) {
+            const hideMarkers = !reveal && state.doc.lineAt(start.from).number === state.doc.lineAt(ref.to).number;
+            if (hideMarkers) {
               replace(start.from, start.to);
               replace(end.from, ref.to);
+            } else {
+              showSyntax(start.from, start.to);
+              showSyntax(end.from, ref.to);
             }
           }
         } else if (ref.name === 'QuoteMark') {
           const line = state.doc.lineAt(ref.from);
-          if (!selected(line.from, line.to)) replace(ref.from, trailingSpace(ref.to));
+          if (selectionReveals(state, line.from, line.to, revealMode)) showSyntax(ref.from, trailingSpace(ref.to));
+          else replace(ref.from, trailingSpace(ref.to));
         } else if (ref.name === 'ListMark') {
           const line = state.doc.lineAt(ref.from);
           const item = ref.node.parent;
@@ -266,8 +327,8 @@ export function buildMarkdownLiveDecorations(
             // indents all of them. The continuation class is separate from
             // cm-live-list-item so the marker line's own class stays the
             // one the between-items adjacency selector targets. Line
-            // classes are unconditional (only marker REPLACEMENT is
-            // selection-gated) — selected items keep their indentation.
+            // classes are unconditional (only marker replacement is
+            // caret-gated) — rendered items keep their indentation.
             const last = item ? state.doc.lineAt(item.to).number : line.number;
             for (let number = Math.max(line.number + 1, firstVisible); number <= Math.min(last, lastVisible); number++) {
               // A container widget inside the item renders those lines itself.
@@ -277,23 +338,31 @@ export function buildMarkdownLiveDecorations(
               marks.push(Decoration.line({ class: className }).range(continued.from));
             }
           }
-          if (!selected(line.from, line.to)) {
+          const revealListMarker = selectionReveals(state, line.from, line.to, revealMode);
+          if (!revealListMarker) {
             if (task) replace(ref.from, trailingSpace(ref.to));
             else if (list === 'BulletList') replace(ref.from, trailingSpace(ref.to), bulletDecoration);
             else if (list === 'OrderedList') {
               const marker = new ListMarker(state.sliceDoc(ref.from, ref.to).replace(/\)$/, '.'));
               replace(ref.from, trailingSpace(ref.to), Decoration.replace({ widget: marker }));
             }
+          } else {
+            showSyntax(ref.from, trailingSpace(ref.to));
           }
-        } else if (ref.name === 'TaskMarker' && !selected(ref.from, ref.to)) {
-          const checked = state.sliceDoc(ref.from + 1, ref.to - 1).toLowerCase() === 'x';
+        } else if (ref.name === 'TaskMarker') {
           const line = state.doc.lineAt(ref.to);
-          const label = state.sliceDoc(ref.to, line.to).trim() || state.sliceDoc(ref.from, ref.to);
-          replace(ref.from, trailingSpace(ref.to), Decoration.replace({ widget: new TaskCheckbox(checked, label) }));
-        } else if (ref.name === 'HorizontalRule' && !selected(ref.from, ref.to)) {
+          if (selectionReveals(state, line.from, line.to, revealMode)) {
+            showSyntax(ref.from, trailingSpace(ref.to));
+          } else {
+            const checked = state.sliceDoc(ref.from + 1, ref.to - 1).toLowerCase() === 'x';
+            const label = state.sliceDoc(ref.to, line.to).trim() || state.sliceDoc(ref.from, ref.to);
+            replace(ref.from, trailingSpace(ref.to), Decoration.replace({ widget: new TaskCheckbox(checked, label) }));
+          }
+        } else if (ref.name === 'HorizontalRule') {
           const line = state.doc.lineAt(ref.from);
           marks.push(Decoration.line({ class: 'cm-live-rule' }).range(line.from));
-          replace(ref.from, ref.to);
+          if (selectionReveals(state, line.from, line.to, revealMode)) showSyntax(ref.from, ref.to);
+          else replace(ref.from, ref.to);
         }
       },
     });
@@ -390,6 +459,8 @@ const liveFormatting = ViewPlugin.fromClass(class {
   atoms: DecorationSet = Decoration.none;
   private frontmatterEnd: number;
   private paused = false;
+  private revealMode: InlineRevealMode = 'pointer';
+  pointerDown = false;
 
   constructor(view: EditorView) {
     this.frontmatterEnd = markdownFrontmatterEnd(view.state.doc);
@@ -397,12 +468,22 @@ const liveFormatting = ViewPlugin.fromClass(class {
   }
 
   private refresh(view: EditorView) {
-    const { decorations, atoms } = buildMarkdownLiveDecorations(view.state, view.visibleRanges, this.frontmatterEnd, view.hasFocus);
+    const { decorations, atoms } = buildMarkdownLiveDecorations(view.state, view.visibleRanges, this.frontmatterEnd, this.revealMode);
     this.decorations = decorations;
     this.atoms = atoms;
   }
 
   update(update: ViewUpdate) {
+    const previousReveal = this.revealMode;
+    for (const transaction of update.transactions) {
+      if (transaction.isUserEvent('input.format')) this.revealMode = 'format';
+      else if (transaction.isUserEvent('select')) {
+        // Clicking inside a selection can produce a generic DOM 'select'
+        // before CM's 'select.pointer'. Revealing syntax between those two
+        // hits moves the text under the mouse and changes the final range.
+        this.revealMode = this.pointerDown || transaction.isUserEvent('select.pointer') ? 'pointer' : 'keyboard';
+      }
+    }
     if (update.docChanged && (this.frontmatterEnd === 0 || update.changes.touchesRange(0, this.frontmatterEnd))) {
       this.frontmatterEnd = markdownFrontmatterEnd(update.state.doc);
     }
@@ -417,7 +498,10 @@ const liveFormatting = ViewPlugin.fromClass(class {
       this.paused = true;
       return;
     }
-    if (this.paused || update.docChanged || update.selectionSet || update.focusChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+    const sourceChanged = !sameMarkdownLiveSource(currentMarkdownLiveSource(update.startState), currentMarkdownLiveSource(update.state));
+    const revealChanged = previousReveal !== this.revealMode;
+    const selectionRelevant = update.selectionSet && this.revealMode !== 'pointer';
+    if (this.paused || update.docChanged || revealChanged || selectionRelevant || update.viewportChanged || sourceChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
       this.paused = false;
       this.refresh(update.view);
     }
@@ -425,6 +509,11 @@ const liveFormatting = ViewPlugin.fromClass(class {
 }, {
   decorations: (plugin) => plugin.decorations,
   eventObservers: {
+    mousedown(event) { this.pointerDown = event.button === 0; },
+    mouseup() { this.pointerDown = false; },
+    // A drag can end outside the editor.
+    keydown() { this.pointerDown = false; },
+    blur() { this.pointerDown = false; },
     compositionend(_event, view) {
       requestAnimationFrame(() => {
         if (view.plugin(liveFormatting)) view.dispatch({ effects: compositionFinished.of(null) });

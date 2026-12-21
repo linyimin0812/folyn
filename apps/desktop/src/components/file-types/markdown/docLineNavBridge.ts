@@ -22,6 +22,7 @@
  */
 
 export interface DocLineScrollOptions {
+  heading?: boolean;
   offsetY?: number;
   isCurrent?: () => boolean;
 }
@@ -30,19 +31,34 @@ export type DocLineScroller = (line: number, options?: DocLineScrollOptions) => 
 
 interface ScrollerToken {
   fn: DocLineScroller;
+  windowedRoot?: Element;
+}
+
+// An outline belongs to a particular pane (including embedded previews).
+// Never send its click to a different pane that claimed the global find bar.
+const windowed = new WeakMap<Element, ScrollerToken>();
+
+export function scrollWindowedPreviewToHeading(container: Element, line: number): boolean {
+  const root = container.matches('.md-preview') ? container : container.querySelector('.md-preview');
+  const owner = root && windowed.get(root);
+  if (!owner) return false;
+  owner.fn(line, { heading: true });
+  return true;
 }
 
 let current: ScrollerToken | null = null;
 
 /** Take over the bridge (active preview only). Returns the release token. */
-export function claimDocLineScroller(fn: DocLineScroller): ScrollerToken {
-  const token: ScrollerToken = { fn };
+export function claimDocLineScroller(fn: DocLineScroller, windowedRoot?: Element): ScrollerToken {
+  const token = { fn, windowedRoot };
+  if (windowedRoot) windowed.set(windowedRoot, token);
   current = token;
   return token;
 }
 
 /** Release — a no-op unless this token still owns the bridge. */
 export function releaseDocLineScroller(token: ScrollerToken): void {
+  if (token.windowedRoot && windowed.get(token.windowedRoot) === token) windowed.delete(token.windowedRoot);
   if (current === token) current = null;
 }
 

@@ -67,4 +67,13 @@ describe('useEditorPrefsStore.hydrate', () => {
     expect(useEditorPrefsStore.getState().editorFont).toBe('DM Mono');
     expect(useEditorPrefsStore.getState().tabSize).toBe(8);
   });
+
+  it('restores the Markdown live/split mode preferences', () => {
+    useEditorPrefsStore.getState().hydrate({
+      enableMarkdownLiveMode: false,
+      enableMarkdownSplitMode: false,
+    });
+    expect(useEditorPrefsStore.getState().enableMarkdownLiveMode).toBe(false);
+    expect(useEditorPrefsStore.getState().enableMarkdownSplitMode).toBe(false);
+  });
 });

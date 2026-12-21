@@ -37,6 +37,8 @@ import { ContextMenu } from './ContextMenu';
 import { ItemInfoDialog, type ItemInfoDialogTarget } from './ItemInfoDialog';
 import type { ContextMenuData } from './ContextMenu';
 import { useSidebarContext } from './SidebarContext';
+import { startFileDragOut } from '@/services/fileDragOut';
+import { useToastStore } from '@/store/toastStore';
 
 export function FilesPanel(): React.JSX.Element {
   const { t } = useTranslation();
@@ -108,10 +110,21 @@ export function FilesPanel(): React.JSX.Element {
     [],
   );
 
+  const handleDragOut = useCallback(
+    (paths: string[], origin: 'vault' | 'external') => {
+      startFileDragOut(paths, origin).catch((err) => {
+        console.warn('[FilesPanel] Native drag-out failed:', err);
+        useToastStore.getState().push(t('sidebar:dragDrop.dragOutFailed'));
+      });
+    },
+    [t],
+  );
+
   const { dragOverDir, suppressHover, handleItemMouseDown, handleExternalMouseDown } = useDragDrop({
     selectedPaths,
     moveFiles: vaultMoveFiles,
     importToDir: handleImportToDir,
+    dragOutFiles: handleDragOut,
     onSelectionClear: useCallback(() => setSelectedPaths(new Set()), []),
   });
 
@@ -550,9 +563,12 @@ export function FilesPanel(): React.JSX.Element {
         <ExternalSection onExternalDragStart={handleExternalMouseDown} />
       </div>
 
-      {/* File tree */}
+      {/* File tree. `pr-2.5` reserves a gutter for the overlay scrollbar:
+          rows are positioned, so their hover/selection background paints
+          over the scrollbar thumb in WKWebView. Keeping the row boxes out
+          of the right-edge strip leaves the thumb on top of the panel. */}
       <div
-        className={`sb-body sb-vault-tree flex-1 overflow-y-auto py-1 transition-colors duration-[120ms] [scrollbar-width:none] hover:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-0 [&:hover::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-t4 [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar-track]:bg-transparent${dragOverDir === '' ? ' bg-accglow' : ''}`}
+        className={`sb-body sb-vault-tree flex-1 overflow-y-auto py-1 pr-2.5 transition-colors duration-[120ms] [scrollbar-width:none] hover:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-0 [&:hover::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-t4 [&::-webkit-scrollbar-thumb]:rounded-[3px] [&::-webkit-scrollbar-track]:bg-transparent${dragOverDir === '' ? ' bg-accglow' : ''}`}
         data-dragging={dragOverDir !== null || suppressHover ? '' : undefined}
         ref={fileTreeRef}
         onContextMenu={handleEmptyAreaContextMenu}

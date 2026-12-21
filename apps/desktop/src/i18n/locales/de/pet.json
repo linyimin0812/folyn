@@ -17,7 +17,9 @@
     "exitApp": "App beenden"
   },
   "search": {
-    "placeholder": "Dateien, Befehle, Extensions suchen",
+    "placeholder": "Apps, Dateien, Befehle, Extensions suchen",
+    "applications": "Apps",
+    "appOpenFailed": "App konnte nicht geöffnet werden",
     "recents": "Zuletzt verwendet",
     "recentsEmpty": "Verwendete Extensions erscheinen hier",
     "pinned": "Angepinnt",
@@ -31,14 +33,15 @@
     "commands": "Befehle",
     "extensions": "Extensions",
     "noResults": "Keine passenden Ergebnisse",
-    "translationMain": "Übersetzung (Haupt-App)",
-    "translationPopup": "Übersetzung (Popup)",
     "recentsInbox": "Posteingang",
     "pathFile": "Datei",
     "pathFolder": "Ordner",
     "pathMissing": "Pfad existiert nicht",
     "pathInaccessible": "Pfad nicht zugreifbar",
-    "pathCompletions": "Pfadvervollständigung"
+    "pathCompletions": "Pfadvervollständigung",
+    "popup": "Popup",
+    "main": "Haupt-App",
+    "tileMainHint": "{{name}} · {{modifier}} + Klick öffnet die Haupt-App"
   },
   "panel": {
     "keysHint": "↑↓←→ auswählen · ↵ öffnen · Esc schließen"
@@ -55,6 +58,9 @@
   },
   "extensionTool": {
     "fullscreen": "Vollbild",
-    "exitFullscreen": "Vollbild verlassen"
+    "exitFullscreen": "Vollbild verlassen",
+    "openMain": "In der Haupt-App öffnen",
+    "openSeparate": "In der Haupt-App öffnen. Bitte zuerst speichern. Ungespeicherte Änderungen werden eventuell nicht übernommen.",
+    "mainFailed": "Öffnen in der Haupt-App fehlgeschlagen"
   }
 }

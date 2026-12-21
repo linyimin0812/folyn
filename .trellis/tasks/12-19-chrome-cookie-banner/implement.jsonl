@@ -1,0 +1,3 @@
+{"file":".trellis/spec/desktop/frontend/component-guidelines.md","reason":"Toolbar layout, styling and component patterns"}
+{"file":".trellis/spec/desktop/frontend/i18n-guidelines.md","reason":"Localized browser copy"}
+{"file":".trellis/spec/desktop/backend/quality-guidelines.md","reason":"Remove automatic import at creation"}

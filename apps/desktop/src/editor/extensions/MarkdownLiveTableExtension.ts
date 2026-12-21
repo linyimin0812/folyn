@@ -2,6 +2,12 @@ import { isolateHistory, redo, undo } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import { EditorSelection, StateEffect, StateField, type EditorState, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, showPanel, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { FoldHorizontal, Maximize2, UnfoldHorizontal } from 'lucide-react';
+import { TableFocusView } from '@/components/file-types/markdown/TableFocusWrap';
+import { applyTableLayout, observeTableFrame } from '@/components/file-types/markdown/tableLayout';
 import DOMPurify from 'dompurify';
 import remarkGfm from 'remark-gfm';
 import { rehypeProseAlignment } from '@/components/file-types/markdown/rehypeProseAlignment';
@@ -9,6 +15,12 @@ import i18n from '@/i18n';
 import { renderMarkdownToHtml } from '@/services/markdown/renderMarkdown';
 import { isInlineDiffActive } from './InlineDiffExtension';
 import { activeContainerBlocks } from './markdownLiveContainers';
+import {
+  currentMarkdownLiveSource,
+  sameMarkdownLiveSource,
+  selectionCoversRange,
+  setMarkdownLiveSource,
+} from './markdownLiveSource';
 import {
   markdownLiveTableCellChange,
   markdownLiveTableStructureChange,
@@ -18,8 +30,11 @@ import {
   type MarkdownLiveTable,
 } from './markdownLiveTableModel';
 
-type TableSourceRange = { from: number; to: number };
-const setTableSource = StateEffect.define<TableSourceRange | null>();
+// Only static Lucide SVGs enter the widget. Never interpolate document text.
+const widenIcon = renderToStaticMarkup(createElement(UnfoldHorizontal, { size: 15 }));
+const restoreIcon = renderToStaticMarkup(createElement(FoldHorizontal, { size: 15 }));
+const focusIcon = renderToStaticMarkup(createElement(Maximize2, { size: 13 }));
+
 const recoverTableDraft = StateEffect.define<boolean>();
 
 interface CellDraft {
@@ -64,7 +79,7 @@ const actions = [
   ['deleteColumn', 'table.colMenu.delete'],
 ] as const;
 
-function renderedTableRows(table: MarkdownLiveTable) {
+function renderLiveTable(table: MarkdownLiveTable) {
   const html = renderMarkdownToHtml(table.markdown, {
     remarkExtensions: [remarkGfm],
     rehypeExtensions: [rehypeProseAlignment],
@@ -79,10 +94,10 @@ function renderedTableRows(table: MarkdownLiveTable) {
   const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: ['table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'em', 'strong', 'code', 's', 'del', 'br', 'span'],
-    ALLOWED_ATTR: ['data-justify-cjk'],
+    ALLOWED_ATTR: ['data-justify-cjk', 'data-md-widths'],
     ALLOW_DATA_ATTR: false,
   });
-  return fragment.querySelector('table')?.rows;
+  return fragment.querySelector('table');
 }
 
 // Convert between explicit cell breaks and newlines in the draft value.
@@ -138,7 +153,10 @@ function cellCaretOffset(cell: HTMLTableCellElement, x: number, y: number): numb
 
 class TableDom {
   readonly dom = document.createElement('div');
+  private focusRoot?: Root;
   private readonly scroller = document.createElement('div');
+  private readonly ruler = document.createElement('div');
+  private readonly stopObserving = observeTableFrame(this.scroller, this.ruler);
   private readonly menu = document.createElement('details');
   private readonly menuTrigger = document.createElement('summary');
   private readonly menuPanel = document.createElement('div');
@@ -212,6 +230,9 @@ class TableDom {
 
   constructor(readonly view: EditorView, private table: MarkdownLiveTable) {
     this.dom.className = 'cm-live-table';
+    this.dom.dataset.liveFrom = String(table.from);
+    this.dom.dataset.liveTo = String(table.to);
+    this.dom.classList.toggle('cm-live-selected', selectionCoversRange(view.state, table.from, table.to));
     this.scroller.className = 'cm-live-table-scroll md-table-wrap';
     this.menu.className = 'cm-live-table-menu';
     this.listMarker.className = 'cm-live-table-list-marker';
@@ -253,7 +274,27 @@ class TableDom {
       first.focus();
     });
     document.addEventListener('pointerdown', this.closeMenuOutside, true);
-    this.dom.append(this.listMarker, this.scroller, this.menu, this.notice);
+    const toolbar = document.createElement('div');
+    toolbar.className = 'md-focus-entry';
+    const width = button('', () => {
+      const wide = this.dom.toggleAttribute('data-wide');
+      width.setAttribute('aria-pressed', String(wide));
+      width.title = label(wide ? 'table.focusView.restoreWidth' : 'table.focusView.widen');
+      width.innerHTML = wide ? restoreIcon : widenIcon;
+      this.view.requestMeasure();
+    });
+    width.className = 'code-act-btn md-table-width';
+    width.title = label('table.focusView.widen');
+    width.setAttribute('aria-label', width.title);
+    width.setAttribute('aria-pressed', 'false');
+    width.innerHTML = widenIcon;
+    const expand = button('', () => this.openFocus());
+    expand.innerHTML = focusIcon;
+    expand.title = label('table.focusView.expand');
+    expand.setAttribute('aria-label', expand.title);
+    expand.className = 'code-act-btn cm-live-table-expand';
+    toolbar.append(width, expand, this.menu);
+    this.dom.append(this.listMarker, this.scroller, toolbar, this.notice);
     this.updateListLayout();
     this.dom.addEventListener('keydown', (event) => {
       if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey) return;
@@ -265,6 +306,26 @@ class TableDom {
     this.draw();
   }
 
+  private openFocus() {
+    if (!commitMarkdownLiveTableCell(this.view) || !isCurrent(this.view, this.table)) return;
+    const liveTable = this.scroller.querySelector('table');
+    if (!liveTable || !liveTable.isConnected) return;
+    this.closeMenu();
+    // The portal is mounted on demand, not once per table in a long document.
+    this.focusRoot ??= createRoot(document.createElement('div'));
+    this.focusRoot.render(createElement(TableFocusView, {
+      liveTable,
+      sourceLine: this.view.state.doc.lineAt(this.table.from).number,
+      onClose: () => this.closeFocus(),
+    }));
+  }
+
+  private closeFocus() {
+    const root = this.focusRoot;
+    this.focusRoot = undefined;
+    if (root) queueMicrotask(() => root.unmount());
+  }
+
   private closeMenu() {
     this.menu.open = false;
     this.syncMenu();
@@ -273,6 +334,8 @@ class TableDom {
   update(table: MarkdownLiveTable) {
     const draft = drafts.get(this.view);
     this.table = table;
+    this.dom.dataset.liveFrom = String(table.from);
+    this.dom.dataset.liveTo = String(table.to);
     this.updateListLayout();
     if (draft?.owner === this) {
       if (draft.table.from === table.from && draft.table.source === table.source && !draft.conflicted) {
@@ -286,28 +349,32 @@ class TableDom {
   }
 
   private updateListLayout() {
+    this.dom.toggleAttribute('data-nested', this.table.listDepth > 0);
     this.dom.style.setProperty('--cm-live-table-list-depth', String(this.table.listDepth));
     this.listMarker.textContent = this.table.listMarker ?? '';
     this.listMarker.hidden = !this.table.listMarker;
   }
 
   private draw() {
-    let rendered: HTMLCollectionOf<HTMLTableRowElement> | undefined;
+    let display: HTMLTableElement | null = null;
     try {
-      rendered = renderedTableRows(this.table);
+      display = renderLiveTable(this.table);
     } catch {
       // Source text remains editable when the inline renderer fails.
     }
+    const rendered = display?.rows;
     const sameShape = this.cells.length === this.table.rows.length
       && this.cells[0]?.length === this.table.alignments.length;
+    const table = sameShape ? this.scroller.querySelector('table')! : document.createElement('table');
+    table.dataset.mdWidths = display?.dataset.mdWidths ?? '';
     if (sameShape) {
       // Keep the next cell under the pointer when a blur commits the old
       // cell before the click that is about to activate the new one.
       this.cells.forEach((row, rowIndex) => row.forEach((cell, column) => this.updateCell(cell, rowIndex, column, rendered)));
+      applyTableLayout(table);
       return;
     }
 
-    const table = document.createElement('table');
     const head = table.createTHead();
     const body = table.createTBody();
     this.cells = this.table.rows.map((_row, rowIndex) => {
@@ -318,8 +385,23 @@ class TableDom {
         if (rowIndex === 0) cell.scope = 'col';
         cell.tabIndex = 0;
         this.updateCell(cell, rowIndex, column, rendered);
+        cell.addEventListener('mousedown', (event) => {
+          if (event.button !== 0 || event.target instanceof HTMLTextAreaElement) return;
+          // The grid owns activation on click. Cancel the browser's native
+          // focus/selection so a partially visible cell isn't scrolled into
+          // view, and so CodeMirror's mousedown path sees defaultPrevented
+          // and leaves the document selection alone. An open draft textarea
+          // is excluded above so its own caret placement stays native.
+          event.preventDefault();
+        });
         cell.addEventListener('focus', () => this.select(position));
-        cell.addEventListener('click', (event) => this.begin(position, event));
+        cell.addEventListener('click', (event) => {
+          if (event.button !== 0) return;
+          // A cell click belongs to the grid editor, never to a nested
+          // rendered link/element that could navigate away.
+          event.preventDefault();
+          this.begin(position, event);
+        });
         cell.addEventListener('keydown', (event) => {
           if (event.target !== cell || !['Enter', ' ', 'F2'].includes(event.key)) return;
           event.preventDefault();
@@ -336,7 +418,8 @@ class TableDom {
         return cell;
       });
     });
-    this.scroller.replaceChildren(table);
+    applyTableLayout(table);
+    this.scroller.replaceChildren(this.ruler, table);
     this.select({
       row: Math.min(this.selected.row, this.cells.length - 1),
       column: Math.min(this.selected.column, this.table.alignments.length - 1),
@@ -363,19 +446,28 @@ class TableDom {
     this.actionButtons.get('deleteColumn')!.disabled = this.table.alignments.length === 1;
   }
 
+  private closeOtherSource() {
+    const active = currentMarkdownLiveSource(this.view.state);
+    if (active === null) return;
+    if (active.kind === 'table' && active.from === this.table.from && active.to === this.table.to) return;
+    this.view.dispatch({ effects: setMarkdownLiveSource.of(null) });
+  }
+
   private begin(position: LiveTablePosition, source?: MouseEvent) {
     const { state } = this.view;
     if (state.readOnly || isInlineDiffActive(state)) return;
     const previous = drafts.get(this.view);
     if (previous?.owner === this && previous.position.row === position.row && previous.position.column === position.column) return;
     if (!commitMarkdownLiveTableCell(this.view) || !isCurrent(this.view, this.table)) return;
+    this.closeOtherSource();
     const cell = this.cells[position.row]?.[position.column];
     if (!cell?.isConnected) return;
     // Resolve the click while the rendered content is still in the cell —
     // the swap below replaces it (see cellCaretOffset).
     const caretOffset = source ? cellCaretOffset(cell, source.clientX, source.clientY) : null;
     // A grid cell owns its focus without moving the CodeMirror selection.
-    if (this.view.state.field(tableField).source) {
+    const activeSource = currentMarkdownLiveSource(this.view.state);
+    if (activeSource?.kind === 'table' && activeSource.from === this.table.from && activeSource.to === this.table.to) {
       this.view.dispatch({ selection: { anchor: this.table.from } });
       if (!cell.isConnected) return;
     }
@@ -443,7 +535,7 @@ class TableDom {
       });
       draft.resizeObserver.observe(editor);
     }
-    input.focus();
+    input.focus({ preventScroll: true });
     // Mouse activation places the caret AT the click (end-of-text when the
     // hit cannot be resolved) — never a select-all, so the first keystroke
     // does not wipe the cell. Keyboard activation (Enter/Space/F2, Tab
@@ -505,7 +597,7 @@ class TableDom {
     if (draft.cell.isConnected) this.view.requestMeasure();
     if (draft.conflicted) this.draw();
     if (changes) this.view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input' });
-    if (focusCell) this.cells[draft.position.row]?.[draft.position.column]?.focus();
+    if (focusCell) this.cells[draft.position.row]?.[draft.position.column]?.focus({ preventScroll: true });
     return true;
   }
 
@@ -517,6 +609,7 @@ class TableDom {
   private changeStructure(action: LiveTableAction) {
     const { state } = this.view;
     if (state.readOnly || isInlineDiffActive(state) || !commitMarkdownLiveTableCell(this.view) || !isCurrent(this.view, this.table)) return;
+    this.closeOtherSource();
     const change = markdownLiveTableStructureChange(this.table, this.selected, action);
     if (!change) return;
     const { changes, insertedCell } = change;
@@ -529,18 +622,24 @@ class TableDom {
       table?.begin(insertedCell);
       return;
     }
-    this.cells[this.selected.row]?.[this.selected.column]?.focus();
+    this.cells[this.selected.row]?.[this.selected.column]?.focus({ preventScroll: true });
   }
 
   private openSource() {
     if (!commitMarkdownLiveTableCell(this.view) || !isCurrent(this.view, this.table)) return;
     this.closeMenu();
     const { from, to } = this.table;
-    this.view.dispatch({ effects: setTableSource.of({ from, to }), selection: { anchor: from }, scrollIntoView: true });
+    this.view.dispatch({
+      effects: setMarkdownLiveSource.of({ from, to, kind: 'table' }),
+      selection: { anchor: from },
+      scrollIntoView: true,
+    });
     this.view.focus();
   }
 
   destroy() {
+    this.stopObserving?.();
+    this.closeFocus();
     document.removeEventListener('pointerdown', this.closeMenuOutside, true);
     this.menu.removeEventListener('toggle', this.syncMenu);
     this.closeMenu();
@@ -596,9 +695,9 @@ class TableSourceActions extends WidgetType {
     const dom = document.createElement('div');
     dom.className = 'cm-live-table-source-actions';
     const preview = button(label('livePreview.tablePreview'), () => {
-      const { source } = view.state.field(tableField);
+      const source = currentMarkdownLiveSource(view.state);
       if (!source) return;
-      view.dispatch({ effects: setTableSource.of(null), selection: { anchor: source.from } });
+      view.dispatch({ effects: setMarkdownLiveSource.of(null), selection: { anchor: source.from } });
       view.focus();
     });
     preview.addEventListener('mousedown', (event) => event.preventDefault());
@@ -611,7 +710,6 @@ const tableSourceActions = Decoration.widget({ widget: new TableSourceActions(),
 
 interface TableViewState {
   tables: readonly MarkdownLiveTable[];
-  source: TableSourceRange | null;
   decorations: DecorationSet;
 }
 
@@ -620,11 +718,11 @@ const tableContainers = new Set(['Document', 'BulletList', 'OrderedList', 'ListI
 function readTables(state: EditorState, cached: readonly MarkdownLiveTable[] = []): MarkdownLiveTable[] {
   const tables: MarkdownLiveTable[] = [];
   const cache = new Map(cached.map((table) => [table.from, table]));
-  // 追加六：active 容器内的表格由容器渲染管线出静态阅读表格，不生成 live
-  // 表格 widget（否则 replace 重叠）。选中容器时它不是 active，内部表格照
-  // 常出 live widget —— 与今天编辑态一致。判定公式与 Blocks/Preview 扩展
-  // 相同（inclusive），三者结果必然一致。
-  const activeContainers = activeContainerBlocks(state);
+  // Tables inside a rendered container are drawn by the container's reading
+  // pipeline, never as a separate live grid. The range being source-edited
+  // is excluded from that container set, but the source provider suppresses
+  // every nested widget inside it.
+  const activeContainers = activeContainerBlocks(state, currentMarkdownLiveSource(state));
   syntaxTree(state).iterate({ enter(node) {
     if (node.name !== 'Table') return tableContainers.has(node.name);
     let listDepth = 0;
@@ -644,14 +742,16 @@ function readTables(state: EditorState, cached: readonly MarkdownLiveTable[] = [
   return tables;
 }
 
-function decorateTables(state: EditorState, tables: readonly MarkdownLiveTable[], source: TableViewState['source']): DecorationSet {
+function decorateTables(state: EditorState, tables: readonly MarkdownLiveTable[]): DecorationSet {
   // The diff's per-line controls need the source lines underneath the grid.
   if (isInlineDiffActive(state)) return Decoration.none;
+  const source = currentMarkdownLiveSource(state);
   return Decoration.set(tables.flatMap((table) => {
     const from = table.from;
     const to = table.to;
-    if (source?.from === from) return [tableSourceActions.range(from)];
-    if (state.selection.ranges.some((range) => from < range.to && range.from < to)) return [];
+    if (source !== null && source.from < to && from < source.to) {
+      return source.kind === 'table' ? [tableSourceActions.range(from)] : [];
+    }
     return Decoration.replace({ widget: new TableWidget(table), block: true }).range(from, to);
   }));
 }
@@ -659,48 +759,36 @@ function decorateTables(state: EditorState, tables: readonly MarkdownLiveTable[]
 const tableField = StateField.define<TableViewState>({
   create(state) {
     const tables = readTables(state);
-    return { tables, source: null, decorations: decorateTables(state, tables, null) };
+    return { tables, decorations: decorateTables(state, tables) };
   },
   update(previous, transaction) {
-    let source = previous.source;
-    if (source && transaction.docChanged) {
-      source = {
-        from: transaction.changes.mapPos(source.from, -1),
-        to: transaction.changes.mapPos(source.to, 1),
-      };
-    }
-    for (const effect of transaction.effects) {
-      if (effect.is(setTableSource)) source = effect.value;
-    }
     const state = transaction.state;
-    // 追加六：容器内的表格是否被跳过取决于选区（active 容器），纯选区事务
-    // 也必须重读表；缓存按起始位置命中，重读代价与 Blocks 扩展的每选区
-    // 重算同量级。
-    const reparse = transaction.docChanged || transaction.selection
+    const sourceChanged = !sameMarkdownLiveSource(
+      currentMarkdownLiveSource(transaction.startState),
+      currentMarkdownLiveSource(state),
+    );
+    // The active source range can change which tables live inside a rendered
+    // container, so a source change re-reads through the same start-keyed
+    // cache.
+    const reparse = transaction.docChanged || sourceChanged
       || syntaxTree(state) !== syntaxTree(transaction.startState);
     const tables = reparse ? readTables(state, previous.tables) : previous.tables;
-    if (source) {
-      const range = source;
-      // Use the parsed bounds to exclude newly inserted lines outside the table.
-      const { from, to } = tables.find((table) => table.from < range.to && range.from < table.to) ?? range;
-      if (!state.selection.ranges.some((selection) => selection.to >= from && selection.from <= to)) source = null;
-      else if (from !== range.from || to !== range.to) source = { from, to };
-    }
     const diffChanged = isInlineDiffActive(state) !== isInlineDiffActive(transaction.startState);
-    if (!reparse && !diffChanged && source === previous.source && !transaction.selection) return previous;
-    return { tables, source, decorations: decorateTables(state, tables, source) };
+    if (!reparse && !diffChanged) return previous;
+    return { tables, decorations: decorateTables(state, tables) };
   },
   provide: (field) => EditorView.decorations.from(field, (table) => table.decorations),
 });
 
 const placeTableCaret = EditorView.updateListener.of(({ view, state, startState, selectionSet }) => {
-  const { tables, source } = state.field(tableField);
+  const { tables } = state.field(tableField);
+  const source = currentMarkdownLiveSource(state);
   if ((!selectionSet && startState.field(tableField, false)?.tables === tables) || isInlineDiffActive(state)) return;
   const { ranges, mainIndex } = state.selection;
   const placed = ranges.map((range) => {
     if (!range.empty) return range;
     const table = tables.find(({ from, to }) => from < range.head && range.head < to);
-    if (!table || source?.from === table.from) return range;
+    if (!table || (source?.kind === 'table' && source.from === table.from && source.to === table.to)) return range;
     if (ranges.some((other) => !other.empty && table.from < other.to && other.from < table.to)) return range;
     // Saved carets can land inside a grid. Put them on the adjacent source
     // line so the grid stays visible and typing cannot modify a hidden cell.
@@ -782,17 +870,8 @@ const tableTheme = EditorView.baseTheme({
   '.cm-live-table th:focus-visible, .cm-live-table td:focus-visible, .cm-live-table:has(.cm-live-table-menu[open]) .cm-live-table-selected': {
     outline: '2px solid var(--rd-acc, var(--acc))', outlineOffset: '-2px',
   },
-  '.cm-live-table-menu': { position: 'absolute', insetBlockStart: '4px', insetInlineEnd: '4px', zIndex: '3' },
-  '.cm-live-table-menu summary': {
-    listStyle: 'none', marginInlineStart: 'auto', backgroundColor: 'var(--doc-bg)',
-    border: '1px solid var(--rd-line, var(--brd))', boxShadow: '0 1px 3px rgba(0,0,0,.12)',
-  },
+  '.cm-live-table-menu summary': { listStyle: 'none' },
   '.cm-live-table-menu summary::-webkit-details-marker': { display: 'none' },
-  '@media (hover: hover)': {
-    '.cm-live-table:not(:hover):not(:focus-within) .cm-live-table-menu:not([open])': {
-      opacity: '0', pointerEvents: 'none',
-    },
-  },
   '.cm-live-table-menu > .cm-live-table-menu-panel': { display: 'none' },
   '.cm-live-table-menu-panel': {
     position: 'absolute', zIndex: '2', display: 'grid', boxSizing: 'border-box', overflowY: 'auto',

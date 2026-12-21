@@ -163,7 +163,8 @@
     "failed": "El panel no se pudo cargar"
   },
   "dragDrop": {
-    "itemsCount": "{{count}} elemento(s)"
+    "itemsCount": "{{count}} elemento(s)",
+    "dragOutFailed": "No se pudo arrastrar el archivo"
   },
   "info": {
     "title": "Información",

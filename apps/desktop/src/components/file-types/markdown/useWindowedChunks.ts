@@ -127,6 +127,8 @@ function chunkIdentity(c: MarkdownChunk): string {
 export interface WindowedChunksParams {
   /** Windowing armed (doc above the chunked threshold). */
   enabled: boolean;
+  /** Split view already anchors the cursor block in usePreviewCursorSync. */
+  syncActive: boolean;
   chunks: MarkdownChunk[];
   containerRef: React.RefObject<HTMLDivElement | null>;
   /** Frontmatter line count — data-source-line values are doc-absolute. */
@@ -157,6 +159,7 @@ export interface WindowedChunksState {
 
 export function useWindowedChunks({
   enabled,
+  syncActive,
   chunks,
   containerRef,
   frontmatterLineCount,
@@ -194,9 +197,28 @@ export function useWindowedChunks({
   const [mountVersion, setMountVersion] = useState(0);
   mountedRef.current = mounted;
 
-  const commit = useCallback((next: Set<number>) => {
+  // A spacer replaces a border box, but collapsing margins and unmeasured
+  // blocks above the viewport can change its actual contribution to layout.
+  // Keep a visible block steady across this one commit, before paint.
+  const anchorRef = useRef<{ block: HTMLElement; top: number; sc: HTMLElement; scrollTop: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    anchorRef.current = null;
+    if (!anchor || syncActive || !anchor.block.isConnected) return;
+    const { sc, block, top, scrollTop } = anchor;
+    if (sc.dataset.restoringScroll !== undefined) return;
+    // Trimming a large band can shrink the scroll range past the old
+    // scrollTop. A browser clamp to that new maximum is part of the swap.
+    const clamped = scrollTop > sc.scrollTop && sc.scrollHeight - sc.clientHeight <= sc.scrollTop + 1;
+    if (sc.scrollTop !== scrollTop && !clamped) return;
+    const shift = block.getBoundingClientRect().top - top;
+    if (Math.abs(shift) > 1) sc.scrollTop += shift;
+  }, [mounted, syncActive]);
+
+  const commit = useCallback((next: Set<number>, anchor: typeof anchorRef.current = null) => {
     const cur = mountedRef.current;
     if (cur.size === next.size && [...next].every((i) => cur.has(i))) return;
+    anchorRef.current = anchor;
     mountedRef.current = next;
     versionRef.current += 1;
     setMounted(next);
@@ -251,6 +273,10 @@ export function useWindowedChunks({
         if (k >= 0) next.add(k);
       }
     }
+    let anchor: typeof anchorRef.current = null;
+    // DOMRects include the reading zoom. Inline spacer heights are CSS px
+    // inside the zoomed root, so applying the zoom twice breaks convergence.
+    const zoom = parseFloat(getComputedStyle(root).zoom) || 1;
     const heights = measuredHeightsRef.current;
     const starts = new Map<number, number>();
     const ends = new Map<number, number>();
@@ -285,6 +311,9 @@ export function useWindowedChunks({
           next.add(k);
         }
       }
+      if (!syncActive && !anchor && rect.bottom > scRect.top && rect.top < scRect.bottom && rect.height > 0) {
+        anchor = { block: kid, top: rect.top, sc, scrollTop: sc.scrollTop };
+      }
       // Measurement in content space (chunk height incl. its leading gap).
       const contentTop = rect.top - scRect.top + sc.scrollTop;
       if (!starts.has(idx)) starts.set(idx, contentTop - pendingGap);
@@ -292,10 +321,10 @@ export function useWindowedChunks({
       pendingGap = 0;
     }
     for (const [idx, start] of starts) {
-      heights.set(chunkIdentity(chunks[idx]), (ends.get(idx) ?? start) - start);
+      heights.set(chunkIdentity(chunks[idx]), ((ends.get(idx) ?? start) - start) / zoom);
     }
-    commit(next);
-  }, [enabled, chunks, containerRef, frontmatterLineCount, commit]);
+    commit(next, anchor);
+  }, [enabled, syncActive, chunks, containerRef, frontmatterLineCount, commit]);
 
   // Scroll events can fire faster than frames — coalesce recomputes to
   // one per frame (the walk reads rects over every child, so running it per
@@ -410,8 +439,10 @@ export function useWindowedChunks({
       }
     }
     if (changed) commit(next);
-    return changed;
-  }, [enabled, chunks, frontmatterLineCount, lineHeight, containerRef, commit]);
+    // Two requests can share the same staged band before React commits.
+    // The second still needs to wait for the actual DOM.
+    return mountedRef.current !== mounted;
+  }, [enabled, chunks, frontmatterLineCount, lineHeight, containerRef, commit, mounted]);
 
   // Index-based lookup over the identity-keyed cache (spacer heights).
   const measuredHeight = useCallback(

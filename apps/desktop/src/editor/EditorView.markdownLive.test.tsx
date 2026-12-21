@@ -5,7 +5,7 @@ import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FolynEditor, type FolynEditorHandle } from './EditorView';
 import { useAppearanceStore } from '@/store/appearanceStore';
-import type { EditorView } from '@codemirror/view';
+import { EditorView, getDrawSelectionConfig, RectangleMarker } from '@codemirror/view';
 
 // markdownLiveBlocksExtension's container widget (追加六) transitively
 // imports VaultImage → ExcalidrawPreview, whose @excalidraw import breaks
@@ -52,6 +52,26 @@ it('updates the normalized source range when a CRLF document changes externally'
   act(() => ref.current?.replaceContent('First\r\nChanged\r\nThird'));
   expect(view.state.doc.toString()).toBe('First\nChanged\nThird');
   expect(onChange).toHaveBeenLastCalledWith('First\r\nChanged\r\nThird');
+});
+
+it('reveals a rendered table at a find target through the editor handle', () => {
+  const ref = createRef<FolynEditorHandle>();
+  const doc = '# Review\n\n| A | B |\n| --- | --- |\n| x | y |\n\nEnd';
+  const onChange = vi.fn();
+  render(<FolynEditor ref={ref} filePath="review.md" initialContent={doc} onChange={onChange} markdownLive />);
+  const view = ref.current?.getView();
+  if (!view) throw new Error('Editor did not mount');
+  const from = doc.indexOf('y');
+  act(() => view.dispatch({ selection: { anchor: from, head: from + 1 } }));
+  // A find-range selection alone never swaps the grid to source.
+  expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
+
+  act(() => { expect(ref.current?.revealLiveSource?.(from, from + 1)).toBe(true); });
+  expect(view.dom.querySelector('.cm-live-table')).toBeNull();
+  expect(view.dom.textContent).toContain('| x | y |');
+
+  act(() => view.dispatch({ selection: { anchor: 0 } }));
+  expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
 });
 
 it.each(['rendered code', 'opening fence', 'code content', 'closing fence'])('selects the current block before the whole document from %s', (entry) => {
@@ -219,33 +239,67 @@ describe('live-view zoom (PRD §12)', () => {
   });
 });
 
-// PRD §13.1 — the zoom-aware posAtCoords overrides are part of the live
-// compartment: they exist as instance-own properties only while the view
-// renders in live mode, and switching to source mode tears them down with
-// the compartment (the pristine prototype methods answer again).
-describe('live zoom coords overrides (PRD §13.1)', () => {
-  it('installs the instance overrides in live mode and removes them in source mode', () => {
-    useAppearanceStore.getState().setMdPreviewZoom(1);
-    const ref = createRef<FolynEditorHandle>();
-    const props = { ref, tabId: 't', filePath: 'doc.md', initialContent: '# Doc\n\nbody', onChange: () => {} };
-    const { rerender } = render(<FolynEditor {...props} markdownLive />);
+it.each([
+  {
+    margins: 'both margins',
+    anchor: 15, head: 2,
+    expected: [
+      { left: 70, top: 0, width: 80, height: 20 },
+      { left: 50, top: 20, width: 50, height: 20 },
+    ],
+  },
+  {
+    margins: 'only the right margin',
+    anchor: 45, head: 24,
+    // Selecting from row five back to row three must leave rows one and
+    // two untouched and cover the full width of row four.
+    expected: [
+      { left: 90, top: 40, width: 60, height: 20 },
+      { left: 50, top: 60, width: 100, height: 20 },
+      { left: 50, top: 80, width: 50, height: 20 },
+    ],
+  },
+])('draws wrapped Live selections when WebKit returns offset zero at $margins', ({ margins, anchor, head, expected }) => {
+  // jsdom has no layout. Model five rows of ten characters in a centered column.
+  useAppearanceStore.getState().setMdPreviewZoom(1.5);
+  const hit = vi.spyOn(EditorView.prototype, 'posAtCoords').mockImplementation(({ x, y }) =>
+    Math.floor(y / 20) * 10 + (x < 100 ? 0 : 10));
+  const ref = createRef<FolynEditorHandle>();
+  try {
+    render(<FolynEditor ref={ref} filePath="doc.md" initialContent={'0123456789'.repeat(5)} markdownLive />);
     const view = ref.current?.getView();
     if (!view) throw new Error('Editor did not mount');
+    act(() => view.dispatch({ selection: { anchor, head }, userEvent: 'select.pointer' }));
+    const line = view.contentDOM.querySelector<HTMLElement>('.cm-line')!;
+    line.style.cssText = 'padding: 0px; text-indent: 0px';
+    const marginHit = document.createRange();
+    marginHit.setStart(line.firstChild!, 0);
+    Object.defineProperty(document, 'caretRangeFromPoint', {
+      configurable: true,
+      value: (x: number) => margins === 'both margins' || x > 100 ? marginHit : null,
+    });
+    vi.spyOn(view.dom, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100));
+    vi.spyOn(view.contentDOM, 'getBoundingClientRect').mockReturnValue(new DOMRect(50, 0, 100, 100));
+    vi.spyOn(view, 'coordsAtPos').mockImplementation((pos, side = 1) => {
+      const row = Math.floor(Math.max(0, side < 0 ? pos - 1 : pos) / 10);
+      return new DOMRect(50 + (pos - row * 10) * 10, row * 20, 0, 20);
+    });
+    const rectangles = RectangleMarker.forRange(view, 'cm-selectionBackground', view.state.selection.main);
+    expect(rectangles.filter(r => r.height > 0)).toMatchObject(expected);
+  } finally {
+    hit.mockRestore();
+    Reflect.deleteProperty(document, 'caretRangeFromPoint');
+  }
+});
 
-    expect(Object.hasOwn(view, 'posAtCoords')).toBe(true);
-    expect(Object.hasOwn(view, 'posAndSideAtCoords')).toBe(true);
-
-    // Same view, no remount — the compartment reconfigure is what removes
-    // the overrides (plugin destroy).
-    rerender(<FolynEditor {...props} markdownLive={false} />);
-    expect(view.dom.classList.contains('cm-markdown-live')).toBe(false);
-    expect(Object.hasOwn(view, 'posAtCoords')).toBe(false);
-    expect(Object.hasOwn(view, 'posAndSideAtCoords')).toBe(false);
-
-    // And back to live: a fresh plugin instance installs them again.
-    rerender(<FolynEditor {...props} markdownLive />);
-    expect(Object.hasOwn(view, 'posAtCoords')).toBe(true);
-  });
+it('hides the extra range cursor only in live editing', () => {
+  const ref = createRef<FolynEditorHandle>();
+  const props = { ref, filePath: 'doc.md', initialContent: 'Example' };
+  const { rerender } = render(<FolynEditor {...props} markdownLive />);
+  const view = ref.current!.getView()!;
+  expect(getDrawSelectionConfig(view.state).drawRangeCursor).toBe(false);
+  rerender(<FolynEditor {...props} />);
+  expect(getDrawSelectionConfig(view.state).drawRangeCursor).toBe(true);
 });
 
 // 12-05 — container directives in the FULL app assembly (FolynEditor +
@@ -299,18 +353,18 @@ describe('container directives in the full app assembly (12-05)', () => {
     expect(view.dom.textContent).not.toContain(':::callout');
   });
 
-  it('shows source while the cursor sits on the container start, renders after moving away', () => {
-    // The boundary contract (same as tables): the inclusive selection
-    // formula classifies a container the cursor touches as selected →
-    // editable source. Moving the cursor into content OUTSIDE the
-    // container restores the rendering (the container itself must not
-    // span the whole doc for that, hence the trailing paragraph).
+  it('keeps a container rendered for the caret and a selection, opening source from its action', () => {
     const doc = ':::callout{type="info" title="提示"}\n在此输入内容\n:::\n\nTrailing text.';
     const ref = createRef<FolynEditorHandle>();
     render(<FolynEditor ref={ref} filePath="review.md" initialContent={doc} onChange={vi.fn()} markdownLive />);
     const view = ref.current?.getView();
     if (!view) throw new Error('Editor did not mount');
+    expect(view.dom.querySelector('.cm-live-block-container')).not.toBeNull();
+    act(() => view.dispatch({ selection: { anchor: 0, head: doc.indexOf('在此输入内容') } }));
+    expect(view.dom.querySelector('.cm-live-block-container')).not.toBeNull();
+    act(() => view.dom.querySelector<HTMLButtonElement>('.cm-live-block-container .cm-live-block-edit')!.click());
     expect(view.dom.querySelector('.cm-live-block-container')).toBeNull();
+    expect(view.dom.textContent).toContain(':::callout');
     act(() => view.dispatch({ selection: { anchor: view.state.doc.length } }));
     expect(view.dom.querySelector('.cm-live-block-container')).not.toBeNull();
     expect(view.dom.textContent).not.toContain(':::');

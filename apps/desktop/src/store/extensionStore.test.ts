@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { resolveManifestIcon, pickCatalogText } from './extensionStore';
+import { invoke } from '@tauri-apps/api/core';
+import { describe, it, expect, vi } from 'vitest';
+import { resolveManifestIcon, pickCatalogText, useExtensionStore } from './extensionStore';
 
 describe('resolveManifestIcon', () => {
   it('prefers the top-level manifest icon', () => {
@@ -83,5 +84,41 @@ describe('pickCatalogText', () => {
 
   it('returns undefined for nullish input', () => {
     expect(pickCatalogText(undefined, 'en')).toBeUndefined();
+  });
+});
+
+describe('extension launch modes', () => {
+  it('derives valid destinations from the same manifest read as the row icon', async () => {
+    const page = { icon: 'page' };
+    const popup = { ...page, popup: true };
+    const tool = { window: true };
+    const manifests = {
+      dual: { pages: [page, popup] },
+      pair: { pages: [page], tools: [tool] },
+      main: { pages: [page], tools: [{ window: false }] },
+      sandbox: { pages: [popup], tools: [tool] },
+      none: { pages: [{ popup: true }] },
+    };
+    const previous = useExtensionStore.getState();
+    const mock = vi.mocked(invoke);
+    mock.mockImplementation(async (command, args) => {
+      if (command === 'list_extensions') {
+        return Object.keys(manifests).map((id) => ({
+          id, tier: id === 'sandbox' ? 'sandbox' : 'trusted', enabled: true, trusted: true,
+        }));
+      }
+      const { id } = args as { id: keyof typeof manifests };
+      return JSON.stringify({ contributes: manifests[id] });
+    });
+    try {
+      await previous.refresh();
+      const rows = useExtensionStore.getState().rows.filter((row) => !row.builtin);
+      expect(Object.fromEntries(rows.map((row) => [row.entry.id, row.openMode]))).toEqual({
+        dual: 'both', pair: 'both', main: 'main', sandbox: 'popup', none: undefined,
+      });
+    } finally {
+      mock.mockReset();
+      useExtensionStore.setState(previous);
+    }
   });
 });

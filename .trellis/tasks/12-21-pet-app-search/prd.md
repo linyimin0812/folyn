@@ -1,0 +1,1 @@
+Search installed applications in normal pet search by display name and filename. Click or Enter to open or switch. Preserve extension and path modes. Restrict native activation to discovered apps in the pet panel. Verify keyboard and click behavior.

@@ -145,11 +145,21 @@ Chat does NOT call `useEffect` to re-typeset math on content append. rehype-math
 
 The preview pipeline enables `remarkBreaks` only with cursor sync, when `blankGap` is provided. In reading mode soft line breaks reflow at the available width. CommonMark hard breaks and raw source block newlines render as `<br>` in either mode. Source line stamps still use the original source positions.
 
-`remarkSourceListNumbers` promotes a whole-line `~~N. text~~` continuation at the same indentation as its ordered list item. It moves the opening tildes behind the marker in the parser input and keeps the line and character offsets intact. The marker uses the source number and the new item has its own source line for cursor sync. Live editing uses the same prefix rule to align the marker and item text. Focusing that line reveals its original Markdown.
+`remarkSourceListNumbers` promotes a whole-line `~~N. text~~` continuation at the same indentation as its ordered list item. A whole-line struck bullet such as `~~- text~~` may also start a list. A Setext heading becomes a list only when every content line is a struck bullet and the underline is a single dash. The dash remains an empty item. Keep struck bullets with adjacent list items when chunking.
+
+The plugin moves the opening tildes behind the marker in the parser input and keeps line and character offsets intact. Each item has its own source line for cursor sync and ordered markers use the source number. Live editing uses the same prefix rule to align the marker and item text. A keyboard-placed collapsed caret on that line reveals its original Markdown. Pointer placement keeps the rendered marker.
 
 `rehypeProseAlignment` sets `data-justify-cjk` on ordinary root paragraphs, quotation paragraphs, tight list text and individual paragraphs in loose lists when more than half their letters are Han or kana. Count each block independently of the app's UI language. Preserve explicitly aligned paragraphs, literal raw-tag blocks and preformatted `blockquote.run-result` output. Nested lists start with normal alignment and opt in independently. An unaligned table body cell needs at least 16 Han or kana characters and a two-thirds majority to keep short labels compact. Column alignment declared in Markdown takes precedence. Use CSS `text-autospace` for mixed-script spacing so selection, copy and search offsets still match the rendered text.
 
-Unspanned table cells have an `8em` minimum width in reading, live and table focus views, leaving room for six CJK characters plus padding. Only the top-right header reserves space for the focus button. Auto layout distributes the rest of the width. A table wider than the reading column scrolls within `.md-table-wrap`. The inline alignment rendered from GFM column delimiters takes precedence over the CSS default.
+Use `text-wrap-style: pretty` only on ordinary root paragraphs without `data-justify-cjk`. In WebKit the extra words moved to the last line can leave large gaps between Han characters in the preceding justified line. Keep the reading page inset scoped to the standalone preview and live editor. Split preview uses the editor grid and embedded previews use their host spacing.
+
+In justified preview paragraphs and list items, let inline code wrap with `word-break: break-all`, including inside links and emphasis. With `overflow-wrap: anywhere` alone, WebKit can move an entire identifier to the next line and stretch the preceding CJK text across the column. Keep this rule local to the marked block so nested lists choose their own wrapping behavior.
+
+For rectangular Markdown tables, `rehypeProseAlignment` derives `data-md-widths` from visible cell text, independent of links, alignment and formatting. `TableColumn` measures the longest explicit line with `displayWidth`, bounds isolated outliers using the second largest body value, and caps the preferred width at 24em. Leave spans and rich media to native layout. Preserve the numeric width list in the live sanitizer and refresh on commit, never on each draft keystroke.
+
+Reading, live and focus share `applyTableLayout`. Tables align with the text column initially. Only the width control on a top-level table may set `data-wide` and use that pane’s gutters. Hover and keyboard focus reveal controls without resizing. Keep inline width and the separate focus overlay independent. Measure the pane outside the zoomed element and convert to local units once. WebKit applies zoom twice to container units inside a zoomed frame, so observe its local content width without measuring individual cells. Reduce padding before wrapping descriptions, then short fields. Keep original font size, explicit GFM alignment and full text. At minimum width scroll inside `.md-table-wrap` only. Do not insert a wrapper between the preview and its scroll container.
+
+In table focus, keep both axes on the same frame for sticky headers. Offer a first-column pin only when that frame overflows and the first column occupies less than half its width. Escape restores focus without scrolling the source. The live grid commits the draft before opening and shows a read-only copy of sanitized cells. Preserve the original table, source lines and TSV copy.
 
 Shared table styles reserve one line of content height in empty cells through a CSS `:empty::after` block. A blank row keeps its height when a live cell draft opens or closes.
 
@@ -220,6 +230,14 @@ Shared table styles reserve one line of content height in empty cells through a 
 
 **Why**: no wrapper DOM (direct children keep every DOM walker's contract), no post-hoc stamping pass (padding + offset make stamps come out doc-absolute), shared pipeline (parity by construction). Measured on a 500 KB synthetic doc: chunking 2.1 ms; first-window (40 chunks) render 146 ms vs 517 ms for the full single pass — plus the DOM-mount savings jsdom cannot measure.
 
+### Outline navigation in a windowed preview
+
+Route `navigateToHeadingLine(container, line)` through the windowed preview that owns the outline. The source list includes headings with no DOM node. Scrolling to the closest mounted block cannot force a distant chunk to mount. Use the source-line bridge to stage the target band, then scroll the exact heading in the layout effect. Two clicks can share a staged band before React commits. Keep the latest request pending until that band is in the DOM. Smooth scrolling across estimated spacers can miss the target by multiple screens.
+
+Cache measured heights in unzoomed CSS pixels. In reading mode, capture the first visible block before trimming the window and compensate its movement before paint. Skip compensation during scroll restoration or reader movement. A reduction in the maximum scroll position can clamp the old position during the swap. Account for this near EOF. Split mode already has its own cursor anchor.
+
+`MarkdownPreview.windowed.test.tsx` exercises adjacent distant clicks in one render and a spacer swap with block margins. In WebKit, check repeated jumps near EOF at different reading zooms. The heading must stay visible when the document ends too soon to align it at the top.
+
 ### Pattern: Pre-paint cursor sync (layout-effect timing + hook order)
 
 **Problem**: the sync effect ran as a passive `useEffect` — post-paint. Tauri's macOS webview (WKWebView) has NO native CSS scroll anchoring, so every chunk swap rendered one VISIBLE drifted frame (estimate→real height swap shifts everything below it), and the correction landed a paint later: one visible jump per first-visit chunk swap while scrolling a large doc (the reported 闪动, alignment visibly “效果不好"). Jumps were worse: the pending-mount write-nothing path painted the spacer/old position first, then the band + alignment landed across several paints.
@@ -289,6 +307,45 @@ by `view.scaleY` before changing `scrollTop`. A separate measurement write can
 be undone by CodeMirror's subsequent scroll anchoring. Verify the block top
 and first code glyph in WebKit, including a previously selected blank line,
 switching between blocks at 150% zoom and a partially visible header.
+
+### Live selection paints rendered blocks, not source
+
+Do not gate rendered block/table widgets or inline source markers on pointer
+selection. Pointer placement and pointer selections are a reading gesture: they
+must not replace a widget with raw Markdown, reveal syntax markers, or change
+document height. Inline marker reveal is gated by the inline reveal mode (see
+`file-type-editors.md` → "Live editing and reading share"): `pointer` hides all
+markers, `keyboard` reveals only collapsed carets, and `format` (an explicit
+formatting command owning a contained selection) may reveal that selection.
+A range selection never reveals source in pointer/keyboard mode.
+
+Rendered blocks are atomic replacements, so CodeMirror's selection layer paints
+underneath them. Block/table/inline-preview hosts carry `data-live-from` /
+`data-live-to`; the shared live-source extension toggles `.cm-live-selected`
+when a non-empty selection overlaps, and CSS paints one inert `::after` veil in
+`--rd-sel` at `z-index: 0`. Controls inside a block (edit buttons, table menu,
+code actions) keep a higher z-index. The inline-preview host uses the same
+selection token as a background.
+
+- The effective selection color is `--rd-sel` for inline text, widgets and
+  reading preview. An unfocused live editor dims selection by tone only
+  (`color-mix` background / veil opacity); never by changing geometry or
+  content.
+- Hide the native DOM-selection mirror across the live `.cm-content` with a
+  transparent `::selection !important`. CodeMirror's own `hideNativeSelection`
+  only covers descendants of `.cm-line`; block widget hosts are not inside one,
+  so a copied CM selection also highlighted the rendered table/callout/code
+  interiors and produced patchy selection. Re-enable native selection only
+  inside a focused descendant (`.cm-content :focus::selection,
+  .cm-content :focus ::selection`) so selecting text inside a focused rendered
+  code block still shows, matching CM's policy. The visible flow selection is
+  CM's drawn layer plus the block veil.
+- The inline-decoration ViewPlugin skips selection-only refreshes while the
+  reveal mode is `pointer`; a mode change or an active reveal mode refreshes.
+  Selection-only transactions do not rebuild block/table state fields. Focus
+  changes never recompute live decorations.
+- The selected veil is pointer-transparent. Do not use it to block cell edits
+  or block action buttons.
 
 ### Live line surfaces must paint below CM's selection layer
 

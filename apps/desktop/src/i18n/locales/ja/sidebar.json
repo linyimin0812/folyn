@@ -163,7 +163,8 @@
     "failed": "パネルの読み込みに失敗しました"
   },
   "dragDrop": {
-    "itemsCount": "{{count}}件"
+    "itemsCount": "{{count}}件",
+    "dragOutFailed": "ファイルをドラッグできませんでした"
   },
   "info": {
     "title": "情報",

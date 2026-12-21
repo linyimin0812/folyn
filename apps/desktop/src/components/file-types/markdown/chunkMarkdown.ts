@@ -127,7 +127,8 @@ function mathFlowCloses(line: string, openSize: number): boolean {
 }
 
 const DIRECTIVE_CLOSE_RE = /^ {0,3}:{3,}[ \t]*$/;
-const LIST_MARKER_RE = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+// Keep whole-line struck bullets with their siblings for remarkSourceListNumbers.
+const LIST_MARKER_RE = /^ {0,3}(?:(?:~~)?[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 const LINK_DEF_RE = /^ {0,3}\[[^\]\n]*\]:/;
 const OPEN_TAG_LINE_RE = /^<([a-zA-Z][\w-]*)(?:[ \t][^>\n]*)?>$/;
 // A CommonMark type-6 HTML block can open with a BARE tag name at EOL —

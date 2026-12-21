@@ -11,7 +11,7 @@ import {
 import { findModelInCatalog } from '@/services/modelRegistry/loader';
 import type { Model } from '@/services/modelRegistry/types';
 import { ProviderIcon } from '@/components/icons/ProviderIcon';
-import { CapabilityIcons } from '@/components/icons/capabilityIcons';
+import { PairSelectorPanel } from './PairSelectorPanel';
 
 export type Pair = { provider: ChatProvider; model: string };
 
@@ -204,10 +204,19 @@ export function PairSelector({
   }
 
   const panel = open && (
-    <div
+    <PairSelectorPanel
       className={`absolute ${panelAlign === 'left' ? 'left-0' : 'right-0'} ${dropDirection === 'up' ? 'bottom-full mb-1' : 'top-full mt-1'} w-max ${panelMatchWidth ? 'min-w-full' : 'min-w-[220px]'} max-w-[520px] max-h-[300px] overflow-y-auto bg-panel border border-brd rounded-lg shadow-[0_8px_24px_rgba(0,0,0,.14)] z-[100] p-1`}
-      role="listbox"
-      data-testid="pair-selector-panel"
+      value={value}
+      items={pairs.map(p => {
+        const entry = entryFor(p.provider);
+        return {
+          ...p,
+          label: providerDisplayName(entry, t),
+          icon: <ProviderIcon entry={entry} t={t} size={14} />,
+          capabilities: modelLookup(p.provider, p.model)?.capabilities,
+        };
+      })}
+      onPick={pair => { onChange(pair); setOpen(false); }}
     >
       {/* Placeholder row — mirrors the native select's disabled placeholder
           option: clickable only when a value is set (the "clear" path). */}
@@ -222,34 +231,7 @@ export function PairSelector({
       >
         {t(`${i18nPrefix}.placeholder`)}
       </div>
-      {pairs.map((p) => {
-        const entry = entryFor(p.provider);
-        const active = value?.provider === p.provider && value?.model === p.model;
-        const model = modelLookup(p.provider, p.model);
-        return (
-          <div
-            key={`${p.provider}:${p.model}`}
-            role="option"
-            aria-selected={active}
-            className={`flex items-start gap-1.5 py-1.5 px-2 rounded-md cursor-pointer whitespace-nowrap transition-colors ${active ? 'bg-accdim text-acc' : 'text-t2 hover:bg-hov hover:text-t1'}`}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              onChange(p);
-              setOpen(false);
-            }}
-          >
-            <ProviderIcon entry={entry} t={t} size={14} />
-            <span>
-              <span className={`block text-[12px] leading-tight font-semibold ${active ? '' : 'text-t1'}`}>{providerDisplayName(entry, t)}</span>
-              <span className="block text-[11px] leading-tight mt-0.5">{p.model}</span>
-            </span>
-            <span className="ml-auto mt-[1px] flex items-center">
-              <CapabilityIcons capabilities={model?.capabilities ?? []} />
-            </span>
-          </div>
-        );
-      })}
-    </div>
+    </PairSelectorPanel>
   );
 
   if (trigger === 'icon') {

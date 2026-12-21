@@ -160,7 +160,15 @@
 
 /* ── 3. Typography ─────────────────────────────────────────────────────── */
 /* Keep the title and sections flush with the text edge, even on wraps. */
-:is(.md-preview, .cm-markdown-live) ::selection { background: var(--rd-sel); }
+.md-preview ::selection { background: var(--rd-sel); }
+/* Live mode's visible selection is CodeMirror's drawn layer. Hide the native
+   DOM selection mirror across the whole live document (block widgets are not
+   inside a `.cm-line`, so CM's own hideNativeSelection rule misses them).
+   Native selection stays visible only inside a focused widget such as the
+   rendered code block after the reader focuses it. */
+.cm-markdown-live .cm-content ::selection { background: transparent !important; }
+.cm-markdown-live .cm-content :focus::selection,
+.cm-markdown-live .cm-content :focus ::selection { background: var(--rd-sel) !important; }
 
 /* Add script-boundary spacing in layout only, preserving source and copy offsets. */
 .md-preview :is(h1,h2,h3,h4,h5,h6,li,th,td),
@@ -210,6 +218,24 @@
 :is(.md-preview strong, .cm-markdown-live :is(strong, .cm-live-strong)) { font-weight: 650; color: var(--rd-head); }
 :is(.md-preview em, .cm-markdown-live :is(em, .cm-live-emphasis)) { font-style: italic; }
 :is(.md-preview del, .cm-markdown-live :is(del, .cm-live-strike)) { text-decoration: line-through; color: var(--rd-muted); }
+/* Revealed Markdown marks are annotations, not a second headline. They sit
+   at body scale in the mono face so entering formatted text doesn't make the
+   syntax louder than the content. */
+.cm-markdown-live .cm-live-syntax {
+  color: var(--rd-faint);
+  font-family: var(--font-mono);
+  font-size: .86em;
+  font-weight: 500;
+  font-style: normal;
+  letter-spacing: 0;
+  text-decoration: none;
+}
+.cm-markdown-live .cm-live-heading span.cm-live-syntax,
+.cm-markdown-live .cm-live-strong span.cm-live-syntax { font-weight: 500; }
+.cm-markdown-live .cm-live-heading-1 .cm-live-syntax { font-size: .55em; }
+.cm-markdown-live .cm-live-heading-2 .cm-live-syntax { font-size: .68em; }
+.cm-markdown-live .cm-live-heading-3 .cm-live-syntax { font-size: .82em; }
+.cm-markdown-live :is(.cm-live-heading-4, .cm-live-heading-5, .cm-live-heading-6) .cm-live-syntax { font-size: .9em; }
 .md-preview mark { background: linear-gradient(transparent 38%, var(--rd-mark) 38%); color: inherit; }
 .md-preview :is(sub, sup) { font-size: .75em; line-height: 0; }
 .md-preview kbd {
@@ -585,63 +611,110 @@
   color: var(--rd-text);
 }
 
+/* Tables stay on the text column until the reader widens one. Only the
+   top-level table can use the gutters of its own unzoomed pane. */
 .prev-body:has(> .md-preview), .cm-wrapper .cm-markdown-live {
   container-type: inline-size;
 }
-
-/* 7b-2. Focus entry pill (专注查看 hover entry). v5: compact chip pinned
-   to the table's top-right corner (inside the outer, above the scroll frame
-   so wide tables never scroll it away). No gutter strip — the chip sits on
-   the table itself like the code block's action bar. */
 .md-preview .md-table-outer { position: relative; margin: 0 0 1em; }
 .md-preview .md-table-outer .md-table-wrap { margin: 0; }
-/* Only the top-right header shares its space with the 24px focus button. */
-.md-preview .md-table-outer .md-table-wrap thead > tr:first-child > th:last-child { padding-right: 34px; }
-.md-preview .md-focus-entry {
+.prev-body > .md-preview > .md-table-outer[data-wide] {
+  --md-table-room: calc((100cqi + 2rem) / var(--md-zoom, 1));
+}
+.cm-wrapper .cm-markdown-live .cm-content > .cm-live-table[data-wide]:not([data-nested]) {
+  --md-table-room: calc(100cqi / var(--md-zoom, 1) - 2rem - 8px);
+  max-width: none;
+}
+.prev-body > .md-preview > .md-table-outer[data-wide],
+.cm-wrapper .cm-markdown-live .cm-content > .cm-live-table[data-wide]:not([data-nested]) {
+  margin-inline: min(0px, (100% - var(--md-table-room)) / 2);
+}
+
+.md-focus-entry .md-table-width { display: none; }
+.md-table-outer { --md-actions-width: 28px; }
+.prev-body > .md-preview > .md-table-outer,
+.cm-live-table { --md-actions-width: 54px; }
+.cm-wrapper .cm-markdown-live .cm-content > .cm-live-table:not([data-nested]) { --md-actions-width: 80px; }
+/* Reserve the first line only. A narrow or right-aligned label can flow
+   below the controls without moving any columns on hover. */
+:is(.md-table-outer, .cm-live-table) > .md-table-wrap > table > thead > tr:first-child > th:last-child::before {
+  content: '';
+  float: right;
+  width: min(100%, var(--md-actions-width));
+  height: 1lh;
+}
+.prev-body > .md-preview > .md-table-outer > .md-focus-entry .md-table-width,
+.cm-wrapper .cm-markdown-live .cm-content > .cm-live-table:not([data-nested]) > .md-focus-entry .md-table-width {
+  display: inline-flex;
+}
+.md-focus-entry {
   position: absolute;
-  top: 6px;
-  right: 4px;
+  top: calc(1.27em - 11px);
+  right: 7px;
   z-index: 3;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 2px;
+  border-radius: 6px;
+  background: var(--rd-fill);
   opacity: 0;
   transition: opacity .12s ease-out;
   pointer-events: none;
 }
-.md-preview .md-table-outer:hover .md-focus-entry,
-.md-preview .md-focus-entry:focus-within {
+:is(.md-table-outer, .cm-live-table):hover > .md-focus-entry,
+.md-focus-entry:focus-within,
+.md-focus-entry:has(details[open]) {
   opacity: 1;
   pointer-events: auto;
 }
-.md-preview .md-focus-entry .code-act-btn {
-  background: var(--doc-bg);
-  border: 1px solid var(--brd);
-  box-shadow: 0 1px 3px rgba(0,0,0,.12);
+.cm-live-table:has(thead textarea) > .md-focus-entry { visibility: hidden; }
+.md-focus-entry .code-act-btn { color: var(--rd-muted); }
+.md-focus-entry .code-act-btn:hover { color: var(--rd-head); background: var(--hov); }
+.md-focus-entry .md-table-width[aria-pressed="true"] { color: var(--rd-acc); }
+@media (hover: none) {
+  .md-focus-entry { opacity: 1; pointer-events: auto; }
 }
-.md-preview .md-focus-entry .code-act-btn:hover { background: var(--hov); }
-
-/* 7b-3. Table focus body: padded sheet, slightly larger type than the flow
-   (reading a wide table in a full-card view warrants it), same .md-table-wrap
-   frame so th/td rules apply unchanged. */
+.md-code-focus:has(> .md-focus-table-body) {
+  width: 100%;
+  max-height: 100%;
+}
 .md-code-focus-body.md-focus-table-body {
-  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  overflow: hidden;
+  padding: clamp(8px, 1.4vw, 20px);
   background: var(--doc-bg);
-  font-size: 15px;
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
-.md-code-focus-body.md-focus-table-body .md-table-wrap { margin: 0; }
+.md-code-focus-body.md-focus-table-body .md-table-wrap {
+  margin: 0;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--t4) transparent;
+}
+.md-focus-table-body .md-table-wrap:focus-visible { outline: 2px solid var(--rd-acc); outline-offset: 2px; }
+.md-focus-table-body .md-table-wrap thead { position: sticky; top: 0; z-index: 2; }
+.md-focus-table-body .md-table-wrap[data-pin-first] tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  box-shadow: 1px 0 var(--rd-line);
+}
+.md-focus-table-body .md-table-wrap[data-pin-first] td:first-child { background: var(--doc-bg); }
+.md-focus-table-body .md-table-wrap[data-pin-first] tr:hover td:first-child {
+  background: color-mix(in srgb, var(--rd-acc) 7%, var(--doc-bg));
+}
 
 /* 7b-4. Image lightbox caption (object name, 5.4). */
 .image-lightbox-caption { font-size: 12px; color: rgba(255,255,255,.7); }
-
-/* Column widths follow content (auto layout): field names stay whole, long
-   text wraps inside its cell, and a genuinely wide table scrolls
-   horizontally INSIDE its own frame — the page never scrolls sideways. */
 
 /* ── 8. Tables ─────────────────────────────────────────────────────────── */
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap {
   margin: 0 0 1em;
   overflow-x: auto;
+  container-type: inline-size;
   color: var(--rd-text);
   border: 1px solid var(--rd-line);
   border-radius: 10px;
@@ -701,11 +774,28 @@
   word-break: keep-all;
   overflow-wrap: break-word;
 }
-/* Leave room for six CJK characters plus cell padding, even next to long prose. */
-:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap :is(th, td):not([colspan]) {
-  min-width: 8em;
+/* The frame is the query container. Trim padding first, then let prose
+   and finally short fields wrap. Below the last floor only the frame scrolls.
+   Use a common em for the table and its cells so the shares sum to 100cqi. */
+.md-table-wrap > table.md-table-fit {
+  --md-pad: clamp(.32em, (var(--md-frame, 100cqi) - var(--md-ideal)) / (2 * var(--md-cols)), .75em);
+  --md-budget: calc(var(--md-frame, 100cqi) - 2 * var(--md-cols) * var(--md-pad));
+  --md-compact: clamp(0px, var(--md-budget) - var(--md-min), var(--md-mid) - var(--md-min));
+  --md-prose: clamp(0px, var(--md-budget) - var(--md-mid), var(--md-ideal) - var(--md-mid));
+  --md-extra: max(0px, var(--md-budget) - var(--md-ideal));
+  min-width: calc(var(--md-min) + .64em * var(--md-cols));
+  table-layout: fixed;
+  font-size: .94em;
 }
-:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td { overflow-wrap: break-word; word-break: normal; }
+.md-table-wrap > table.md-table-fit > :is(thead, tbody) > tr > :is(td, th) {
+  font-size: inherit;
+  padding-inline: var(--md-pad);
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.md-table-wrap > table.md-table-fit > thead > tr > th { width: var(--md-col); }
+.md-table-wrap :is(td, th) :is(a, code) { overflow-wrap: anywhere; white-space: normal; }
+:is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td { overflow-wrap: anywhere; word-break: normal; }
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td[data-justify-cjk] { text-align: justify; }
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap tbody tr:hover td { background: color-mix(in srgb, var(--rd-acc) 7%, transparent); }
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap tbody tr:last-child td,
@@ -904,6 +994,27 @@
 [data-theme="dark"] .cm-markdown-live .cm-live-diagram { filter: invert(0.92) hue-rotate(180deg); }
 .cm-markdown-live .cm-live-inline-edit { color: inherit; font: inherit; padding: 0; }
 .cm-markdown-live .cm-live-inline-edit img { display: inline; max-width: 100%; vertical-align: middle; border-radius: 6px; }
+.cm-markdown-live .cm-live-inline-preview.cm-live-selected {
+  border-radius: 5px;
+  /* Opaque base + tint: the composited background hides the CodeMirror
+     selection layer underneath this atomic inline replacement. */
+  background: linear-gradient(var(--rd-sel), var(--rd-sel)), var(--doc-bg);
+}
+/* A rendered block is atomic, so CodeMirror's selection layer paints beneath
+   it. One inert ink veil over the whole block keeps Select All and cross-block
+   drags legible without swapping the block back to source. Controls carry a
+   higher z-index and remain usable. */
+.cm-markdown-live :is(.cm-live-block, .cm-live-table).cm-live-selected { background: var(--doc-bg); }
+.cm-markdown-live :is(.cm-live-block, .cm-live-table).cm-live-selected::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 8px;
+  background: var(--rd-sel);
+  pointer-events: none;
+}
+.cm-markdown-live:not(.cm-focused) :is(.cm-live-block, .cm-live-table).cm-live-selected::after { opacity: .58; }
 .cm-markdown-live .cm-live-block-edit {
   position: absolute;
   inset: 0 .25rem auto auto;

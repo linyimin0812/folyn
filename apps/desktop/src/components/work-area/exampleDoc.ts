@@ -3,6 +3,7 @@ import { homeDir, join } from '@tauri-apps/api/path';
 import i18n, { SUPPORTED_LOCALES, type Locale } from '@/i18n';
 import { useToastStore } from '@/store/toastStore';
 import { openExternalPaths } from '@/services/editorIoService';
+import { preferredMarkdownWriteMode } from '@/components/file-types/markdown/openMode';
 import demoZh from '@/assets/examples/demo.zh.md?raw';
 import demoEn from '@/assets/examples/demo.en.md?raw';
 import demoJa from '@/assets/examples/demo.ja.md?raw';
@@ -56,7 +57,7 @@ export async function openExampleDoc(): Promise<void> {
       await mkdir(dir, { recursive: true });
       await writeTextFile(path, resolveDemoTemplate(i18n.language));
     }
-    await openExternalPaths([path], { viewMode: 'live' });
+    await openExternalPaths([path], { viewMode: preferredMarkdownWriteMode() });
   } catch (err) {
     console.error('[exampleDoc] failed to create/open the demo document:', err);
     useToastStore.getState().push(i18n.t('shell:workArea.empty.exampleCreateFailed'));

@@ -7,8 +7,8 @@ import { useEditorViewStateStore } from '@/store/editorViewState';
 import type { FileTab, ViewMode } from '@/store/editorStore';
 import type { PreviewProps } from '../file-types/types';
 
-// markmap-view needs a real browser; the rail/flag routing under test here
-// is the store lift (PRD §12), not the canvas.
+// markmap-view needs a real browser; the flag routing under test here is the
+// store lift (PRD §12), not the canvas.
 vi.mock('../file-types/markmap/MarkmapCanvas', () => ({ MarkmapCanvas: () => null }));
 
 // The .prev-body scroll container stays mounted across tab switches (no key
@@ -253,29 +253,31 @@ describe('PreviewPane zoom plumbing (DOM structure)', () => {
   });
 });
 
-describe('PreviewPane markmap rail (store-lifted flag, PRD §12)', () => {
+describe('PreviewPane markmap view (store-lifted flag, PRD §12)', () => {
   afterEach(() => {
     useEditorViewStateStore.setState({ markmapMode: false });
   });
 
-  it('toggles markmap from the shared rail button and republishes data-markmap', () => {
+  it('renders the markmap view from the shared flag and exposes no pane-level tool buttons', () => {
     const { container } = render(
       <PreviewPane activeTab={tab('a', 'a.md')} Preview={DummyPreview} vaultRoot="/vault" viewMode="preview" />,
     );
     const root = container.firstElementChild as HTMLElement;
 
-    // Off: normal preview body visible, no markmap attribute, button offers
-    // to ENTER markmap (zh title).
+    // Off: normal preview body visible, no markmap attribute.
     expect(root.getAttribute('data-markmap')).toBeNull();
     expect(prevBody().classList.contains('hidden')).toBe(false);
+    // The markmap/outline/presentation buttons live in the Topbar now.
+    expect(container.querySelector('button[title="思维导图预览"]')).toBeNull();
+    expect(container.querySelector('button[title="大纲"]')).toBeNull();
+    expect(container.querySelector('button[title="演示模式 (Ctrl/Cmd+Shift+F5)"]')).toBeNull();
 
-    fireEvent.click(screenTitle(container, '思维导图预览'));
+    act(() => useEditorViewStateStore.getState().setMarkmapMode(true));
     expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
     expect(root.getAttribute('data-markmap')).toBe('on');
     expect(prevBody().classList.contains('hidden')).toBe(true);
 
-    // On: the same button now offers to go back to normal reading (zh title).
-    fireEvent.click(screenTitle(container, '正常预览'));
+    act(() => useEditorViewStateStore.getState().setMarkmapMode(false));
     expect(useEditorViewStateStore.getState().markmapMode).toBe(false);
     expect(root.getAttribute('data-markmap')).toBeNull();
     expect(prevBody().classList.contains('hidden')).toBe(false);
@@ -287,17 +289,9 @@ describe('PreviewPane markmap rail (store-lifted flag, PRD §12)', () => {
     );
     expect(prevBody().style.getPropertyValue('--md-zoom')).toBe('1');
 
-    fireEvent.click(screenTitle(document.body, '思维导图预览'));
+    act(() => useEditorViewStateStore.getState().setMarkmapMode(true));
     expect(useEditorViewStateStore.getState().markmapMode).toBe(true);
     // Zoom detaches with the flag (markmap owns the scroll container).
     expect(prevBody().style.getPropertyValue('--md-zoom')).toBe('');
   });
 });
-
-function screenTitle(root: ParentNode, title: string): HTMLElement {
-  const el = Array.from(root.querySelectorAll('button')).find(
-    (b) => b.getAttribute('title') === title,
-  );
-  if (!el) throw new Error(`button with title "${title}" not found`);
-  return el as HTMLElement;
-}

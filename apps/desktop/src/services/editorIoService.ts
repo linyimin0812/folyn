@@ -230,7 +230,10 @@ export async function openFile(
     // PRD 11-28: initial mode = caller override ?? handler default. Opening an
     // existing md file defaults to preview (handler default); a freshly
     // created md passes `viewMode: 'live'` (SidebarActions.confirmNewItem).
-    const initialMode = options?.viewMode ?? getDefaultMode(handler);
+    const requestedMode = options?.viewMode;
+    const initialMode = requestedMode && getSupportedModes(handler).includes(requestedMode)
+      ? requestedMode
+      : getDefaultMode(handler);
     const newTab: FileTab = {
       id: tabId,
       name,

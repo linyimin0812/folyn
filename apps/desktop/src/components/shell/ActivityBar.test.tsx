@@ -13,6 +13,7 @@ import { useFeaturePanelStore } from '@/store/featurePanelStore';
 import { useVaultStore } from '@/store/vaultStore';
 import { useExtensionPageStore } from '@/store/extensionPageStore';
 import { useNavStore } from '@/store/navStore';
+import { useAppearanceStore } from '@/store/appearanceStore';
 import type { PanelEntry } from '@/store/featurePanelStore';
 import type { PageEntry } from '@/store/extensionPageStore';
 
@@ -34,6 +35,7 @@ beforeEach(() => {
   useFeaturePanelStore.setState({ panels: [], activePanelId: null });
   useExtensionPageStore.setState({ pages: [] });
   useNavStore.setState({ currentPage: 'editor' });
+  useAppearanceStore.setState({ activityBarOrder: [], enableActivityPanel: true, enableTranslationPanel: true });
 });
 
 afterEach(() => {
@@ -41,6 +43,7 @@ afterEach(() => {
   useFeaturePanelStore.setState({ panels: [], activePanelId: null });
   useExtensionPageStore.setState({ pages: [] });
   useNavStore.setState({ currentPage: 'editor' });
+  useAppearanceStore.setState({ activityBarOrder: [], enableActivityPanel: true, enableTranslationPanel: true });
   useVaultStore.setState({ currentVault: null });
 });
 
@@ -188,3 +191,61 @@ describe('ActivityBar git icon', () => {
   });
 });
 
+describe('ActivityBar drag ordering', () => {
+  function rect(top: number): DOMRect {
+    return { top, bottom: top + 32, left: 0, right: 36, width: 36, height: 32, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  }
+
+  it('applies a persisted order to the reorderable entries', () => {
+    useFeaturePanelStore.getState().register(panel('files', { order: 0, title: 'Panel-FILES' }));
+    useFeaturePanelStore.getState().register(panel('a', { order: 10 }));
+    useFeaturePanelStore.getState().register(panel('b', { order: 20 }));
+    useAppearanceStore.setState({ activityBarOrder: ['panel:b', 'panel:a'] });
+
+    render(<ActivityBar activePanel="files" onPanelChange={() => {}} />);
+
+    const titles = screen.getAllByRole('button').map((b) => b.getAttribute('title'));
+    expect(titles.indexOf('Panel-B')).toBeLessThan(titles.indexOf('Panel-A'));
+  });
+
+  it('drags an entry down and persists the new order', () => {
+    useFeaturePanelStore.getState().register(panel('files', { order: 0, title: 'Panel-FILES' }));
+    useFeaturePanelStore.getState().register(panel('a', { order: 10 }));
+    useFeaturePanelStore.getState().register(panel('b', { order: 20 }));
+
+    render(<ActivityBar activePanel="files" onPanelChange={() => {}} />);
+
+    const aButton = screen.getByTitle('Panel-A');
+    const bButton = screen.getByTitle('Panel-B');
+    aButton.getBoundingClientRect = () => rect(100);
+    bButton.getBoundingClientRect = () => rect(150);
+
+    fireEvent.mouseDown(aButton, { button: 0, clientY: 110 });
+    fireEvent.mouseMove(document, { clientY: 190 });
+    fireEvent.mouseUp(document);
+
+    const titles = screen.getAllByRole('button').map((b) => b.getAttribute('title'));
+    expect(titles.indexOf('Panel-B')).toBeLessThan(titles.indexOf('Panel-A'));
+    expect(useAppearanceStore.getState().activityBarOrder).toEqual([
+      'activity', 'translation', 'panel:b', 'panel:a',
+    ]);
+  });
+
+  it('treats a small pointer jitter as a click, not a reorder', () => {
+    useFeaturePanelStore.getState().register(panel('files', { order: 0, title: 'Panel-FILES' }));
+    useFeaturePanelStore.getState().register(panel('a', { order: 10 }));
+    useFeaturePanelStore.getState().register(panel('b', { order: 20 }));
+
+    const onPanelChange = vi.fn();
+    render(<ActivityBar activePanel="files" onPanelChange={onPanelChange} />);
+
+    const aButton = screen.getByTitle('Panel-A');
+    fireEvent.mouseDown(aButton, { button: 0, clientY: 110 });
+    fireEvent.mouseMove(document, { clientY: 112 });
+    fireEvent.mouseUp(document);
+    fireEvent.click(aButton);
+
+    expect(useAppearanceStore.getState().activityBarOrder).toEqual([]);
+    expect(onPanelChange).toHaveBeenCalledWith('a');
+  });
+});

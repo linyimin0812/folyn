@@ -65,7 +65,7 @@ vi.mock('@/editor/EditorView', async () => {
     }),
   };
 });
-vi.mock('../file-types/web/WebViewer', () => ({ getWebviewLabels: () => [] }));
+vi.mock('../file-types/web/WebViewer', () => ({ hideAllWebviews: vi.fn() }));
 vi.mock('../file-types/excalidraw/ExcalidrawPreview', () => ({ ExcalidrawPreview: () => null }));
 // The markmap render path (markmap-view) needs a real browser. The clear-
 // effect tests below only assert the markmap FLAG routing, not the canvas.
@@ -380,8 +380,8 @@ describe('WorkArea global-search open-jump (pendingDocLineJump consumer)', () =>
 });
 
 describe('WorkArea markmap reset (markmap is strictly a reading-view state)', () => {
-  // PRD §12: the LIVE view's rail button enters markmap (flag first, then
-  // the mode switch); WorkArea's clear effect resets the flag once the shown
+  // PRD §12: the Topbar markmap button enters markmap from live (flag first,
+  // then the mode switch); WorkArea's clear effect resets the flag once the shown
   // mode leaves `preview` so live/source/split never carry a stale
   // highlighted state. Same harness as the find tests above.
   it('clears a stale markmap flag when the shown mode is live', async () => {
@@ -416,7 +416,7 @@ describe('WorkArea markmap reset (markmap is strictly a reading-view state)', ()
     render(createElement(WorkArea));
     await flushShownTab();
 
-    // Exactly what EditorPane's rail button does (enterMarkmap).
+    // Exactly what the Topbar's markmap button does from live mode.
     act(() => {
       useEditorViewStateStore.getState().setMarkmapMode(true);
       useEditorStore.getState().setViewMode('preview');

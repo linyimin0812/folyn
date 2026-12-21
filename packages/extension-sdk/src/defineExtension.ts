@@ -40,6 +40,13 @@ export function validateManifest(manifest: ExtensionManifest): void {
       throw new Error('permissions.web requires a trusted extension and boolean fetch/render grants');
     }
   }
+  if (manifest.permissions?.terminal !== undefined) {
+    // A PTY shell runs arbitrary interactive commands — trusted-only and a
+    // plain boolean the consent dialog can show, like permissions.web.
+    if (manifest.tier !== 'trusted' || typeof manifest.permissions.terminal !== 'boolean') {
+      throw new Error('permissions.terminal requires a trusted extension and a boolean grant');
+    }
+  }
   if (manifest.permissions?.ai) {
     const { chat, agents, edit } = manifest.permissions.ai;
     if (chat !== undefined && typeof chat !== 'boolean') {
