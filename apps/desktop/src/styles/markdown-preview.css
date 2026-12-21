@@ -7,10 +7,9 @@
      阅读优先 · 结构清晰 · 操作克制 · 阅读连续 · 用户控制
 
    Concrete rules encoded here:
-   - One continuous column, shared with live Markdown. A serif face
-     distinguishes titles and quotations from technical body copy.
-   - Ink tones for text, teal for links and controls, clay for inline
-     code and the quotation rule. No decorative heading borders.
+   - Reading and live Markdown share a column, system type and heading scale.
+   - Blue marks links and controls. Use neutral surfaces for reference
+     material so headings and body text carry the hierarchy.
    - Code blocks render in full by default — no auto-truncation, no
      inner vertical scroll. Long lines scroll horizontally; the user can
      collapse / focus a block. Copy is always visible.
@@ -36,28 +35,28 @@
 /* ── 0. Reading tokens ─────────────────────────────────────────────────── */
 /* The focus overlay and link popover are portals outside .md-preview. */
 [data-theme="light"] :is(.md-preview, .cm-markdown-live, .md-code-focus, .md-link-pop) {
-  --rd-head: #1c2424;
-  --rd-text: #303636;
-  --rd-muted: #596463;
-  --rd-faint: #818b89;
-  --rd-line: #dfe4e1;
-  --rd-fill: #f5f7f6;
-  --rd-acc: #096960;
-  --rd-code: #994323;
-  --rd-mark: #fae6a6;
-  --rd-sel: rgba(24, 137, 125, .2);
+  --rd-head: #19212e;
+  --rd-text: #343d4a;
+  --rd-muted: #526074;
+  --rd-faint: #667185;
+  --rd-line: #e3e8ef;
+  --rd-fill: #f6f8fb;
+  --rd-acc: #285fbc;
+  --rd-code: #4751a1;
+  --rd-mark: #ffeba9;
+  --rd-sel: rgba(0, 122, 255, .18);
 }
 [data-theme="dark"] :is(.md-preview, .cm-markdown-live, .md-code-focus, .md-link-pop) {
-  --rd-head: #f1f0e9;
-  --rd-text: #d2d5d2;
-  --rd-muted: #a8b3af;
-  --rd-faint: #7e8a86;
-  --rd-line: #343c3b;
-  --rd-fill: #202626;
-  --rd-acc: #7bd2c1;
-  --rd-code: #efac8a;
-  --rd-mark: rgba(245, 193, 81, .28);
-  --rd-sel: rgba(95, 202, 183, .27);
+  --rd-head: #f2f5fa;
+  --rd-text: #d2d8e2;
+  --rd-muted: #adb8ca;
+  --rd-faint: #939fb3;
+  --rd-line: #343a45;
+  --rd-fill: #1e222a;
+  --rd-acc: #8dbbff;
+  --rd-code: #b9c2ff;
+  --rd-mark: rgba(255, 208, 86, .3);
+  --rd-sel: rgba(64, 156, 255, .32);
 }
 
 /* ── 1. Reading column ─────────────────────────────────────────────────── */
@@ -65,27 +64,35 @@
 /* Reading face: the system CJK sans stack (PingFang / Noto / YaHei), not the
    UI font — the wide geometric UI face reads poorly in long CJK prose. */
 :is(.md-preview, .cm-markdown-live) {
-  --md-column-width: 720px;
+  --md-column-width: 704px;
   --md-body-size: 16px;
-  /* Lining figures keep version numbers level with Latin capitals in titles. */
-  --md-serif: Charter, Cambria, 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', SimSun, serif;
-  --md-title-size: 2.1;
-  --md-title-gap: .7;
+  --md-page-inset: 2.75rem;
+  --md-title-size: 2;
+  --md-title-gap: .62;
   --md-section-size: 1.2;
-  --md-section-gap: .55;
+  --md-section-gap: .5;
   --md-list-indent: 1.4em;
 }
 
 :is(.md-preview, .cm-markdown-live .cm-content) {
-  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   font-size: var(--md-body-size);
   line-height: 1.8;
+  font-optical-sizing: auto;
   letter-spacing: normal;
   color: var(--rd-text);
   text-rendering: optimizeLegibility;
   font-kerning: normal;
   overflow-wrap: break-word;
   text-align: left;
+}
+
+/* Adapt to the pane width even when the app window stays wide. */
+@container (max-width: 480px) {
+  .prev-body > .md-preview, .cm-markdown-live .cm-content {
+    --md-title-size: 1.75;
+    --md-page-inset: 2rem;
+  }
 }
 
 .md-preview {
@@ -96,6 +103,10 @@
   margin-left: auto;
   margin-right: auto;
 }
+
+/* The host already provides .5rem above the document. Keep the split
+   pane on its editor grid and leave embedded previews flush. */
+.prev-body:not(.is-split) > .md-preview { padding-top: calc(var(--md-page-inset) - .5rem); }
 
 /* Reading-view visual zoom (pinch / ctrl+wheel / Cmd±/0), shared with the
    live editing view (the live counterpart lives on
@@ -157,42 +168,49 @@
 .md-preview blockquote:not(.run-result) { text-autospace: normal; }
 .md-preview :is(pre,code,kbd,.run-result,.md-raw-tag-block) { text-autospace: no-autospace; }
 .md-preview :is(p,li)[data-justify-cjk] { text-align: justify; }
+/* WebKit moves a whole identifier to the next line with overflow-wrap alone,
+   stretching the preceding CJK characters to fill the line. */
+.md-preview :is(p,li)[data-justify-cjk] > code,
+.md-preview :is(p,li)[data-justify-cjk] > :not(ul,ol) code { word-break: break-all; }
 
 :is(.md-preview a code, .cm-markdown-live .cm-live-link .cm-live-code) { color: inherit; }
 :is(.md-preview :is(h1,h2,h3,h4,h5,h6), .cm-markdown-live .cm-live-heading) {
   color: var(--rd-head);
   line-height: 1.35;
   overflow-wrap: anywhere;
-  scroll-margin-top: 1.5em;
+  scroll-margin-top: var(--md-page-inset);
 }
 .md-preview :is(h1, h2, h3) { text-wrap-style: balance; }
 :is(.md-preview h1, .cm-markdown-live .cm-live-heading-1) {
-  --md-heading-before: 1.5em;
+  --md-heading-before: 1.25em;
   --md-heading-after: calc(var(--md-title-gap) * 1em);
-  font-family: var(--md-serif);
   font-size: calc(var(--md-title-size) * 1em);
   font-weight: 700;
-  letter-spacing: -.01em;
+  line-height: 1.3;
+  letter-spacing: -.018em;
 }
 :is(.md-preview h2, .cm-markdown-live .cm-live-heading-2) {
-  --md-heading-before: 1.65em;
+  --md-heading-before: 1.7em;
   --md-heading-after: .55em;
-  font-family: var(--md-serif);
-  font-size: 1.55em;
-  font-weight: 700;
+  font-size: 1.44em;
+  font-weight: 650;
+  letter-spacing: -.012em;
 }
-:is(.md-preview h3, .cm-markdown-live .cm-live-heading-3) { --md-heading-before: 1.7em; --md-heading-after: calc(var(--md-section-gap) * 1em); font-size: calc(var(--md-section-size) * 1em); font-weight: 650; }
-:is(.md-preview h4, .cm-markdown-live .cm-live-heading-4) { --md-heading-before: 1.5em; --md-heading-after: .5em; font-size: 1.05em; font-weight: 600; }
+:is(.md-preview h3, .cm-markdown-live .cm-live-heading-3) { --md-heading-before: 1.35em; --md-heading-after: calc(var(--md-section-gap) * 1em); font-size: calc(var(--md-section-size) * 1em); font-weight: 650; letter-spacing: -.008em; }
+:is(.md-preview h4, .cm-markdown-live .cm-live-heading-4) { --md-heading-before: 1.3em; --md-heading-after: .45em; font-size: 1.08em; font-weight: 600; }
 :is(.md-preview h5, .cm-markdown-live .cm-live-heading-5) { --md-heading-before: 1.3em; --md-heading-after: .4em; font-size: 1em; font-weight: 600; color: var(--rd-muted); }
 :is(.md-preview h6, .cm-markdown-live .cm-live-heading-6) { --md-heading-before: 1.3em; --md-heading-after: .4em; font-size: .92em; font-weight: 600; color: var(--rd-muted); letter-spacing: .03em; }
 .md-preview :is(h1,h2,h3,h4,h5,h6) { margin: var(--md-heading-before) 0 var(--md-heading-after); }
 .md-preview > :is(h1,h2,h3,h4,h5,h6):first-child { margin-top: 0; }
 
 .md-preview p { margin: 0 0 1em; }
+/* WebKit stretches justified CJK lines when pretty wrapping moves a word
+   onto the last line. Keep the default line breaking for those paragraphs. */
+.md-preview > p:not(.md-raw-tag-block, [data-justify-cjk]) { text-wrap-style: pretty; }
 :is(.md-preview strong, .cm-markdown-live :is(strong, .cm-live-strong)) { font-weight: 650; color: var(--rd-head); }
 :is(.md-preview em, .cm-markdown-live :is(em, .cm-live-emphasis)) { font-style: italic; }
 :is(.md-preview del, .cm-markdown-live :is(del, .cm-live-strike)) { text-decoration: line-through; color: var(--rd-muted); }
-.md-preview mark { background: linear-gradient(transparent 45%, var(--rd-mark) 45%); color: inherit; }
+.md-preview mark { background: linear-gradient(transparent 38%, var(--rd-mark) 38%); color: inherit; }
 .md-preview :is(sub, sup) { font-size: .75em; line-height: 0; }
 .md-preview kbd {
   font-family: var(--font-mono);
@@ -209,8 +227,8 @@
   color: var(--rd-acc);
   text-decoration: underline;
   text-decoration-thickness: 1px;
-  text-underline-offset: .25em;
-  text-decoration-color: color-mix(in srgb, var(--rd-acc) 45%, transparent);
+  text-underline-offset: .2em;
+  text-decoration-color: color-mix(in srgb, var(--rd-acc) 36%, transparent);
   transition: text-decoration-color .12s;
 }
 :is(.md-preview a, .cm-markdown-live :is(a, .cm-live-link)):hover { text-decoration-color: var(--rd-acc); }
@@ -221,9 +239,9 @@
   font-size: .86em;
   letter-spacing: normal;
   color: var(--rd-code);
-  background: color-mix(in srgb, var(--rd-code) 8%, transparent);
-  padding: .1em .28em;
-  border-radius: 3px;
+  background: color-mix(in srgb, var(--rd-code) 9%, transparent);
+  padding: .14em .36em;
+  border-radius: .34em;
   overflow-wrap: anywhere;
 }
 /* Block code has its own surface. */
@@ -246,11 +264,13 @@
 .md-preview li > :is(ul,ol) { margin: .3em 0 0; }
 .md-preview li[data-justify-cjk] > :is(ul,ol) { text-align: start; }
 /* Markers carry a muted accent — visible structure, quieter than text. */
-.md-preview li::marker { color: color-mix(in srgb, var(--rd-acc) 60%, var(--rd-faint)); }
+.md-preview li::marker, .cm-markdown-live .cm-live-list-marker {
+  color: color-mix(in srgb, var(--rd-acc) 34%, var(--rd-faint));
+}
+.md-preview ul ul { list-style-type: circle; }
 .md-preview ol > li::marker { font-variant-numeric: tabular-nums; font-weight: 600; }
 .md-preview li[data-struck-list-item]::marker { color: var(--rd-faint); }
-.md-preview li.task-list-item::marker { color: transparent; }
-.md-preview ul.contains-task-list { list-style-type: none; padding-left: 4px; }
+.md-preview li.task-list-item { list-style: none; position: relative; }
 
 /* Task checkboxes: quiet custom check, view-only (no toggle from preview). */
 :is(.md-preview input[type="checkbox"], .cm-markdown-live .cm-live-checkbox) {
@@ -258,14 +278,26 @@
   -webkit-appearance: none;
   position: relative;
   width: 15px; height: 15px;
-  margin-right: 7px;
+  font: inherit;
+  margin: 0;
   vertical-align: -2px;
   border: 1.5px solid var(--rd-faint);
   border-radius: 4px;
   background: var(--doc-bg);
 }
+/* Keep the checkbox in the marker column for both tight and loose lists.
+   The preview includes a space after the input. Live replaces that space. */
+.md-preview li.task-list-item > input[type="checkbox"]:first-child,
+.md-preview li.task-list-item > p:first-child > input[type="checkbox"]:first-child {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--md-list-indent));
+  top: calc((1lh - 15px) / 2);
+}
+.cm-markdown-live .cm-live-task-item .cm-live-checkbox {
+  margin-inline: calc(-1 * var(--md-list-indent)) calc(var(--md-list-indent) - 15px);
+}
 :is(.md-preview input[type="checkbox"], .cm-markdown-live .cm-live-checkbox):checked { background: var(--rd-acc); border-color: var(--rd-acc); }
-.md-preview li.task-list-item:has(> input:checked) { color: var(--rd-muted); }
+.md-preview li.task-list-item:has(> input:checked, > p:first-child > input:checked) { color: var(--rd-muted); }
 :is(.md-preview input[type="checkbox"], .cm-markdown-live .cm-live-checkbox):checked::after {
   content: '';
   position: absolute;
@@ -280,16 +312,18 @@
 
 /* The rule also spans multi-paragraph quotes. Run output keeps its mono face. */
 :is(.md-preview blockquote, .cm-markdown-live .cm-live-quote) {
-  font-family: var(--md-serif);
-  color: color-mix(in srgb, var(--rd-text) 60%, var(--rd-muted));
+  color: var(--rd-muted);
 }
 .md-preview blockquote {
-  padding: .4em 1.1em;
+  padding: .65em 1.1em;
   margin: 0 0 1em;
 }
 .md-preview blockquote, .cm-markdown-live .cm-live-quote::before {
-  border-left: 2px solid color-mix(in srgb, var(--rd-code) 65%, var(--rd-line));
+  border-left: 3px solid color-mix(in srgb, var(--rd-acc) 55%, var(--rd-line));
+  background: color-mix(in srgb, var(--rd-acc) 5%, transparent);
 }
+.md-preview blockquote, .cm-markdown-live .cm-live-quote-first::before { border-top-right-radius: 8px; }
+.md-preview blockquote, .cm-markdown-live .cm-live-quote-last::before { border-bottom-right-radius: 8px; }
 .md-preview blockquote > :first-child { margin-top: 0; }
 .md-preview blockquote > :last-child { margin-bottom: 0; }
 .md-preview blockquote p { color: inherit; }
@@ -309,7 +343,7 @@
 .md-preview hr { border: none; margin: 2.4em auto; }
 .md-preview hr, .cm-markdown-live .cm-live-rule::before {
   width: 100%;
-  border-top: 1px solid var(--rd-faint);
+  border-top: 1px solid var(--rd-line);
 }
 
 :is(.md-preview img, .cm-markdown-live .cm-live-block-image img) { max-width: 100%; border-radius: 6px; margin: 8px auto; display: block; }
@@ -375,7 +409,7 @@
 .code-block-wrapper {
   background: var(--rd-fill, var(--doc-fill));
   border: 1px solid var(--rd-line, var(--doc-line));
-  border-radius: 8px;
+  border-radius: 10px;
   margin: 0 0 1em;
   position: relative;
   overflow: hidden;
@@ -392,10 +426,11 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 34px;
-  padding: 0 .45em 0 1.1em;
-  border-bottom: 1px solid var(--rd-line, var(--doc-line));
+  padding: 0 .5em 0 14px;
+  background: color-mix(in srgb, var(--rd-line, var(--doc-line)) 28%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--rd-line, var(--doc-line)) 70%, transparent);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
   color: var(--t3);
@@ -430,6 +465,16 @@
 .code-act-btn.copied { color: var(--green); }
 .code-act-btn svg { display: block; }
 
+/* Keep pointer feedback immediate and focus visible without moving text. */
+:is(.md-preview, .md-code-focus, .cm-markdown-live) .code-act-btn:active {
+  background: color-mix(in srgb, var(--rd-acc) 15%, var(--doc-bg));
+}
+.md-preview a:focus-visible,
+:is(.md-preview, .md-code-focus, .cm-markdown-live) .code-act-btn:focus-visible {
+  outline: 2px solid var(--rd-acc);
+  outline-offset: 2px;
+}
+
 /* Copy feedback (check + green) — the button itself is a .code-act-btn. */
 .code-copy-btn.copied { color: var(--green) !important; }
 
@@ -456,7 +501,7 @@
 .code-block-inner .code-ln { display: block; padding: 0 0 0 14px; text-align: right; font-family: var(--font-mono); font-size: .86em; line-height: 1.6; color: var(--rd-faint, var(--t4)); min-width: 34px; }
 
 .code-block-inner pre { margin: 0; border: none; border-radius: 0; background: transparent; padding: 0; overflow: visible; }
-.code-block-inner .code-block-scroll > pre { display: inline-block; min-width: 100%; box-sizing: border-box; }
+.code-block-inner .code-block-scroll > pre { display: inline-block; vertical-align: top; min-width: 100%; box-sizing: border-box; }
 .code-block-inner pre code { display: block; padding: 12px 16px; font-size: .86em; line-height: 1.6; color: var(--rd-text, var(--t1)); background: none; border: none; white-space: pre; }
 .cm-markdown-live .code-block-inner pre code { font-family: var(--font-mono); }
 .code-block-inner pre code br { display: none; }
@@ -540,6 +585,10 @@
   color: var(--rd-text);
 }
 
+.prev-body:has(> .md-preview), .cm-wrapper .cm-markdown-live {
+  container-type: inline-size;
+}
+
 /* 7b-2. Focus entry pill (专注查看 hover entry). v5: compact chip pinned
    to the table's top-right corner (inside the outer, above the scroll frame
    so wide tables never scroll it away). No gutter strip — the chip sits on
@@ -585,16 +634,17 @@
 /* 7b-4. Image lightbox caption (object name, 5.4). */
 .image-lightbox-caption { font-size: 12px; color: rgba(255,255,255,.7); }
 
-/* ── 8. Tables ─────────────────────────────────────────────────────────── */
 /* Column widths follow content (auto layout): field names stay whole, long
    text wraps inside its cell, and a genuinely wide table scrolls
    horizontally INSIDE its own frame — the page never scrolls sideways. */
 
+/* ── 8. Tables ─────────────────────────────────────────────────────────── */
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap {
   margin: 0 0 1em;
   overflow-x: auto;
   color: var(--rd-text);
-  border-block: 1px solid color-mix(in srgb, var(--rd-muted) 45%, var(--rd-line));
+  border: 1px solid var(--rd-line);
+  border-radius: 10px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
@@ -628,12 +678,12 @@
    it leaks into selection. */
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap th,
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td {
-  padding: .55em .9em;
+  padding: .55em .75em;
   font-size: .94em;
   line-height: 1.6;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid var(--rd-line);
+  border-bottom: 1px solid color-mix(in srgb, var(--rd-line) 70%, transparent);
 }
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap th:empty::after,
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap td:empty::after {
@@ -702,7 +752,7 @@
   width: min(var(--md-column-width), calc(100% - 4rem));
   min-width: 0;
   margin-inline: auto;
-  padding: .5rem 0 20vh;
+  padding: var(--md-page-inset) 0 20vh;
 }
 .cm-wrapper .cm-markdown-live .cm-gutters { display: none; }
 .cm-wrapper .cm-markdown-live.cm-focused { outline: none; }
@@ -730,13 +780,8 @@
 .cm-markdown-live .cm-live-strong span { font-weight: inherit; }
 
 .cm-wrapper .cm-markdown-live .cm-content .cm-live-list-item { padding-inline-start: var(--md-list-indent); }
-/* 12-05 — lazy-continuation / wrapped lines inside a ListItem indent like
-   the item's own line (aligning struck-through continuation lines with the
-   item text, as the reading <li> does). Same specificity and padding as
-   cm-live-list-item; task items come after so their 4px column wins on
-   lines carrying both (task marker + continuation of a task item). */
+/* Continuation lines start at the same text edge as the item's first line. */
 .cm-wrapper .cm-markdown-live .cm-content .cm-live-list-continuation { padding-inline-start: var(--md-list-indent); }
-.cm-wrapper .cm-markdown-live .cm-content .cm-live-task-item { padding-inline-start: 4px; }
 /* Between-items spacing also applies when the previous line is a
    continuation (an item's lazy/wrapped tail) rather than another marker. */
 .cm-markdown-live .cm-live-list-item + .cm-live-list-item,
@@ -751,13 +796,12 @@
      over-wide multi-digit numbers overflow left like native markers. */
   text-align: end;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--rd-acc) 60%, var(--rd-faint));
 }
 .cm-markdown-live .cm-live-list-marker-struck { color: var(--rd-faint); }
 .cm-markdown-live .cm-live-task-item:has(> .cm-live-checkbox:checked) { color: var(--rd-muted); }
 
 /* The live rule paints behind the selection layer. Reserve its width here. */
-.cm-wrapper .cm-markdown-live .cm-content .cm-live-quote { padding-inline: calc(1.1em + 2px) 1.1em; }
+.cm-wrapper .cm-markdown-live .cm-content .cm-live-quote { padding-inline: calc(1.1em + 3px) 1.1em; }
 .cm-markdown-live .cm-live-quote { position: relative; }
 .cm-markdown-live .cm-live-quote::before {
   content: '';
@@ -765,8 +809,8 @@
   inset: 0;
   z-index: -2;
 }
-.cm-markdown-live .cm-live-quote-first { padding-top: .4em; }
-.cm-markdown-live .cm-live-quote-last { padding-block-end: .4em; }
+.cm-markdown-live .cm-live-quote-first { padding-top: .65em; }
+.cm-markdown-live .cm-live-quote-last { padding-block-end: .65em; }
 .cm-markdown-live .cm-live-rule { position: relative; height: 2.8em; line-height: 0; }
 .cm-markdown-live .cm-live-rule::before {
   content: '';
@@ -1188,13 +1232,13 @@
    One Dark softened to the reading surface. */
 
 [data-theme="light"] :is(.md-preview, .cm-markdown-live, .md-code-focus-body) {
-  --hl-comment: #6e7781; --hl-keyword: #c0365a; --hl-string: #0a6b3d;
-  --hl-number: #0550ae; --hl-title: #6639ba; --hl-type: #953800;
+  --hl-comment: #626b78; --hl-keyword: #8144a2; --hl-string: #0a6b3d;
+  --hl-number: #994721; --hl-title: #2459a6; --hl-type: #096962;
   --hl-attr: #0550ae; --hl-tag: #116329; --hl-meta: #57606a;
   --hl-regexp: #0a6b3d; --hl-del: #b42318; --hl-add: #0a6b3d;
 }
 [data-theme="dark"] :is(.md-preview, .cm-markdown-live, .md-code-focus-body) {
-  --hl-comment: #7a828f; --hl-keyword: #d68ad6; --hl-string: #98c379;
+  --hl-comment: #969eac; --hl-keyword: #d68ad6; --hl-string: #98c379;
   --hl-number: #d19a66; --hl-title: #7fb0f0; --hl-type: #e0c07a;
   --hl-attr: #d19a66; --hl-tag: #e07a82; --hl-meta: #8b93a1;
   --hl-regexp: #56b6c2; --hl-del: #e07a82; --hl-add: #98c379;
@@ -1385,7 +1429,19 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .md-code-focus-overlay, .md-link-pop { animation: none; }
-  .md-preview .md-focus-entry { transition: none; }
+  .md-focus-entry, .md-preview .resize-handle,
+  :is(.md-preview a, .cm-markdown-live :is(a, .cm-live-link)) { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .md-code-focus-overlay { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--doc-bg); }
+}
+@media (prefers-contrast: more) {
+  [data-theme] :is(.md-preview, .cm-markdown-live, .md-code-focus, .md-link-pop) {
+    --rd-text: var(--rd-head);
+    --rd-muted: var(--rd-head);
+    --rd-line: var(--rd-faint);
+  }
+  :is(.md-preview a, .cm-markdown-live :is(a, .cm-live-link)) { text-decoration-color: currentColor; }
 }
 .md-link-pop-head {
   flex: none;
