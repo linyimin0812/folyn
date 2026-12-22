@@ -22,3 +22,6 @@ Detaching must preserve the exact live page including unsaved input and open tab
 
 ## macOS crash regression
 After a cold start, enter unsaved text in a non-default tab and detach the first tool. The host must stay running, and the live page must remain usable on the current desktop. Open and detach a second tool, resize both windows and confirm the first tool still has its input and selected tab.
+
+## Multiple displays and Spaces
+With the editor on a different Space, detach a tool over another app on each display. Verify it stays on the popup display and its active Space after hiding the original panel. Repeat with fullscreen desktops. Moving or closing a second tool must leave the first tool usable.

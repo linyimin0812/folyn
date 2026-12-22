@@ -285,9 +285,14 @@ by stripping the trailing numeric instance counter.
   the class with WebKit still observing `contentLayoutRect` breaks observer
   removal on the first reparent. AppKit raises `NSRangeException` inside Wry
   before the detach command can handle a failed move.
-- **Placement** — On macOS, set MoveToActiveSpace and FullScreenAuxiliary
-  before first ordering. Temporarily attach the window to the visible
-  panel, release it and verify active Space membership before hiding the panel.
+- **Placement** — On macOS a regular app's decorated window can report
+  `isVisible()` on an inactive Space even with `CanJoinAllSpaces`. Position
+  it at the popup's top left before ordering and use a dedicated invisible,
+  nonactivating NSPanel as its parent. Keep the parent on the AppKit thread
+  until the tool window is destroyed. Never parent it to the reusable popup.
+  The tool keeps `FullScreenPrimary` and the parent uses `FullScreenAuxiliary`.
+  Verify the display and active Space before hiding the popup, then verify
+  Space membership again. A failed focus must not destroy a live tool.
 - **Errors** — Reject stale requests. On a failed placement return the live
   view to the original panel. Rust hides the source on success, so JS must
   never issue a delayed hide against the reusable panel.

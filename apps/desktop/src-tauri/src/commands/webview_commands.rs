@@ -738,21 +738,27 @@ pub async fn detach_extension_tool(
     let scale = panel.scale_factor().map_err(|e| e.to_string())?;
     let size = panel.inner_size().map_err(|e| e.to_string())?;
     let logical = size.to_logical::<f64>(scale);
-    let position = panel
-        .outer_position()
-        .map_err(|e| e.to_string())?
-        .to_logical::<f64>(scale);
     // Build an empty, hidden native window. macOS needs its Space behavior
     // configured before it can be shown without activating the editor.
-    let target = tauri::WindowBuilder::new(&app, &label)
+    let builder = tauri::WindowBuilder::new(&app, &label)
         .title(payload["title"].as_str().unwrap_or(extension_id))
         .visible(false)
         .focused(false)
-        .position(position.x, position.y)
         .inner_size(logical.width, (logical.height - 36.0).max(240.0))
-        .min_inner_size(280.0, 240.0)
-        .build()
-        .map_err(|e| e.to_string())?;
+        .min_inner_size(280.0, 240.0);
+    // On macOS `WindowBuilder::position` applies asynchronously after the
+    // window is built, which can move an already surfaced window away from
+    // the popup. `show_detached_tool` anchors the hidden target before its
+    // first ordering instead.
+    #[cfg(not(target_os = "macos"))]
+    let builder = {
+        let position = panel
+            .outer_position()
+            .map_err(|e| e.to_string())?
+            .to_logical::<f64>(scale);
+        builder.position(position.x, position.y)
+    };
+    let target = builder.build().map_err(|e| e.to_string())?;
 
     let moved = (|| -> tauri::Result<()> {
         // Read before reparent: macOS can report the view's old size once
@@ -766,13 +772,18 @@ pub async fn detach_extension_tool(
         webview.set_auto_resize(true)?;
         Ok(())
     })();
-    let result = match moved {
-        Ok(()) => show_detached_tool(&target, Some(&panel)).await,
-        Err(err) => Err(err.to_string()),
-    };
-    // Hide the source before releasing panel_transition. A later JS hide
-    // could otherwise dismiss the next tool in the reused popup.
-    let result = result.and_then(|()| panel.hide().map_err(|e| e.to_string()));
+    // Keep the popup available until the live tool is on its desktop.
+    let mut hidden = false;
+    let result = async {
+        moved.map_err(|e| e.to_string())?;
+        show_detached_tool(&target, Some(&panel)).await?;
+        panel.hide().map_err(|e| e.to_string())?;
+        hidden = true;
+        #[cfg(target_os = "macos")]
+        show_detached_tool(&target, None).await?;
+        Ok::<(), String>(())
+    }
+    .await;
     if let Err(error) = result {
         if webview.window().label() != panel.label() {
             webview.reparent(&panel).map_err(|e| e.to_string())?;
@@ -780,6 +791,9 @@ pub async fn detach_extension_tool(
             let _ = webview.set_auto_resize(true);
         }
         let _ = target.destroy();
+        if hidden {
+            let _ = panel.show();
+        }
         return Err(error);
     }
     let _ = webview.set_focus();
@@ -801,61 +815,116 @@ async fn show_detached_tool(
 }
 
 #[cfg(target_os = "macos")]
+mod detached_space {
+    use std::{cell::RefCell, collections::HashMap};
+    use tauri_nspanel::objc2::{rc::Retained, MainThreadOnly};
+    use tauri_nspanel::objc2_app_kit::{
+        NSBackingStoreType, NSWindowCollectionBehavior as Behavior, NSWindowOrderingMode,
+        NSWindowStyleMask, NSWindowTabbingMode,
+    };
+    use tauri_nspanel::{NSPanel, NSPoint, NSRect, NSSize, NSWindow, PanelLevel};
+
+    // NSWindow.parentWindow is weak. Keep each anchor on the AppKit thread
+    // until its own Tauri window is destroyed, including a failed handoff.
+    thread_local! {
+        static ANCHORS: RefCell<HashMap<isize, Retained<NSPanel>>> = RefCell::default();
+    }
+
+    pub fn release(id: isize) {
+        if let Some(panel) = ANCHORS.with_borrow_mut(|anchors| anchors.remove(&id)) {
+            panel.close();
+        }
+    }
+
+    pub fn anchor(window: &NSWindow, source: &NSWindow) -> isize {
+        let frame = source.frame();
+        window.setTabbingMode(NSWindowTabbingMode::Disallowed);
+        window.setFrameTopLeftPoint(NSPoint::new(
+            frame.origin.x,
+            frame.origin.y + frame.size.height,
+        ));
+        window.setLevel(PanelLevel::Dock.value() as _);
+
+        // A regular app's NSWindow can be ordered front on a different Space
+        // even with CanJoinAllSpaces. A nonactivating NSPanel can join the
+        // popup's Space. Use a dedicated parent so hiding or moving the shared
+        // popup never hides or moves this tool. Never change the window class.
+        let center = NSPoint::new(
+            frame.origin.x + frame.size.width / 2.0,
+            frame.origin.y + frame.size.height / 2.0,
+        );
+        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(window.mtm()),
+            NSRect::new(center, NSSize::new(1.0, 1.0)),
+            NSWindowStyleMask::NonactivatingPanel,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        // The registry owns the panel through close, including rollback.
+        unsafe { panel.setReleasedWhenClosed(false) };
+        panel.setAlphaValue(0.0);
+        panel.setIgnoresMouseEvents(true);
+        panel.setHasShadow(false);
+        panel.setHidesOnDeactivate(false);
+        panel.setExcludedFromWindowsMenu(true);
+        panel.setLevel(window.level());
+        panel.setCollectionBehavior(
+            Behavior::CanJoinAllSpaces | Behavior::Stationary | Behavior::FullScreenAuxiliary,
+        );
+        // SAFETY: a fresh panel and a fresh, unparented tool on the main thread.
+        unsafe { panel.addChildWindow_ordered(window, NSWindowOrderingMode::Above) };
+        window.setCollectionBehavior(Behavior::CanJoinAllSpaces | Behavior::FullScreenPrimary);
+        let id = window.windowNumber();
+        ANCHORS.with_borrow_mut(|anchors| anchors.insert(id, panel));
+        id
+    }
+
+    pub fn show(window: &NSWindow, source: Option<&NSWindow>) -> Result<(), String> {
+        window.orderFrontRegardless();
+        if !window.isVisible() || !window.isOnActiveSpace() {
+            return Err("Detached tool is not on the active desktop".into());
+        }
+        if source.is_some_and(|panel| panel.screen() != window.screen()) {
+            return Err("Detached tool is not on the popup display".into());
+        }
+        window.makeKeyWindow();
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
 async fn show_detached_tool(
     window: &tauri::Window,
     source: Option<&tauri::Window>,
 ) -> Result<(), String> {
-    use tauri_nspanel::objc2_app_kit::{
-        NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode,
-    };
+    use tauri_nspanel::NSWindow;
     let source = source.cloned();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let w = window.clone();
     window
         .run_on_main_thread(move || {
             let result = (|| -> Result<(), String> {
-                let ptr = w.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-                let ns = unsafe { ptr.as_ref() }.ok_or("Missing native tool window")?;
-                let source = source
+                let ptr = w.ns_window().map_err(|e| e.to_string())?;
+                // SAFETY: the handles keep both windows alive on the AppKit thread.
+                let ns = unsafe { ptr.cast::<NSWindow>().as_ref() }.ok_or("Missing tool window")?;
+                let panel = source
                     .as_ref()
-                    .map(|panel| panel.ns_window().map_err(|e| e.to_string()))
+                    .map(|panel| {
+                        let ptr = panel.ns_window().map_err(|e| e.to_string())?;
+                        unsafe { ptr.cast::<NSWindow>().as_ref() }
+                            .ok_or_else(|| "Missing source panel".to_string())
+                    })
                     .transpose()?;
-                // Set this BEFORE the first order. Activating the app first
-                // can switch to the desktop containing the editor.
                 tauri_nspanel::objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
-                    if !ns
-                        .styleMask()
-                        .contains(tauri_nspanel::objc2_app_kit::NSWindowStyleMask::FullScreen)
-                    {
-                        ns.setCollectionBehavior(
-                            NSWindowCollectionBehavior::MoveToActiveSpace
-                                | NSWindowCollectionBehavior::FullScreenAuxiliary,
-                        );
-                    }
-                    if let Some(ptr) = source {
-                        // Use the live panel as the Space and screen anchor. AppKit
-                        // positions are in points even across mixed-DPI displays.
-                        // SAFETY: both window handles are held on the AppKit main thread.
-                        let panel = unsafe { (ptr as *const NSWindow).as_ref() }
-                            .ok_or("Missing source panel")?;
-                        let frame = panel.frame();
-                        ns.setFrameTopLeftPoint(tauri_nspanel::NSPoint {
-                            x: frame.origin.x,
-                            y: frame.origin.y + frame.size.height,
+                    if let Some(panel) = panel {
+                        let id = detached_space::anchor(ns, panel);
+                        w.on_window_event(move |event| {
+                            if matches!(event, tauri::WindowEvent::Destroyed) {
+                                detached_space::release(id);
+                            }
                         });
-                        // Ordering once as a child puts the window on the visible
-                        // panel's Space. Release it before the panel hides.
-                        let level = ns.level();
-                        unsafe { panel.addChildWindow_ordered(ns, NSWindowOrderingMode::Above) };
-                        panel.removeChildWindow(ns);
-                        ns.setLevel(level);
                     }
-                    ns.orderFrontRegardless();
-                    if source.is_some() && !ns.isOnActiveSpace() {
-                        return Err("Detached window did not reach the active desktop".to_string());
-                    }
-                    ns.makeKeyWindow();
-                    Ok(())
+                    detached_space::show(ns, panel)
                 }))
                 .map_err(|_| "Could not show tool on the active desktop".to_string())?
             })();
