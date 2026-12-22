@@ -279,6 +279,12 @@ by stripping the trailing numeric instance counter.
   auto-resizing child only when the next open finds the panel empty.
   Close via the returned window label. Reopening focuses an existing
   detached window. Closing, disabling or uninstalling destroys it.
+- **macOS setup** — Temporarily remove the retained WKWebView before the
+  static tool window's only `to_panel` call. Restore the view and its resize
+  mask after conversion, including when panel configuration throws. Changing
+  the class with WebKit still observing `contentLayoutRect` breaks observer
+  removal on the first reparent. AppKit raises `NSRangeException` inside Wry
+  before the detach command can handle a failed move.
 - **Placement** — On macOS, set MoveToActiveSpace and FullScreenAuxiliary
   before first ordering. Temporarily attach the window to the visible
   panel, release it and verify active Space membership before hiding the panel.
@@ -289,7 +295,9 @@ by stripping the trailing numeric instance counter.
   then return to the original tab with the unsaved query intact.
 - **Tests** — Assert the same input and iframe nodes survive detach, the
   popup can retry after failure, and panel blur, Escape and later payloads
-  cannot dismiss or replace a detached view.
+  cannot dismiss or replace a detached view. On macOS, test the first detach
+  after a cold launch with a live WKWebView, then detach another tool.
+  Only the first view exists during the startup class change.
 - **Window lifecycle** — Opening a second WebviewWindow reloads the tool
   and loses local state. Move the live view into an ordinary Window instead.
   Never convert a dynamic window to an NSPanel at runtime.

@@ -19,3 +19,6 @@ The user selected the tool popup (translation, database, etc.). Detaching it sho
 
 ## Correction after user verification
 Detaching must preserve the exact live page including unsaved input and open tabs. Move the running webview into a standard native window, keeping it on the active desktop and display. Leave the static panel available for the next tool.
+
+## macOS crash regression
+After a cold start, enter unsaved text in a non-default tab and detach the first tool. The host must stay running, and the live page must remain usable on the current desktop. Open and detach a second tool, resize both windows and confirm the first tool still has its input and selected tab.

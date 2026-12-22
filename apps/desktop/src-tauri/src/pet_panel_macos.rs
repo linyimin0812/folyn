@@ -447,6 +447,37 @@ pub fn surface_extension_tool_panel(window: &tauri::Window) -> bool {
     applied.unwrap_or(false)
 }
 
+/// WebKit observes the host window's contentLayoutRect. Swapping its class
+/// while the WKWebView is attached invalidates that observation. The next
+/// Wry reparent then throws NSRangeException outside Rust's error handling.
+fn with_tool_webview_detached(window: &tauri_nspanel::NSWindow, convert: impl FnOnce()) {
+    use std::panic::AssertUnwindSafe;
+    use tauri_nspanel::objc2::{class, exception::catch, runtime::NSObjectProtocol};
+    use tauri_nspanel::objc2_app_kit::NSAutoresizingMaskOptions;
+
+    let Some(content) = window.contentView() else {
+        return;
+    };
+    let children = content.subviews();
+    let Some(view) = (0..children.count())
+        .map(|i| children.objectAtIndex(i))
+        .find(|view| view.isKindOfClass(class!(WKWebView)))
+    else {
+        // Never swap classes if we cannot first unregister WebKit's observers.
+        return;
+    };
+
+    // Keep the same retained view. Restore it even if panel setup throws.
+    view.removeFromSuperview();
+    let _ = catch(AssertUnwindSafe(convert));
+    // to_panel sets this mask only on subviews present during conversion.
+    view.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    view.setFrame(content.bounds());
+    content.addSubview(&view);
+}
+
 /// Convert the `pet`, `pet-panel`, `pet-bubble`, and `pet-corner` windows into
 /// NSPanels with the fullscreen-overlay configuration. Must run on the macOS
 /// main thread (NSWindow API is main-thread-only). `to_panel()` swaps the
@@ -563,40 +594,35 @@ pub fn convert_windows(app: &AppHandle) -> usize {
     // listener (Tauri events are global), so this window needs no RPC wiring.
     if let Some(window) = app.get_webview_window("extension-tool-panel") {
         let _ = catch(AssertUnwindSafe(|| {
-            if let Ok(panel) = window.to_panel::<FolynPanelWindow>() {
-                panel.set_level(PanelLevel::Dock.value());
-                panel.set_style_mask(StyleMask::empty().resizable().nonactivating_panel().into());
-                panel.set_collection_behavior(
-                    CollectionBehavior::new()
-                        .stationary()
-                        .can_join_all_spaces()
-                        .full_screen_auxiliary()
-                        .into(),
-                );
-                // AppKit hides a panel on app-deactivate by default; Folyn
-                // stays background while the user works elsewhere.
-                panel.set_hides_on_deactivate(false);
-                disable_touch_bar_recalc(panel.as_panel());
-                count += 1;
-            }
-            // Style-mask swap may reset the background (gray corners);
-            // re-assert transparent right after the conversion. tao set it
-            // at creation, the mask swap can clobber it.
-            if let Ok(ns_window) = window.ns_window() {
-                use tauri_nspanel::objc2::msg_send;
-                use tauri_nspanel::objc2::runtime::AnyObject;
-                let ns = ns_window as *mut AnyObject;
-                if !ns.is_null() {
-                    unsafe {
-                        let clear: *mut AnyObject = msg_send![
-                            tauri_nspanel::objc2::class!(NSColor),
-                            clearColor
-                        ];
-                        let _: () = msg_send![ns, setBackgroundColor: clear];
-                        let _: () = msg_send![ns, setOpaque: false];
-                    }
+            let Ok(ptr) = window.ns_window() else { return };
+            // SAFETY: setup runs on the main thread and the static window
+            // stays alive for the entire conversion.
+            let Some(ns) = (unsafe { ptr.cast::<tauri_nspanel::NSWindow>().as_ref() }) else {
+                return;
+            };
+            with_tool_webview_detached(ns, || {
+                if let Ok(panel) = window.to_panel::<FolynPanelWindow>() {
+                    panel.set_level(PanelLevel::Dock.value());
+                    panel.set_style_mask(
+                        StyleMask::empty().resizable().nonactivating_panel().into(),
+                    );
+                    panel.set_collection_behavior(
+                        CollectionBehavior::new()
+                            .stationary()
+                            .can_join_all_spaces()
+                            .full_screen_auxiliary()
+                            .into(),
+                    );
+                    // AppKit hides a panel on app-deactivate by default; Folyn
+                    // stays background while the user works elsewhere.
+                    panel.set_hides_on_deactivate(false);
+                    disable_touch_bar_recalc(panel.as_panel());
+                    count += 1;
                 }
-            }
+            });
+            // The style-mask swap can reset the transparent background.
+            ns.setBackgroundColor(Some(&tauri_nspanel::objc2_app_kit::NSColor::clearColor()));
+            ns.setOpaque(false);
         }));
     }
 
