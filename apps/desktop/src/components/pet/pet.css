@@ -1665,6 +1665,13 @@ html.is-extension-tool-window .ext-tool-root.is-fullscreen {
   border: none;
 }
 
+/* Native handoff: hide the in-page titlebar before the moved webview is
+ * surfaced in its new window, and keep it hidden through the shared popup's
+ * close so the chrome never flashes. */
+html.is-extension-tool-window.is-detaching-tool .ext-tool-titlebar {
+  visibility: hidden;
+}
+
 html.is-extension-tool-window .ext-tool-root:not(.is-fullscreen) .ext-tool-titlebar {
   background: color-mix(in srgb, var(--acc, #3a6ef0) 10%, var(--panel, #fff));
 }

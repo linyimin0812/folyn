@@ -50,6 +50,7 @@ import type { PetPanelTool } from './petPanelRecents';
 import { PetPanelToolTile } from './PetPanelToolTile';
 
 interface PetPanelCompactBodyProps {
+  appError?: string;
   /** Recently used tools (already resolved + capped to one row). */
   recents: PetPanelTool[];
   /** Pinned tools (already resolved + capped to one row). */
@@ -68,6 +69,7 @@ interface PetPanelCompactBodyProps {
 }
 
 export function PetPanelCompactBody({
+  appError,
   recents,
   pinned,
   recentsSelectedIndex,
@@ -95,7 +97,9 @@ export function PetPanelCompactBody({
           {/* The keyboard hints sit on the head's left group instead of a
            * separate footer row (PRD 12-11 R7): it saves the 39px the footer
            * used to cost and reads as the grid's own legend. */}
-          <span className="pet-panel-keys-hint">{t('pet:panel.keysHint')}</span>
+          <span className="pet-panel-keys-hint" role={appError ? 'alert' : undefined}>
+            {appError ?? t('pet:panel.keysHint')}
+          </span>
         </div>
         <button
           type="button"
@@ -129,7 +133,7 @@ export function PetPanelCompactBody({
               pinned={pinnedIds.includes(tool.id)}
               // At the cap the pin is hidden — EXCEPT on a tool that is already
               // pinned, whose pin is the (always available) unpin control.
-              showPin={!pinCapReached || pinnedIds.includes(tool.id)}
+              showPin={!tool.appPath && (!pinCapReached || pinnedIds.includes(tool.id))}
               onTogglePin={onTogglePin}
             />
           ))}

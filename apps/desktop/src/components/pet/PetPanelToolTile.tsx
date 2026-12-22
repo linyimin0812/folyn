@@ -34,6 +34,7 @@ import { Inbox, Pin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ExtensionIcon } from '@/components/settings/ExtensionsSettings';
 import { mainModifier, mainModifierLabel } from './extensionTargets';
+import { ApplicationIcon } from './petPanelApps';
 import type { PetPanelTool } from './petPanelRecents';
 
 interface PetPanelToolTileProps {
@@ -82,7 +83,7 @@ export function PetPanelToolTile({
   const initial = (tool.name.trim()[0] ?? '?').toUpperCase();
   // Fallback glyphs paint white on the tinted block; a real icon paints
   // itself and the block stays transparent.
-  const useFallbackBlock = !tool.icon;
+  const useFallbackBlock = !tool.appPath && !tool.icon;
   const pinLabel = pinned ? t('pet:search.unpin') : t('pet:search.pin');
 
   return (
@@ -112,7 +113,9 @@ export function PetPanelToolTile({
           style={useFallbackBlock ? { background: tintForId(tool.id) } : undefined}
           aria-hidden="true"
         >
-          {tool.icon ? (
+          {tool.appPath ? (
+            <ApplicationIcon path={tool.appPath} size={34} />
+          ) : tool.icon ? (
             <ExtensionIcon
               icon={tool.icon}
               iconDark={tool.iconDark}

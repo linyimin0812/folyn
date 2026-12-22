@@ -15,6 +15,7 @@ import {
   PET_PANEL_COMPACT_HEIGHT,
   type PetWorkArea,
 } from './petPosition';
+import { usePetPanelApps } from './petPanelApps';
 import { PetPanelCompactBody } from './PetPanelCompactBody';
 import { extensionTarget, mainModifier } from './extensionTargets';
 import { PetPanelSearchResults, emitOpenExtensionTool } from './PetPanelSearchResults';
@@ -176,16 +177,6 @@ export function PetPanelApp() {
   // movement math and by `clampTileSelection` (which `cursor` below reads), so
   // the raw state may briefly point at an empty row without breaking Enter.
   const [tileSelection, setTileSelection] = useState<TileSelection>(TILE_SELECTION_START);
-  const recentTools = usePetPanelRecentTools();
-  const pinnedTools = usePetPanelPinnedTools();
-  // Tile counts per section, in display order — the input to the shared nav
-  // math. This is plain derived data (never a store selector), so the fresh
-  // array identity is fine.
-  const tileRowCounts = [recentTools.length, pinnedTools.length];
-  const cursor = clampTileSelection(tileRowCounts, tileSelection);
-  // Selected column inside each section (-1 = the cursor is in the other row).
-  const recentsSelectedIndex = cursor.row === 0 ? cursor.col : -1;
-  const pinnedSelectedIndex = cursor.row === 1 ? cursor.col : -1;
   // The 已固定 row holds at most PINNED_EXTENSIONS_MAX tiles, so at the cap the
   // pin entry point is hidden on unpinned tiles (a visible dead control would
   // need a tooltip to explain itself). Unpinning always stays available.
@@ -258,6 +249,22 @@ export function PetPanelApp() {
     }
   }, []);
 
+  const { apps, openApp, appError } = usePetPanelApps(
+    pathMode ? null : searchQuery.trim(),
+    isVisible,
+    hidePanelNow,
+  );
+  const recentTools = usePetPanelRecentTools(apps);
+  const pinnedTools = usePetPanelPinnedTools();
+  // Tile counts per section, in display order — the input to the shared nav
+  // math. This is plain derived data (never a store selector), so the fresh
+  // array identity is fine.
+  const tileRowCounts = [recentTools.length, pinnedTools.length];
+  const cursor = clampTileSelection(tileRowCounts, tileSelection);
+  // Selected column inside each section (-1 = the cursor is in the other row).
+  const recentsSelectedIndex = cursor.row === 0 ? cursor.col : -1;
+  const pinnedSelectedIndex = cursor.row === 1 ? cursor.col : -1;
+
   /**
    * Run `after` behind the user-initiated close animation: add `.is-closing`
    * (120ms fade + scale .985, see pet.css), then act once it has played.
@@ -301,11 +308,15 @@ export function PetPanelApp() {
    */
   const openRecentTool = useCallback(
     (tool: PetPanelTool, preferMain: boolean) => {
+      if (tool.appPath) {
+        void openApp(tool.appPath);
+        return;
+      }
       closeThen(() => {
         void emitOpenExtensionTool(tool.id, extensionTarget(tool.mode, preferMain));
       });
     },
-    [closeThen],
+    [closeThen, openApp],
   );
 
   // Drop a pending close timer on teardown — the panel webview persists for the
@@ -731,8 +742,8 @@ export function PetPanelApp() {
   // ── Cross-window settings sync ──
   // The panel window holds its own petStore instance; without this listener
   // it would never see writes from the main window (e.g. `addInboxItem` on
-  // `pet://notify`, or the `recordRecentExtension` hook in
-  // editorIoService.openFile) because those only update the main window's
+  // `pet://notify`, or the `recordRecentTool` hook in
+  // toolWindowStore.open) because those only update the main window's
   // store and broadcast via `pet://settings-updated`. Mirrors the listener
   // in PetBubbleApp / PetCornerApp — same channel, same `hydrateAllStores`
   // call. The panel's own petStore state — `recentExtensionIds` for the 最近使用
@@ -1213,12 +1224,16 @@ export function PetPanelApp() {
           />
         ) : searchQuery.trim() !== '' ? (
           <PetPanelSearchResults
+            apps={apps}
+            appError={appError}
+            onOpenApp={openApp}
             ref={searchResultsRef}
             query={searchQuery}
             onDone={handleSearchDone}
           />
         ) : (
           <PetPanelCompactBody
+            appError={appError}
             recents={recentTools}
             pinned={pinnedTools}
             recentsSelectedIndex={recentsSelectedIndex}

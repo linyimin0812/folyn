@@ -21,6 +21,7 @@
 import { create } from 'zustand';
 import { isTauri } from '@/utils/platform';
 import translationSvgText from '@/assets/icons/translation.svg?raw';
+import i18n from '@/i18n';
 
 // ponytail: Tauri rejects with the serialized AppError {category, detail};
 // String(obj) yields "[object Object]" and hides the cause. Pull `detail`
@@ -738,3 +739,13 @@ export const useExtensionStore = create<ExtensionState>((set, get) => ({
     }
   },
 }));
+
+/** Display name of an extension for native window titles. Built-ins use
+ *  their localized settings label; installed extensions use their manifest
+ *  name. Falls back to the caller's label when rows have not loaded yet. */
+export function extensionDisplayName(extensionId: string, fallback?: string): string {
+  if (extensionId === 'builtin:inbox') return i18n.t('pet:search.recentsInbox');
+  const row = useExtensionStore.getState().rows.find((r) => r.entry.id === extensionId);
+  if (!row) return fallback ?? extensionId;
+  return (row.nameKey ? i18n.t(row.nameKey) : row.entry.name) || fallback || extensionId;
+}

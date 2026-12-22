@@ -1,5 +1,5 @@
 // Pet-panel unified search results — the panel search box (above the tabs)
-// searches four sources: vault files, registered commands, extensions
+// searches installed apps, vault files, registered commands, extensions
 // (on-disk third-party + built-in panels like translation/wiki), and
 // external files (pinned external-folder trees + MRU external files — PRD
 // 12-09-pet-search-external-files; rendered after the vault Files group,
@@ -43,6 +43,7 @@ import { isTauri } from '@/utils/platform';
 import { flattenFileTree } from '@/utils/treeUtils';
 import type { ExtensionOpenTarget, PetMenuActionPayload } from './PetContextMenu';
 import { extensionMode, extensionTarget, mainModifier, mainModifierLabel } from './extensionTargets';
+import { ApplicationIcon, type PetApplication } from './petPanelApps';
 import { emitNavigateExternalPath } from './PetPathSearchResults';
 
 /** Max results per group — bounds DOM size for large vaults. */
@@ -56,6 +57,9 @@ function matches(query: string, ...candidates: (string | undefined)[]): boolean 
 
 interface PetPanelSearchResultsProps {
   query: string;
+  apps: readonly PetApplication[];
+  appError?: string;
+  onOpenApp: (path: string) => void;
   /** Called after a result is picked (the caller hides the panel). */
   onDone: () => void;
 }
@@ -84,25 +88,10 @@ type SearchItem =
   | { kind: 'command'; commandId: string }
   | { kind: 'extension'; row: ExtensionRow };
 
-function ApplicationIcon({ path }: { path: string }) {
-  const [src, setSrc] = useState<string>();
-  useEffect(() => {
-    let cancelled = false;
-    invoke<string | null>('pet_app_icon', { path }).then((icon) => {
-      if (!cancelled && icon) setSrc(icon);
-    }).catch(() => { /* Keep the generic icon if the system has none. */ });
-    return () => { cancelled = true; };
-  }, [path]);
-
-  return src
-    ? <img src={src} alt="" draggable={false} className="size-6 shrink-0 object-contain" onError={() => setSrc(undefined)} />
-    : <AppWindow size={24} className="pet-panel-search-item-glyph" />;
-}
-
 export const PetPanelSearchResults = forwardRef<
   PetPanelSearchResultsHandle,
   PetPanelSearchResultsProps
->(function PetPanelSearchResults({ query, onDone }, ref) {
+>(function PetPanelSearchResults({ query, apps, appError, onOpenApp, onDone }, ref) {
   const { t } = useTranslation();
   const fileTree = useVaultStore((s) => s.fileTree);
   // External sources (PRD 12-09-pet-search-external-files): the pinned
@@ -172,18 +161,7 @@ export const PetPanelSearchResults = forwardRef<
   // keep). `matches('')` is true for any candidate, so the bare-`/` case
   // falls out of the same filter.
   const isExtMode = q.startsWith('/');
-  const [apps, setApps] = useState<{ name: string; path: string }[]>([]);
-  const appRequest = useRef(0);
-  const [appError, setAppError] = useState<string>();
   const navigated = useRef(false);
-  useEffect(() => {
-    if (isExtMode) return;
-    let cancelled = false;
-    invoke<typeof apps>('pet_list_apps').then((list) => {
-      if (!cancelled && list) setApps(list);
-    }).catch((error) => console.warn('Application search unavailable', error));
-    return () => { cancelled = true; };
-  }, [isExtMode]);
 
   const appHits = isExtMode ? [] : apps
     .filter((app) => matches(q, app.name, app.path.split(/[\\/]/).pop()?.replace(/\.(app|lnk)$/i, '')))
@@ -286,10 +264,7 @@ export const PetPanelSearchResults = forwardRef<
   // A new query starts with the first result highlighted.
   useEffect(() => {
     navigated.current = false;
-    setAppError(undefined);
     setActiveIndex(0);
-    // A slow application launch must not dismiss a newly opened search.
-    return () => { appRequest.current++; };
   }, [query]);
 
   // Preserve a result already chosen while the application list was loading.
@@ -335,15 +310,8 @@ export const PetPanelSearchResults = forwardRef<
   const activateItem = useCallback(
     async (item: SearchItem, preferMain = false) => {
       if (item.kind === 'app') {
-        const request = ++appRequest.current;
-        try {
-          await invoke('pet_open_app', { path: item.path });
-          if (request !== appRequest.current) return;
-        } catch {
-          if (request !== appRequest.current) return;
-          setAppError(t('pet:search.appOpenFailed'));
-          return;
-        }
+        onOpenApp(item.path);
+        return;
       } else if (item.kind === 'file') {
         await emitNavigateFile(item.path);
       } else if (item.kind === 'external-file') {
@@ -361,7 +329,7 @@ export const PetPanelSearchResults = forwardRef<
       }
       onDone();
     },
-    [onDone, t],
+    [onDone, onOpenApp],
   );
 
   useImperativeHandle(

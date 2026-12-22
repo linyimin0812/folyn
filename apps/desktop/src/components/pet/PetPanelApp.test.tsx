@@ -179,7 +179,7 @@ describe('PetPanelApp', () => {
     expect(container.querySelector('.pet-panel-compact-foot')).toBeNull();
     // No recents → the hint sits in the SAME 94px grid row (no dead space).
     expect(container.querySelector('.pet-panel-compact-hint')!.textContent).toContain(
-      '最近使用的扩展会出现在这里',
+      '最近使用的应用和扩展会出现在这里',
     );
   });
 
@@ -347,6 +347,60 @@ describe('PetPanelApp', () => {
     else fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_open_app', { path }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide'));
+
+    fireEvent.change(input, { target: { value: '' } });
+    const tile = await screen.findByRole('button', { name: '示例应用' });
+    await waitFor(() => expect(tile.querySelector('img')?.getAttribute('src')).toBe(icon));
+    expect(tile.parentElement?.querySelector('.pet-panel-tile-pin')).toBeNull();
+
+    act(() => usePetStore.getState().recordRecentTool('builtin:inbox'));
+    invokeMock.mockClear();
+    if (action === 'click') fireEvent.click(tile);
+    else {
+      fireEvent.keyDown(input, { key: 'ArrowRight' });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    }
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide'));
+    expect(invokeMock).toHaveBeenCalledWith('pet_open_app', { path });
+    expect(usePetStore.getState().recentExtensionIds).toEqual([`app:${path}`, 'builtin:inbox']);
+    expect(invokeMock).not.toHaveBeenCalledWith('extension_tool_match_pet_panel');
+  });
+
+  it('resolves saved apps before any search and leaves the order intact on launch failure', async () => {
+    const path = String.raw`C:\Programs\Editor.lnk`;
+    const ids = ['app:/missing', 'builtin:inbox', `app:${path}`];
+    usePetStore.getState().hydrate({ recentExtensionIds: ids });
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_list_apps') return [{ name: 'Editor', path }];
+      if (command === 'pet_open_app') throw new Error('Application unavailable');
+    });
+    const { container } = render(<PetPanelApp />);
+    const tile = await screen.findByRole('button', { name: 'Editor' });
+    expect(container.querySelectorAll('.pet-panel-tile')).toHaveLength(2);
+    fireEvent.click(tile);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith('pet_open_app', { path });
+    expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_hide');
+    expect(usePetStore.getState().recentExtensionIds).toEqual(ids);
+  });
+
+  it('records a slow launch without closing the next search', async () => {
+    const path = '/Applications/Editor.app';
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_list_apps') return [{ name: 'Editor', path }];
+      if (command === 'pet_open_app') return pending;
+    });
+    render(<PetPanelApp />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'editor' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Editor' }));
+    fireEvent.change(input, { target: { value: 'new search' } });
+    expect(usePetStore.getState().recentExtensionIds).toEqual([]);
+    await act(async () => { finish(); });
+    expect(usePetStore.getState().recentExtensionIds).toEqual([`app:${path}`]);
+    expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_hide');
   });
 
   it('keeps search open when the selected application cannot launch', async () => {
@@ -359,6 +413,7 @@ describe('PetPanelApp', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'MissingApp' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(invokeMock).not.toHaveBeenCalledWith('pet_panel_hide');
+    expect(usePetStore.getState().recentExtensionIds).toEqual([]);
   });
 
   it('search results support arrow/enter keyboard navigation', async () => {
@@ -1203,7 +1258,7 @@ describe('compact launcher tile grid', () => {
     const emptyGrids = container.querySelectorAll('.pet-panel-tile-grid.is-empty');
     expect(emptyGrids).toHaveLength(2);
     expect(emptyGrids[0].querySelector('.pet-panel-compact-hint')!.textContent).toContain(
-      '最近使用的扩展会出现在这里',
+      '最近使用的应用和扩展会出现在这里',
     );
     expect(emptyGrids[1].querySelector('.pet-panel-compact-hint')!.textContent).toContain(
       '悬停图标可把扩展固定到这里',

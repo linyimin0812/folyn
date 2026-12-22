@@ -348,6 +348,7 @@ describe('commandRegistry — registerBuiltinCommands', () => {
       toolId: 'inbox',
       entry: 'builtin',
       title: 'Inbox',
+      extensionName: '收件箱',
     });
   });
 

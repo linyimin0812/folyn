@@ -271,12 +271,17 @@ by stripping the trailing numeric instance counter.
 - **Command** — `detach_extension_tool({ payload })` returns a native window
   label. It accepts only the current panel webview and its exact cached
   payload. The native side serializes detach and open with `panel_transition`.
+- **Title** — The detached native window is named with the extension display
+  name (localized label for built-ins, manifest name for installed
+  extensions), never the inner tool/page title.
 - **Contract** — Use `WindowBuilder` to create a hidden decorated window,
   then `Webview::reparent` to move the running view. Keep `ToolContent` in
   its original React slot and remove only popup controls and listeners.
   The webview keeps its label, so resolve native windows with `get_window`
-  and find the popup view through `panel.webviews()`. Create a fresh
-  auto-resizing child only when the next open finds the panel empty.
+  and find the popup view through `panel.webviews()`. After a successful
+  detach, clear the cached payload and prepare a fresh auto-resizing child
+  while holding `panel_transition`. Retry on open if creation failed.
+  Ignore blur on the empty host until its first payload arrives.
   Close via the returned window label. Reopening focuses an existing
   detached window. Closing, disabling or uninstalling destroys it.
 - **macOS setup** — Temporarily remove the retained WKWebView before the
@@ -295,7 +300,9 @@ by stripping the trailing numeric instance counter.
   Space membership again. A failed focus must not destroy a live tool.
 - **Errors** — Reject stale requests. On a failed placement return the live
   view to the original panel. Rust hides the source on success, so JS must
-  never issue a delayed hide against the reusable panel.
+  never issue a delayed hide against the reusable panel. Closing a window
+  can invalidate its native handle before Tauri removes the label. Treat
+  that handle as absent and open the requested tool in the shared popup.
 - **Examples** — Detach a database query, open translation from the pet,
   then return to the original tab with the unsaved query intact.
 - **Tests** — Assert the same input and iframe nodes survive detach, the
@@ -1105,6 +1112,17 @@ area rect and the scale factor.
   width × the compact height (`resolvePanelOpenFrame()`). Tool popups —
   translation, inbox — open in the separate `extension-tool-panel` window, so
   the panel never grows into a second mode.
+- **Application recents** — the `pet-panel` window shares one catalog between search
+  and recent tiles. On startup with saved application ids, call `pet_list_apps`
+  before resolving tiles. The returned `{ name, path }[]` also populates the native
+  allowlist for `pet_app_icon` and `pet_open_app`. A persisted path alone cannot
+  authorize a launch. Skip missing paths before applying the seven-tile limit.
+  After `pet_open_app({ path })` succeeds, call `recordRecentTool('app:' + path)`
+  to move that id to the front of `recentExtensionIds` alongside extension ids.
+  A failed launch leaves order and visibility unchanged. Never route an application
+  id through the extension opener or pin control. Test both click and Enter,
+  including restored history before the first search and a launch that finishes
+  after the user has started a new query.
 - **Pinned section: the pin MUST be a sibling of the tile `<button>`.** The compact body has
   two one-row tile grids (最近使用 / 已固定) with a hover-revealed pin in each tile's top-right
   corner. HTML forbids nested interactive content, so the pin cannot live inside the tile

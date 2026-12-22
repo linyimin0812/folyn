@@ -19,6 +19,7 @@ import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useExtensionPageStore } from '@/store/extensionPageStore';
+import { extensionDisplayName } from '@/store/extensionStore';
 import * as editorIoService from './editorIoService';
 
 /** Focus the main editor window (show + setFocus). Swallows errors so a
@@ -50,8 +51,13 @@ async function openExtensionPagePopup(
 ): Promise<boolean> {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('open_extension_page_window', { extensionId, pageId, title });
-    usePetStore.getState().recordRecentExtension(extensionId);
+    await invoke('open_extension_page_window', {
+      extensionId,
+      pageId,
+      title,
+      extensionName: extensionDisplayName(extensionId, title),
+    });
+    usePetStore.getState().recordRecentTool(extensionId);
     return true;
   } catch (err) {
     console.warn(
@@ -78,7 +84,7 @@ async function openExtensionInMain(extensionId: string, pageId?: string): Promis
     useNavStore.getState().setCurrentPage(page.id);
   }
   if (!(await focusMain())) return false;
-  usePetStore.getState().recordRecentExtension(extensionId);
+  usePetStore.getState().recordRecentTool(extensionId);
   return true;
 }
 
@@ -260,9 +266,10 @@ export async function routePetMenuAction(
               toolId: 'translation',
               entry: 'builtin',
               title: 'Translation',
+              extensionName: extensionDisplayName('builtin:translation', 'Translation'),
             });
             // Track as recently used (pet-panel search's 最近使用 chip row).
-            usePetStore.getState().recordRecentExtension('builtin:translation');
+            usePetStore.getState().recordRecentTool('builtin:translation');
           } catch (err) {
             // Non-fatal — mirrors the other invoke branches; the user can
             // retry from the panel search.

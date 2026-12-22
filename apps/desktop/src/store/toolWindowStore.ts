@@ -15,6 +15,7 @@ import { create } from 'zustand';
 import { isTauri } from '@/utils/platform';
 import { useExtensionPageStore } from '@/store/extensionPageStore';
 import { usePetStore } from '@/store/petStore';
+import { extensionDisplayName } from '@/store/extensionStore';
 import type { ToolContribution } from '@folyn/extension-host';
 
 export interface OpenToolWindow {
@@ -56,6 +57,7 @@ export const useToolWindowStore = create<ToolWindowState>((set, get) => ({
         toolId: tool.id,
         entry: tool.entry,
         title,
+        extensionName: extensionDisplayName(extensionId, title),
       });
     } catch (err) {
       console.error(`[extension-host] open_extension_tool_window failed for ${extensionId}/${tool.id}:`, err);
@@ -66,7 +68,7 @@ export const useToolWindowStore = create<ToolWindowState>((set, get) => ({
     // window. toolWindowStore.open is the single open path for every
     // third-party tool (the `extension.openTool.*` commands route here),
     // main-window realm — where petStore persist + broadcast live.
-    usePetStore.getState().recordRecentExtension(extensionId);
+    usePetStore.getState().recordRecentTool(extensionId);
     // The panel changes owners on every open. A detached tool can also
     // return to the shared panel after its native window was closed.
     set(({ windows }) => ({

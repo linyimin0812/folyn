@@ -21,7 +21,7 @@
     "applications": "Aplicaciones",
     "appOpenFailed": "No se pudo abrir la aplicación",
     "recents": "Usados recientemente",
-    "recentsEmpty": "Las extensiones que uses aparecerán aquí",
+    "recentsEmpty": "Aquí aparecerán las aplicaciones y extensiones usadas recientemente",
     "pinned": "Fijados",
     "pinnedEmpty": "Pasa el cursor por un icono para fijar la extensión aquí",
     "pin": "Fijar",

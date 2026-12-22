@@ -23,10 +23,11 @@ export interface InboxItem {
  *  unbounded growth from a chatty source. */
 export const INBOX_MAX_ITEMS = 100;
 
-/** Cap on the recent-extensions list (the pet-panel launcher's 最近使用 tile
+/** Cap on the recent tools list (the pet-panel launcher's 最近使用 tile
  *  grid). Only the first `PET_PANEL_TILE_COLUMNS` (7) are rendered — the
  *  grid is one row — so this only bounds the persisted MRU itself. */
-export const RECENT_EXTENSIONS_MAX = 8;
+export const RECENT_TOOLS_MAX = 8;
+export const PET_APP_ID_PREFIX = 'app:';
 
 /** Cap on the pinned-extensions list (the pet-panel launcher's 已固定 tile
  *  grid). Unlike the MRU, this cap IS the render limit: the 已固定 section is
@@ -120,21 +121,8 @@ export interface PetState {
   /** Persisted received-notification snapshots for the Inbox popup. Capped to
    *  INBOX_MAX_ITEMS; newest first. */
   inboxItems: InboxItem[];
-  /** Recently used EXTENSION ids (deduped, newest first) for the
-   *  pet-panel launcher's 最近使用 tile grid (PRD 12-11-pet-panel-utools-look,
-   *  superseding the 09-19 search chip row).
-   *  Recorded whenever an extension tool window / builtin popup is opened
-   *  (`toolWindowStore.open`, petHostRouter's builtin:translation branch, the
-   *  `action.open-inbox` command) — every open path, main-window realm, and
-   *  the petStore slice syncs the list to the panel realm via the
-   *  `pet://settings-updated` broadcast. Capped to RECENT_EXTENSIONS_MAX.
-   *
-   *  Key intentionally RENAMED from `recentExtensions` when the list's
-   *  semantics changed from file extensions ('md', 'png') to extension IDS
-   *  — the old persisted key held file extensions that would otherwise
-   *  hydrate as bogus "extensions". Hydrate only picks PERSIST_KEYS_PET
-   *  keys, so the old key is ignored on load and dropped from pet.json on
-   *  the next persist (no migration). */
+  /** Shared launcher MRU. Extension ids and app:<absolute path> entries use
+   *  the same persisted key, ordering and cross-window settings broadcast. */
   recentExtensionIds: string[];
   /** Pinned EXTENSION ids for the pet-panel launcher's 已固定 section (PRD
    *  12-11-pet-panel-pinned-extensions). Fixed-order list — the append order
@@ -174,9 +162,8 @@ export interface PetState {
   addInboxItem: (payload: PetBubblePayload) => void;
   removeInboxItem: (id: string) => void;
   clearInbox: () => void;
-  /** Record an extension open in the MRU list. `id` = extension id (e.g.
-   *  'builtin:translation', 'carousel'). */
-  recordRecentExtension: (id: string) => void;
+  /** Record a successful extension or application launch. */
+  recordRecentTool: (id: string) => void;
   /** Pin an extension, or unpin it when it is already pinned (uTools-style
    *  toggle driven by the tile's hover pin). Empty id is a no-op; pinning at
    *  `PINNED_EXTENSIONS_MAX` is a no-op (see the constant). */
@@ -210,11 +197,11 @@ function isCornerTtlMs(v: unknown): v is CornerTtlMs {
   return v === 'never' || (typeof v === 'number' && Number.isFinite(v) && v >= 0);
 }
 
-/** Coerce a persisted extension-id list: keep strings only, trim, drop empty
+/** Coerce a persisted tool id list: keep strings only, trim, drop empty
  *  entries, dedupe (first occurrence wins — preserves the stored order) and
  *  cap. Order is meaningful for both lists (MRU / pin order), so dedupe never
  *  sorts. */
-function coerceExtensionIdList(value: unknown, max: number): string[] {
+function coerceToolIdList(value: unknown, max: number): string[] {
   if (!Array.isArray(value)) return [];
   const out: string[] = [];
   for (const item of value) {
@@ -402,17 +389,17 @@ export const usePetStore = create<PetState>((set, get) => ({
     persist();
   },
 
-  recordRecentExtension: (ext) => {
+  recordRecentTool: (id) => {
     // Move-to-front MRU, deduped, capped. Empty input is a no-op. A repeat
     // at the front is a full no-op so reopening the same tool doesn't write
     // disk / broadcast.
-    const trimmed = ext.trim();
+    const trimmed = id.trim();
     if (!trimmed) return;
     const cur = get().recentExtensionIds;
     if (cur[0] === trimmed) return;
     const next = [trimmed, ...cur.filter((e) => e !== trimmed)].slice(
       0,
-      RECENT_EXTENSIONS_MAX,
+      RECENT_TOOLS_MAX,
     );
     set({ recentExtensionIds: next });
     persist();
@@ -592,9 +579,9 @@ export const usePetStore = create<PetState>((set, get) => ({
     // Coerce the id lists to string[] (defensive — corrupt blob). Both lists
     // feed a fixed-width tile row, so a dirty blob must neither crash the
     // launcher nor push tiles past the row they are laid out in.
-    saved.recentExtensionIds = coerceExtensionIdList(
+    saved.recentExtensionIds = coerceToolIdList(
       saved.recentExtensionIds,
-      RECENT_EXTENSIONS_MAX,
+      RECENT_TOOLS_MAX,
     );
     // `saved` only carries keys the blob ACTUALLY had. Coercing an ABSENT
     // `pinnedExtensionIds` would still be a no-op against today's `[]` default,
@@ -604,7 +591,7 @@ export const usePetStore = create<PetState>((set, get) => ({
       // Drop the retired AI chat tool id (feature removed 2026-12-12): it no
       // longer resolves to a tile, but a kept id would still count against
       // PINNED_EXTENSIONS_MAX — an invisible pin the user cannot unpin.
-      saved.pinnedExtensionIds = coerceExtensionIdList(
+      saved.pinnedExtensionIds = coerceToolIdList(
         saved.pinnedExtensionIds,
         PINNED_EXTENSIONS_MAX,
       ).filter((id) => id !== 'builtin:ai-chat');

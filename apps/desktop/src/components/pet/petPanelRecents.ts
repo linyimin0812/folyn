@@ -11,7 +11,9 @@
  * selection index and the rendered tiles could disagree about which entry is
  * at index N (e.g. after a disabled third-party extension is filtered out).
  *
- * Resolution rules (unchanged from the chip row — keep them in sync):
+ * Resolution rules:
+ *  - Resolve application paths against the native catalog. Missing apps
+ *    are skipped before applying the tile limit.
  *  - `extensionStore.rows` resolves the display name + icon. Built-in rows
  *    carry `nameKey` (i18n); third-party rows use `entry.name`.
  *  - A disabled third-party extension is SKIPPED: its
@@ -24,10 +26,7 @@
  *
  * Both sections are EXACTLY ONE row of `PET_PANEL_TILE_COLUMNS` (7) tiles: the
  * compact body's height is a constant (`PET_PANEL_COMPACT_HEIGHT`), so a
- * second row would push the last section out of the frame. Everything older
- * than the 7 recents stays reachable through 「全部扩展 ›」 (the bare-`/` browse
- * mode), and everything beyond the 7 pins is refused by the store's
- * `PINNED_EXTENSIONS_MAX`.
+ * second row would push the last section out of the frame.
  *
  * Filtering is RENDER-ONLY (see `resolveToolTiles`): nothing here writes back
  * to the store, so an uninstalled / disabled extension keeps its slot and
@@ -36,7 +35,8 @@
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { usePetStore } from '@/store/petStore';
+import type { PetApplication } from './petPanelApps';
+import { PET_APP_ID_PREFIX, usePetStore } from '@/store/petStore';
 import { extensionMode } from './extensionTargets';
 import { useExtensionStore, type ExtensionOpenMode, type ExtensionRow } from '@/store/extensionStore';
 
@@ -46,8 +46,9 @@ import { useExtensionStore, type ExtensionOpenMode, type ExtensionRow } from '@/
 export const PET_PANEL_TILE_COLUMNS = 7;
 
 export interface PetPanelTool {
-  /** Extension id / tool id — the argument to `emitOpenExtensionTool`. */
+  /** Stable launcher id, including the app: prefix for applications. */
   id: string;
+  appPath?: string;
   mode?: ExtensionOpenMode;
   /** Display label (already translated for built-ins). */
   name: string;
@@ -68,12 +69,12 @@ const BUILTIN_TOOL_FALLBACKS: Record<
 };
 
 /**
- * Resolve extension ids into tile models (order preserved; the store already
+ * Resolve launcher ids into tile models (order preserved; the store already
  * dedupes each list). Pure so the grid keyboard math can be unit-tested
  * without mounting the panel.
  *
- * Ids that resolve to nothing usable (disabled third-party extension, unknown
- * id) are skipped for display ONLY — the caller never writes the filtered list
+ * Disabled third-party extensions and missing applications are skipped
+ * for display ONLY — the caller never writes the filtered list
  * back, so the persisted entry survives and reappears in place once the
  * extension is reinstalled / re-enabled.
  */
@@ -81,11 +82,17 @@ export function resolveToolTiles(
   ids: readonly string[],
   rows: readonly ExtensionRow[],
   t: (key: string) => string,
-  limit: number = PET_PANEL_TILE_COLUMNS,
+  apps: readonly PetApplication[] = [],
 ): PetPanelTool[] {
   const tools: PetPanelTool[] = [];
   for (const id of ids) {
-    if (tools.length >= limit) break;
+    if (tools.length >= PET_PANEL_TILE_COLUMNS) break;
+    if (id.startsWith(PET_APP_ID_PREFIX)) {
+      const path = id.slice(PET_APP_ID_PREFIX.length);
+      const app = apps.find((candidate) => candidate.path === path);
+      if (app) tools.push({ id, appPath: path, name: app.name });
+      continue;
+    }
     const row = rows.find((r) => r.entry.id === id);
     if (row && !row.builtin && !row.entry.enabled) continue;
     const fallback = BUILTIN_TOOL_FALLBACKS[id];
@@ -105,15 +112,15 @@ export function resolveToolTiles(
 /** React view of {@link resolveToolTiles} over the MRU list. Subscribes to the
  *  MRU + extension rows and memoizes the result so consumers get a stable
  *  array for their dependency lists. */
-export function usePetPanelRecentTools(): PetPanelTool[] {
+export function usePetPanelRecentTools(apps: readonly PetApplication[]): PetPanelTool[] {
   const { t } = useTranslation();
   const ids = usePetStore((s) => s.recentExtensionIds);
   const rows = useExtensionStore((s) => s.rows);
   // `t` is a generic overloaded translator; wrap it so the resolver's plain
   // `(key: string) => string` signature is satisfied explicitly.
   return useMemo(
-    () => resolveToolTiles(ids, rows, (key: string) => t(key)),
-    [ids, rows, t],
+    () => resolveToolTiles(ids, rows, (key: string) => t(key), apps),
+    [ids, rows, t, apps],
   );
 }
 

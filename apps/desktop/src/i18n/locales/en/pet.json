@@ -21,7 +21,7 @@
     "applications": "Applications",
     "appOpenFailed": "Could not open application",
     "recents": "Recently used",
-    "recentsEmpty": "Extensions you use will show up here",
+    "recentsEmpty": "Recently used apps and extensions will appear here",
     "pinned": "Pinned",
     "pinnedEmpty": "Hover an icon to pin the extension here",
     "pin": "Pin",

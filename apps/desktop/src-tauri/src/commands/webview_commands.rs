@@ -677,6 +677,34 @@ fn detached_tool_label(extension_id: &str, kind: &str, id: &str) -> String {
     format!("{prefix}{kind}:{}", URL_SAFE_NO_PAD.encode(id))
 }
 
+/// Native window title: the extension's display name, never the inner
+/// tool/page title. Callers pass the localized name for built-ins; on-disk
+/// manifests provide the fallback for extensions.
+fn resolved_extension_name(
+    app: &tauri::AppHandle,
+    extension_id: &str,
+    provided: Option<String>,
+) -> String {
+    if let Some(name) = provided
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+    {
+        return name;
+    }
+    if !extension_id.starts_with("builtin:") {
+        if let Ok(manifest) = crate::extension_net::read_manifest(app, extension_id) {
+            if let Some(name) = manifest["name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+            {
+                return name.to_string();
+            }
+        }
+    }
+    extension_id.to_string()
+}
+
 // Detached windows are created by the popup, outside the main window's
 // tool store. Disabling or removing a plugin must also close its pages.
 pub(crate) fn close_detached_tools(app: &tauri::AppHandle, extension_id: &str) {
@@ -692,10 +720,30 @@ async fn focus_detached_tool(app: &tauri::AppHandle, label: &str) -> Result<bool
     let Some(window) = app.get_window(label) else {
         return Ok(false);
     };
-    if window.is_minimized().map_err(|e| e.to_string())? {
+    // A red-button close drops the runtime window before Tauri removes its
+    // label. During that interval even a size query can fail. Route the
+    // launch back to the panel instead of trying to focus a dead handle.
+    let Ok(minimized) = window.is_minimized() else {
+        return Ok(false);
+    };
+    if minimized {
         window.unminimize().map_err(|e| e.to_string())?;
     }
-    show_detached_tool(&window, None).await?;
+    let Ok(size) = window.inner_size() else {
+        return Ok(false);
+    };
+    if size.width == 0 || size.height == 0 || window.webviews().is_empty() {
+        let _ = window.destroy();
+        return Ok(false);
+    }
+    if let Err(error) = show_detached_tool(&window, None).await {
+        // Closing can also race the main-thread focus dispatch. Preserve a
+        // live tool (and its unsaved input) if only placement failed.
+        if window.is_visible().is_err() || app.get_window(label).is_none() {
+            return Ok(false);
+        }
+        return Err(error);
+    }
     // A pet launch may have transferred a previous-app PID to the popup.
     // This launch won't show that popup, so don't restore it on a later close.
     clear_tool_restore_target(app);
@@ -710,8 +758,34 @@ fn clear_tool_restore_target(app: &tauri::AppHandle) {
     }
 }
 
+/// A webview's label travels with it. Resolve by native parent so neither
+/// a detached view nor its subsequent destruction can own the next popup.
+fn tool_panel_view(panel: &tauri::Window) -> Result<tauri::Webview, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
+
+    if let Some(view) = panel.webviews().into_iter().next() {
+        return Ok(view);
+    }
+    let id = NEXT_VIEW.fetch_add(1, Ordering::Relaxed);
+    let builder = tauri::WebviewBuilder::new(
+        format!("pet-tool-view-{id}"),
+        tauri::WebviewUrl::App("/#/extension-tool".into()),
+    )
+    .transparent(true)
+    .disable_drag_drop_handler()
+    .auto_resize();
+    panel
+        .add_child(
+            builder,
+            tauri::LogicalPosition::new(0.0, 0.0),
+            panel.inner_size().map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())
+}
+
 /// Move the running view, including the iframe and JS heap. The original
-/// NSPanel stays alive and receives a fresh view on the next popup open.
+/// NSPanel stays alive with its own fresh view for the next popup.
 #[tauri::command]
 pub async fn detach_extension_tool(
     app: tauri::AppHandle,
@@ -735,13 +809,19 @@ pub async fn detach_extension_tool(
         ("tool", &payload["toolId"])
     };
     let label = detached_tool_label(extension_id, kind, id.as_str().ok_or("Missing tool id")?);
+    let window_title = resolved_extension_name(
+        &app,
+        extension_id,
+        payload["extensionName"].as_str().map(str::to_string),
+    );
     let scale = panel.scale_factor().map_err(|e| e.to_string())?;
     let size = panel.inner_size().map_err(|e| e.to_string())?;
     let logical = size.to_logical::<f64>(scale);
     // Build an empty, hidden native window. macOS needs its Space behavior
-    // configured before it can be shown without activating the editor.
+    // configured before it can be shown without activating the editor. An
+    // extension name (not the inner tool/page title) names the native window.
     let builder = tauri::WindowBuilder::new(&app, &label)
-        .title(payload["title"].as_str().unwrap_or(extension_id))
+        .title(window_title)
         .visible(false)
         .focused(false)
         .inner_size(logical.width, (logical.height - 36.0).max(240.0))
@@ -796,12 +876,18 @@ pub async fn detach_extension_tool(
         }
         return Err(error);
     }
-    let _ = webview.set_focus();
     clear_extension_tool_escape_shortcut(&app);
     clear_tool_restore_target(&app);
     if let Ok(mut last) = state.last_open.lock() {
         *last = None;
     }
+    // Refill the hidden panel under panel_transition, after clearing the
+    // old payload. The new host must not boot another copy of the database.
+    // If creation fails, the next launch retries without losing this tool.
+    if let Err(error) = tool_panel_view(&panel) {
+        eprintln!("[extension-tool] Could not prepare the next popup: {error}");
+    }
+    let _ = webview.set_focus();
     Ok(label)
 }
 
@@ -952,30 +1038,7 @@ async fn surface_extension_tool_payload(
     let label = "extension-tool-panel".to_string();
     let state = app.state::<ExtensionToolWindowState>();
     let panel = app.get_window(&label).ok_or("Missing tool panel")?;
-    // The original webview label travels with its content after reparent.
-    // Always find the view by its current native parent.
-    let view = match panel.webviews().into_iter().next() {
-        Some(view) => view,
-        None => {
-            use std::sync::atomic::{AtomicU64, Ordering};
-            static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
-            let id = NEXT_VIEW.fetch_add(1, Ordering::Relaxed);
-            let builder = tauri::WebviewBuilder::new(
-                format!("pet-tool-view-{id}"),
-                tauri::WebviewUrl::App("/#/extension-tool".into()),
-            )
-            .transparent(true)
-            .disable_drag_drop_handler()
-            .auto_resize();
-            panel
-                .add_child(
-                    builder,
-                    tauri::LogicalPosition::new(0.0, 0.0),
-                    panel.inner_size().map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?
-        }
-    };
+    let view = tool_panel_view(&panel)?;
     let js = format!(
         "window.__extensionToolOpen = {}; window.dispatchEvent(new CustomEvent('extension-tool-open'));",
         payload
@@ -1064,6 +1127,7 @@ pub async fn open_extension_tool_window(
     entry: String,
     title: String,
     main_page_id: Option<String>,
+    extension_name: Option<String>,
 ) -> Result<String, String> {
     let state = app.state::<ExtensionToolWindowState>();
     let _transition = state.panel_transition.lock().await;
@@ -1071,12 +1135,14 @@ pub async fn open_extension_tool_window(
     if focus_detached_tool(&app, &label).await? {
         return Ok(label);
     }
+    let extension_name = resolved_extension_name(&app, &extension_id, extension_name);
     let payload = serde_json::json!({
         "extensionId": extension_id,
         "toolId": tool_id,
         "mainPageId": main_page_id,
         "entry": entry,
         "title": title,
+        "extensionName": extension_name,
         "fingerprint": extension_dir_fingerprint(&app, &extension_id),
     });
     surface_extension_tool_payload(&app, payload).await
@@ -1096,6 +1162,7 @@ pub async fn open_extension_page_window(
     extension_id: String,
     page_id: String,
     title: String,
+    extension_name: Option<String>,
 ) -> Result<String, String> {
     let state = app.state::<ExtensionToolWindowState>();
     let _transition = state.panel_transition.lock().await;
@@ -1103,6 +1170,7 @@ pub async fn open_extension_page_window(
     if focus_detached_tool(&app, &label).await? {
         return Ok(label);
     }
+    let extension_name = resolved_extension_name(&app, &extension_id, extension_name);
     // Full-page extensions (database, subscriptions, 示例面板, …) need more room
     // than the 720×560 tool default. Enlarge once per session so a
     // user-resized popup keeps its size; center the window on its current
@@ -1150,6 +1218,7 @@ pub async fn open_extension_page_window(
         "extensionId": extension_id,
         "pageId": page_id,
         "title": title,
+        "extensionName": extension_name,
         "fingerprint": extension_dir_fingerprint(&app, &extension_id),
     });
     surface_extension_tool_payload(&app, payload).await

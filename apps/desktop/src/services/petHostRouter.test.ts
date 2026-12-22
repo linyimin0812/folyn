@@ -9,6 +9,7 @@ import { useSearchStore } from '@/store/searchStore';
 import { useCommandPaletteStore } from '@/store/commandPaletteStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
 import { useExtensionPageStore } from '@/store/extensionPageStore';
+import { useExtensionStore } from '@/store/extensionStore';
 import * as editorIoService from '@/services/editorIoService';
 import { clearCommands } from '@/services/commandRegistry';
 import { routePetMenuAction, routePetBubbleAction } from './petHostRouter';
@@ -225,11 +226,58 @@ describe('routePetMenuAction', () => {
       extensionId: 'demo-ext',
       pageId: 'ext:demo-ext.report',
       title: 'Demo report',
+      extensionName: 'Demo report',
     });
     expect(useNavStore.getState().currentPage).toBe('editor');
     expect(useNavStore.getState().settingsTab).toBe('appearance');
     expect(showMock).not.toHaveBeenCalled();
     expect(usePetStore.getState().recentExtensionIds).toEqual(['demo-ext']);
+  });
+
+  it('names the popup window with the extension display name rather than the page title', async () => {
+    const previousRows = useExtensionStore.getState().rows;
+    useExtensionStore.setState({
+      rows: [{
+        entry: {
+          id: 'demo-ext',
+          name: 'Demo Extension',
+          version: '1.0.0',
+          tier: 'sandbox',
+          trusted: true,
+          integrity: {},
+          enabled: true,
+        },
+        state: 'active',
+      }],
+    });
+    useExtensionPageStore.setState({
+      pages: [{
+        id: 'ext:demo-ext.report',
+        title: 'Demo report',
+        icon: null,
+        component: () => null,
+        order: 70,
+        popup: true,
+      }],
+    });
+    try {
+      await routePetMenuAction(
+        'open-extension-tool',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'demo-ext',
+      );
+      expect(invokeMock).toHaveBeenCalledWith('open_extension_page_window', {
+        extensionId: 'demo-ext',
+        pageId: 'ext:demo-ext.report',
+        title: 'Demo report',
+        extensionName: 'Demo Extension',
+      });
+    } finally {
+      useExtensionStore.setState({ rows: previousRows });
+    }
   });
 
   it('open-extension-tool falls back to the main page + focusMain when the popup open fails', async () => {
@@ -417,6 +465,7 @@ describe('routePetMenuAction', () => {
       toolId: 'translation',
       entry: 'builtin',
       title: 'Translation',
+      extensionName: 'Translation',
     });
     expect(run).not.toHaveBeenCalled();
     expect(showMock).not.toHaveBeenCalled();
@@ -436,7 +485,7 @@ describe('routePetMenuAction', () => {
     const decoy = vi.fn(async () => undefined);
     const inboxRun = vi.fn(async () => {
       const { usePetStore } = await import('@/store/petStore');
-      usePetStore.getState().recordRecentExtension('builtin:inbox');
+      usePetStore.getState().recordRecentTool('builtin:inbox');
     });
     const disposables = [
       registerCommand({
@@ -550,6 +599,7 @@ describe('routePetBubbleAction', () => {
       extensionId: 'demo-console',
       pageId: 'ext:demo-console.deploy',
       title: '示例面板',
+      extensionName: '示例面板',
     });
     expect(useNavStore.getState().currentPage).toBe('editor');
     expect(showSpy).not.toHaveBeenCalled();

@@ -224,38 +224,38 @@ describe('usePetStore.hydrate', () => {
   });
 });
 
-// ── recordRecentExtension (PRD 09-19-pet-search-recents) ──
-// MRU list of recently used EXTENSION ids (builtin:translation, carousel, …)
+// ── recordRecentTool (PRD 09-19-pet-search-recents) ──
+// MRU list of recently used tools (extensions and desktop applications)
 // feeding the pet-panel search's 最近使用 chip row: move-to-front, dedupe,
 // cap, and a no-op when the id already sits at the front (reopening the same
 // tool doesn't write disk / broadcast).
-describe('usePetStore.recordRecentExtension', () => {
+describe('usePetStore.recordRecentTool', () => {
   beforeEach(() => {
     usePetStore.setState({ recentExtensionIds: [] });
   });
 
   it('records a new extension id at the front', () => {
-    usePetStore.getState().recordRecentExtension('builtin:translation');
+    usePetStore.getState().recordRecentTool('builtin:translation');
     expect(usePetStore.getState().recentExtensionIds).toEqual(['builtin:translation']);
-    usePetStore.getState().recordRecentExtension('carousel');
+    usePetStore.getState().recordRecentTool('carousel');
     expect(usePetStore.getState().recentExtensionIds).toEqual(['carousel', 'builtin:translation']);
   });
 
   it('moves an existing id to the front (dedupe)', () => {
     usePetStore.setState({ recentExtensionIds: ['builtin:translation', 'builtin:inbox', 'carousel'] });
-    usePetStore.getState().recordRecentExtension('builtin:translation');
+    usePetStore.getState().recordRecentTool('builtin:translation');
     expect(usePetStore.getState().recentExtensionIds).toEqual(['builtin:translation', 'builtin:inbox', 'carousel']);
   });
 
   it('trims, ignores empty input', () => {
-    usePetStore.getState().recordRecentExtension('  carousel ');
+    usePetStore.getState().recordRecentTool('  carousel ');
     expect(usePetStore.getState().recentExtensionIds).toEqual(['carousel']);
-    usePetStore.getState().recordRecentExtension('');
+    usePetStore.getState().recordRecentTool('');
     expect(usePetStore.getState().recentExtensionIds).toEqual(['carousel']);
   });
 
-  it('caps the list at RECENT_EXTENSIONS_MAX, dropping the oldest', () => {
-    for (let i = 1; i <= 10; i++) usePetStore.getState().recordRecentExtension(`ext${i}`);
+  it('caps the list at RECENT_TOOLS_MAX, dropping the oldest', () => {
+    for (let i = 1; i <= 10; i++) usePetStore.getState().recordRecentTool(`ext${i}`);
     const list = usePetStore.getState().recentExtensionIds;
     expect(list).toHaveLength(8);
     expect(list[0]).toBe('ext10');
@@ -266,7 +266,7 @@ describe('usePetStore.recordRecentExtension', () => {
   it('no-ops (no persist) when the id is already at the front', () => {
     usePetStore.setState({ recentExtensionIds: ['builtin:inbox', 'carousel'] });
     const setSpy = vi.spyOn(storageClient, 'set');
-    usePetStore.getState().recordRecentExtension('builtin:inbox');
+    usePetStore.getState().recordRecentTool('builtin:inbox');
     expect(usePetStore.getState().recentExtensionIds).toEqual(['builtin:inbox', 'carousel']);
     expect(setSpy).not.toHaveBeenCalled();
     setSpy.mockRestore();

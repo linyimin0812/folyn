@@ -20,6 +20,7 @@ import * as editorIoService from '@/services/editorIoService';
 import { useImportFlowStore } from '@/store/importFlowStore';
 import { useSearchStore } from '@/store/searchStore';
 import { usePetStore } from '@/store/petStore';
+import { extensionDisplayName } from '@/store/extensionStore';
 import type { ActivityPanel } from '@/components/shell/ActivityBar';
 import {
   exportActiveMarkdown,
@@ -341,12 +342,13 @@ export function registerBuiltinCommands(): void {
           toolId: 'inbox',
           entry: 'builtin',
           title: 'Inbox',
+          extensionName: extensionDisplayName('builtin:inbox', 'Inbox'),
         });
         // Track as recently used (pet-panel search's 最近使用 chip row). The
         // command's run() is the single owner of this open — petHostRouter's
         // open-extension-tool builtin:inbox branch routes here for the same
         // reason.
-        usePetStore.getState().recordRecentExtension('builtin:inbox');
+        usePetStore.getState().recordRecentTool('builtin:inbox');
       },
     },
   ]);

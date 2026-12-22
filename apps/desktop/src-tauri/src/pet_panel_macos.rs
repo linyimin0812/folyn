@@ -453,7 +453,6 @@ pub fn surface_extension_tool_panel(window: &tauri::Window) -> bool {
 fn with_tool_webview_detached(window: &tauri_nspanel::NSWindow, convert: impl FnOnce()) {
     use std::panic::AssertUnwindSafe;
     use tauri_nspanel::objc2::{class, exception::catch, runtime::NSObjectProtocol};
-    use tauri_nspanel::objc2_app_kit::NSAutoresizingMaskOptions;
 
     let Some(content) = window.contentView() else {
         return;
@@ -468,13 +467,12 @@ fn with_tool_webview_detached(window: &tauri_nspanel::NSWindow, convert: impl Fn
     };
 
     // Keep the same retained view. Restore it even if panel setup throws.
+    let frame = view.frame();
+    let autoresizing_mask = view.autoresizingMask();
     view.removeFromSuperview();
     let _ = catch(AssertUnwindSafe(convert));
-    // to_panel sets this mask only on subviews present during conversion.
-    view.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
-    );
-    view.setFrame(content.bounds());
+    view.setAutoresizingMask(autoresizing_mask);
+    view.setFrame(frame);
     content.addSubview(&view);
 }
 

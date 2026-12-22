@@ -786,6 +786,20 @@ describe('independent tool windows', () => {
     expect(emit).not.toHaveBeenCalledWith('pet://settings-updated', expect.anything());
   });
 
+  it('ignores blur on the empty replacement panel and accepts the same page again', async () => {
+    const view = render(<ExtensionToolApp />);
+    await waitFor(() => expect(eventInternals.getListeners('tauri://blur')?.size).toBeGreaterThan(0));
+    expect(view.queryByRole('textbox')).toBeNull();
+    await act(async () => {
+      eventInternals.emitTo('tauri://blur');
+      seedToolPayload(page);
+      window.dispatchEvent(new CustomEvent('extension-tool-open'));
+    });
+    expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+    expect(view.getByRole('button', { name: detach })).toBeTruthy();
+    expect(view.getByRole('textbox')).toBeTruthy();
+  });
+
   it('keeps detached content independent of the popup payload, blur and Escape', async () => {
     window.history.replaceState({ detachedTool: { label: 'detached-tool-test', payload: page } }, '');
     seedToolPayload({ extensionId: 'builtin:inbox' });

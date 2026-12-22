@@ -88,6 +88,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { X, Pin, PinOff, Square, Copy, ExternalLink, AppWindow } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -355,7 +356,9 @@ export function ExtensionToolApp() {
   }, [markOpened, exitFullscreen, detachedLabel]);
 
   const close = useCallback(async (restoreFocus = true) => {
-    if (!isTauri() || detachedLabel) return;
+    // The replacement host mounts while the panel is hidden. A late blur
+    // from the previous tool must not dismiss its next launch.
+    if (!isTauri() || detachedLabel || openedAtRef.current === 0) return;
     const pending = handoff.current;
     if (restoreFocus) handoff.current = null;
     // A pinned popup's global Escape hot key must not outlive the popup.
@@ -596,11 +599,22 @@ export function ExtensionToolApp() {
       if (target === 'detach') {
         await exitFullscreen();
         if (handoff.current !== tool) return;
-        const label = await invoke<string>('detach_extension_tool', { payload: tool });
-        setDetachedLabel(label);
-        window.history.replaceState({
-          ...window.history.state, detachedTool: { label, payload: tool },
-        }, '');
+        // Hide the popup chrome synchronously before the native window moves
+        // and surfaces the live view, so the titlebar cannot flash during the
+        // handoff or while the shared popup closes.
+        const root = document.documentElement;
+        root.classList.add('is-detaching-tool');
+        try {
+          const label = await invoke<string>('detach_extension_tool', { payload: tool });
+          flushSync(() => {
+            setDetachedLabel(label);
+            window.history.replaceState({
+              ...window.history.state, detachedTool: { label, payload: tool },
+            }, '');
+          });
+        } finally {
+          root.classList.remove('is-detaching-tool');
+        }
         return;
       }
       if (translation) {
