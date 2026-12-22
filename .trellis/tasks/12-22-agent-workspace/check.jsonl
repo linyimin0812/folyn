@@ -1,0 +1,13 @@
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Check listener lifecycle, focus and UI regressions"}
+{"file": ".trellis/spec/desktop/frontend/type-safety.md", "reason": "Check event routing and session identity narrowing"}
+{"file": ".trellis/spec/desktop/backend/quality-guidelines.md", "reason": "Verify process ownership and cleanup"}
+{"file": ".trellis/spec/desktop/backend/logging-guidelines.md", "reason": "Verify output redaction and error reporting"}
+{"file": ".trellis/spec/cli-adapter/frontend/quality-guidelines.md", "reason": "Verify stream framing, cancellation and cleanup"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "Verify six locales, typed error mapping and user-facing states"}
+{"file": ".trellis/spec/desktop/frontend/external-sessions.md", "reason": "Keep external history read-only and selection-scoped"}
+{"file": ".trellis/spec/desktop/frontend/feature-agents.md", "reason": "Preserve dedicated feature agent settings and send options"}
+{"file": ".trellis/spec/desktop/frontend/markdown-rendering.md", "reason": "Render untrusted messages using existing Markdown boundaries"}
+{"file": ".trellis/spec/desktop/backend/error-handling.md", "reason": "Expose process and filesystem failures through desktop error contracts"}
+{"file": ".trellis/spec/cli-adapter/frontend/component-guidelines.md", "reason": "Use the adapter lifecycle and streaming rules"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Review process, event, session and UI contracts"}
+{"file": ".trellis/tasks/12-22-agent-workspace/research/integration.md", "reason": "Protocol evidence and verified repository risks for the workspace"}

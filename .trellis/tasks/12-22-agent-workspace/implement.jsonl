@@ -1,0 +1,14 @@
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "Locate desktop frontend patterns"}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "Separate runtime state, preferences and per-vault persistence"}
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Scope events and ownership to the launching window"}
+{"file": ".trellis/spec/desktop/backend/index.md", "reason": "Locate Rust command conventions"}
+{"file": ".trellis/spec/cli-adapter/frontend/index.md", "reason": "Keep protocol glue in the package"}
+{"file": ".trellis/spec/cli-adapter/frontend/type-safety.md", "reason": "Keep adapter event and capability types explicit"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "Verify six locales, typed error mapping and user-facing states"}
+{"file": ".trellis/spec/desktop/frontend/external-sessions.md", "reason": "Keep external history read-only and selection-scoped"}
+{"file": ".trellis/spec/desktop/frontend/feature-agents.md", "reason": "Preserve dedicated feature agent settings and send options"}
+{"file": ".trellis/spec/desktop/frontend/markdown-rendering.md", "reason": "Render untrusted messages using existing Markdown boundaries"}
+{"file": ".trellis/spec/desktop/backend/error-handling.md", "reason": "Expose process and filesystem failures through desktop error contracts"}
+{"file": ".trellis/spec/cli-adapter/frontend/component-guidelines.md", "reason": "Use the adapter lifecycle and streaming rules"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Review process, event, session and UI contracts"}
+{"file": ".trellis/tasks/12-22-agent-workspace/research/integration.md", "reason": "Protocol evidence and verified repository risks for the workspace"}
