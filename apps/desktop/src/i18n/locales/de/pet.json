@@ -60,7 +60,6 @@
     "fullscreen": "Vollbild",
     "exitFullscreen": "Vollbild verlassen",
     "detach": "In eigenem Fenster öffnen",
-    "detachHint": "In eigenem Fenster öffnen. Die Erweiterung wird neu geladen. Bitte zuerst Änderungen speichern.",
     "detachFailed": "Eigenes Fenster konnte nicht geöffnet werden",
     "openMain": "In der Haupt-App öffnen",
     "openSeparate": "In der Haupt-App öffnen. Bitte zuerst speichern. Ungespeicherte Änderungen werden eventuell nicht übernommen.",

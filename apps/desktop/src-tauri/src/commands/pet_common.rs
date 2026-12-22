@@ -482,7 +482,7 @@ pub(crate) const PET_CORNER_LABEL: &str = "pet-corner";
 /// the same main-thread wait `WebviewWindow::hide()` itself performs
 /// internally, so it adds no new blocking. Windows `IsWindowEnabled` is
 /// thread-safe and needs no main-thread hop.
-pub(crate) fn window_has_modal_dialog(window: &tauri::WebviewWindow) -> bool {
+pub(crate) fn window_has_modal_dialog(window: &tauri::Window) -> bool {
     #[cfg(target_os = "macos")]
     {
         use tauri_nspanel::objc2::msg_send;
@@ -583,7 +583,7 @@ pub(crate) fn app_has_any_modal_dialog(app: &tauri::AppHandle) -> bool {
     }
     // Any window carrying a sheet (plugin dialogs parented to the main
     // window while the tool popup blurs). Reuses the per-window check.
-    app.webview_windows().values().any(|w| window_has_modal_dialog(w))
+    app.windows().values().any(window_has_modal_dialog)
 }
 
 #[cfg(test)]

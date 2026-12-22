@@ -324,7 +324,7 @@ pub async fn pet_panel_hide(
     restore_focus: Option<bool>,
 ) -> Result<(), AppError> {
     let panel = app
-        .get_webview_window(PET_PANEL_LABEL)
+        .get_window(PET_PANEL_LABEL)
         .ok_or_else(|| "pet-panel window not found".to_string())?;
     // A native modal dialog is attached (sheet) — the blur that invoked this
     // hide came FROM that dialog opening (tauri-plugin-dialog parents its

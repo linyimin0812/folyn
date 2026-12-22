@@ -91,7 +91,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Pin, PinOff, Square, Copy, ExternalLink, AppWindow } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { Window as NativeWindow } from '@tauri-apps/api/window';
 import { emit } from '@tauri-apps/api/event';
 import { PERSIST_KEYS_TRANSLATION, useTranslationStore } from '@/store/translationStore';
 import { isTauri } from '@/utils/platform';
@@ -218,23 +218,14 @@ export function ExtensionToolApp() {
     };
   }, []);
 
-  // Rust seeds this window's own payload before the document loads. It must
-  // never subscribe to opens, focus events or Escape for the shared panel.
-  const detached = (window as Window & {
-    __detachedExtensionTool?: ExtensionToolOpenPayload;
-  }).__detachedExtensionTool;
-  if (detached) {
-    return (
-      <div className="ext-tool-root is-detached">
-        <ToolContent tool={detached} onClose={() => void getCurrentWindow().close()} />
-      </div>
-    );
-  }
-  return <ToolPopup />;
-}
-
-function ToolPopup() {
-  const [tool, setTool] = useState<ExtensionToolOpenPayload | null>(null);
+  // A detach moves this exact webview. Keep ToolContent in the same React
+  // slot so removing the popup controls never remounts a page or iframe.
+  // History state only handles a later explicit reload of a detached window.
+  const restored = window.history.state?.detachedTool as
+    | { label: string; payload: ExtensionToolOpenPayload }
+    | undefined;
+  const [detachedLabel, setDetachedLabel] = useState<string | null>(restored?.label ?? null);
+  const [tool, setTool] = useState<ExtensionToolOpenPayload | null>(restored?.payload ?? null);
   // ponytail: grace window after an open — the surface's polite app
   // activation, the iframe's onLoad focus re-assert, and the extension
   // page's own autofocus all make the webview's focus churn right after
@@ -304,7 +295,7 @@ function ToolPopup() {
   const { t } = useTranslation();
 
   useEffect(() => {
-    if (!isTauri()) return undefined;
+    if (!isTauri() || detachedLabel) return undefined;
     let cancelled = false;
     let receivedPayload = false;
     // The tool payload arrives via Rust `webview.eval` — a DOM CustomEvent
@@ -361,10 +352,10 @@ function ToolPopup() {
      cancelled = true;
      window.removeEventListener('extension-tool-open', handler);
    };
-  }, [markOpened, exitFullscreen]);
+  }, [markOpened, exitFullscreen, detachedLabel]);
 
   const close = useCallback(async (restoreFocus = true) => {
-    if (!isTauri()) return false;
+    if (!isTauri() || detachedLabel) return;
     const pending = handoff.current;
     if (restoreFocus) handoff.current = null;
     // A pinned popup's global Escape hot key must not outlive the popup.
@@ -372,18 +363,16 @@ function ToolPopup() {
     // Leave true fullscreen first so the next open is a normal window and
     // no elevated (above-menu-bar) window survives the hide.
     await exitFullscreen();
-    if (!restoreFocus && handoff.current !== pending) return false;
+    if (!restoreFocus && handoff.current !== pending) return;
     try {
       await invoke('hide_extension_tool_window', {
         label: PANEL_LABEL,
         ...(!restoreFocus && { restoreFocus: false }),
       });
-      return true;
     } catch (err) {
       console.warn('[extension-tool] hide failed:', err);
-      return false;
     }
-  }, [exitFullscreen]);
+  }, [exitFullscreen, detachedLabel]);
 
   const togglePin = useCallback(() => {
     const next = !isPinnedRef.current;
@@ -397,7 +386,7 @@ function ToolPopup() {
   // becomes key there (focus:false, no set_focus path), so no blur fires
   // and the listener is inert — the window stays until closed.
   useEffect(() => {
-    if (!isTauri()) return undefined;
+    if (!isTauri() || detachedLabel) return undefined;
     let unBlur: (() => void) | undefined;
     let unFocus: (() => void) | undefined;
     let disposed = false;
@@ -434,6 +423,7 @@ function ToolPopup() {
         // just ended, or any re-focus): float back to the Dock level.
         // Idempotent when the level was never lowered.
         const unFocusLocal = await listen('tauri://focus', () => {
+          if (handoff.current) return;
           // Back in focus: DOM Escape handling owns the key again.
           setEscapeShortcut(false);
           // Never re-assert the Dock level while in TRUE fullscreen — the
@@ -456,19 +446,20 @@ function ToolPopup() {
       unFocus?.();
       setEscapeShortcut(false);
     };
-  }, [close, exitFullscreen]);
+  }, [close, exitFullscreen, detachedLabel]);
 
   // Global Escape from the pinned-but-unfocused hot key (registered on blur
   // above). Mirrors the DOM handler's dismiss path: true fullscreen leaves
   // fullscreen first, everything else closes the popup.
   useEffect(() => {
-    if (!isTauri()) return undefined;
+    if (!isTauri() || detachedLabel) return undefined;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     (async () => {
       try {
         const { listen } = await import('@tauri-apps/api/event');
         const un = await listen('extension-tool://escape', () => {
+          if (handoff.current) return;
           if (isFullscreenRef.current) {
             void exitFullscreen();
           } else {
@@ -485,14 +476,14 @@ function ToolPopup() {
       cancelled = true;
       unlisten?.();
     };
-  }, [close, exitFullscreen]);
+  }, [close, exitFullscreen, detachedLabel]);
 
   // Esc: two-step — in fullscreen the first Esc only leaves fullscreen (the
   // next one hides the popup), so a user never loses the popup because they
   // pressed Esc while it filled the screen.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !detachedLabel && !handoff.current) {
         if (isPageRef.current) {
           // A full-page extension has its own Esc interactions (menus,
           // dialogs, filters, inline editors). If the key was pressed inside
@@ -544,7 +535,7 @@ function ToolPopup() {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [close, exitFullscreen]);
+  }, [close, exitFullscreen, detachedLabel]);
 
   // ── Drag handle ──
   // Calls the custom `extension_tool_start_drag` command (NOT
@@ -602,30 +593,28 @@ function ToolPopup() {
     handoff.current = tool;
     setHandoffError(null);
     try {
+      if (target === 'detach') {
+        await exitFullscreen();
+        if (handoff.current !== tool) return;
+        const label = await invoke<string>('detach_extension_tool', { payload: tool });
+        setDetachedLabel(label);
+        window.history.replaceState({
+          ...window.history.state, detachedTool: { label, payload: tool },
+        }, '');
+        return;
+      }
       if (translation) {
-        // Deliver the latest keystroke before either destination hydrates.
+        // Only a main-app handoff crosses into a different JS realm.
         const state = useTranslationStore.getState();
         await emit('pet://settings-updated', Object.fromEntries(
           PERSIST_KEYS_TRANSLATION.map((key) => [key, state[key]]),
         ));
       }
       if (handoff.current !== tool) return;
-      if (target === 'detach') {
-        await exitFullscreen();
-        if (handoff.current !== tool) return;
-        await invoke('detach_extension_tool', { payload: tool });
-      } else if (!await openPopupInMain(tool.extensionId, mainPageId)) {
-        if (handoff.current === tool) setHandoffError(target);
-        return;
-      }
-      // A newer payload may already own the shared window.
+      const opened = await openPopupInMain(tool.extensionId, mainPageId);
       if (handoff.current !== tool) return;
-      const hidden = await close(false);
-      if (hidden && target === 'detach' && handoff.current === tool) {
-        setTool(null);
-        isPinnedRef.current = false;
-        setIsPinned(false);
-      }
+      if (opened) await close(false);
+      else setHandoffError(target);
     } catch (err) {
       if (handoff.current === tool) setHandoffError(target);
       console.warn('[extension-tool] Window handoff failed', err);
@@ -635,87 +624,96 @@ function ToolPopup() {
   };
 
   return (
-    <div className={`ext-tool-root${isFullscreen ? ' is-fullscreen' : ''}`}>
-      <div
-        className="ext-tool-titlebar"
-        onPointerDown={headerPointerDown}
-        onMouseEnter={titlebarEnter}
-        onMouseLeave={titlebarLeave}
-        role="banner"
-      >
-        {/* No title text (user request) — pet-panel titlebar layout:
-            controls only, right-aligned; the whole bar is the drag handle. */}
+    <div className={`ext-tool-root${detachedLabel ? ' is-detached' : isFullscreen ? ' is-fullscreen' : ''}`}>
+      {!detachedLabel && (
         <div
-          className="ext-tool-controls"
-          onPointerDown={suppressDrag}
+          className="ext-tool-titlebar"
+          onPointerDown={headerPointerDown}
+          onMouseEnter={titlebarEnter}
+          onMouseLeave={titlebarLeave}
+          role="banner"
         >
-          {handoffError && (
-            <span role="alert">
-              {handoffError === 'main' ? t('pet:extensionTool.mainFailed') : t('pet:extensionTool.detachFailed')}
-            </span>
-          )}
-          {tool && (
+          {/* No title text (user request) — pet-panel titlebar layout:
+              controls only, right-aligned; the whole bar is the drag handle. */}
+          <div
+            className="ext-tool-controls"
+            onPointerDown={suppressDrag}
+          >
+            {handoffError && (
+              <span role="alert">
+                {handoffError === 'main' ? t('pet:extensionTool.mainFailed') : t('pet:extensionTool.detachFailed')}
+              </span>
+            )}
+            {tool && (
+              <button
+                type="button"
+                className="ext-tool-ctrl"
+                aria-label={t('pet:extensionTool.detach')}
+                title={t('pet:extensionTool.detach')}
+                onClick={() => void openInWindow('detach')}
+              >
+                <AppWindow size={14} />
+              </button>
+            )}
+            {(translation || mainPageId) && (
+              <button
+                type="button"
+                className="ext-tool-ctrl"
+                aria-label={t('pet:extensionTool.openMain')}
+                title={translation ? t('pet:extensionTool.openMain') : t('pet:extensionTool.openSeparate')}
+                onClick={() => void openInWindow('main')}
+              >
+                <ExternalLink size={14} />
+              </button>
+            )}
             <button
               type="button"
-              className="ext-tool-ctrl"
-              aria-label={t('pet:extensionTool.detach')}
-              title={isBuiltinToolId(tool.extensionId) ? t('pet:extensionTool.detach') : t('pet:extensionTool.detachHint')}
-              onClick={() => void openInWindow('detach')}
+              className={`ext-tool-ctrl${isPinned ? ' is-active' : ''}`}
+              aria-label={isPinned ? '取消置顶' : '置顶'}
+              title={isPinned ? '取消置顶（点击外部时隐藏）' : '置顶（点击外部时保持显示）'}
+              aria-pressed={isPinned}
+              onClick={() => togglePin()}
             >
-              <AppWindow size={14} />
+              {isPinned ? <PinOff size={14} /> : <Pin size={14} />}
             </button>
-          )}
-          {(translation || mainPageId) && (
             <button
               type="button"
-              className="ext-tool-ctrl"
-              aria-label={t('pet:extensionTool.openMain')}
-              title={translation ? t('pet:extensionTool.openMain') : t('pet:extensionTool.openSeparate')}
-              onClick={() => void openInWindow('main')}
+              className={`ext-tool-ctrl${isFullscreen ? ' is-active' : ''}`}
+              aria-label={
+                isFullscreen
+                  ? t('pet:extensionTool.exitFullscreen')
+                  : t('pet:extensionTool.fullscreen')
+              }
+              title={
+                isFullscreen
+                  ? t('pet:extensionTool.exitFullscreen')
+                  : t('pet:extensionTool.fullscreen')
+              }
+              aria-pressed={isFullscreen}
+              onClick={() => void toggleFullscreen()}
             >
-              <ExternalLink size={14} />
+              {isFullscreen ? <Copy size={13} /> : <Square size={13} />}
             </button>
-          )}
-          <button
-            type="button"
-            className={`ext-tool-ctrl${isPinned ? ' is-active' : ''}`}
-            aria-label={isPinned ? '取消置顶' : '置顶'}
-            title={isPinned ? '取消置顶（点击外部时隐藏）' : '置顶（点击外部时保持显示）'}
-            aria-pressed={isPinned}
-            onClick={() => togglePin()}
-          >
-            {isPinned ? <PinOff size={14} /> : <Pin size={14} />}
-          </button>
-          <button
-            type="button"
-            className={`ext-tool-ctrl${isFullscreen ? ' is-active' : ''}`}
-            aria-label={
-              isFullscreen
-                ? t('pet:extensionTool.exitFullscreen')
-                : t('pet:extensionTool.fullscreen')
-            }
-            title={
-              isFullscreen
-                ? t('pet:extensionTool.exitFullscreen')
-                : t('pet:extensionTool.fullscreen')
-            }
-            aria-pressed={isFullscreen}
-            onClick={() => void toggleFullscreen()}
-          >
-            {isFullscreen ? <Copy size={13} /> : <Square size={13} />}
-          </button>
-          <button
-            type="button"
-            className="ext-tool-ctrl ext-tool-ctrl-close"
-            aria-label="关闭"
-            title="关闭"
-            onClick={() => { void close(); }}
-          >
-            <X size={14} />
-          </button>
+            <button
+              type="button"
+              className="ext-tool-ctrl ext-tool-ctrl-close"
+              aria-label="关闭"
+              title="关闭"
+              onClick={() => { void close(); }}
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
-      </div>
-      <ToolContent tool={tool} onClose={() => void close()} />
+      )}
+      <ToolContent
+        tool={tool}
+        onClose={() => {
+          // getCurrentWindow() still names the original panel after reparent.
+          if (detachedLabel) void NativeWindow.getByLabel(detachedLabel).then((win) => win?.close());
+          else void close();
+        }}
+      />
     </div>
   );
 }

@@ -268,27 +268,31 @@ by stripping the trailing numeric instance counter.
 
 - **Scope** — The tool popup title bar can detach a builtin, a sandbox tool
   or a trusted extension page. The pet search launcher remains unchanged.
-- **Command** — `detach_extension_tool({ payload })` returns success after
-  creating or focusing a decorated window. Only `extension-tool-panel` can
-  request it, with the exact cached `get_last_extension_tool` payload.
-- **Contract** — Each `detached-tool-*` label identifies one extension, kind
-  and tool/page ID. Both native open commands focus that window while it
-  exists. Otherwise they show the shared panel. The native window loads
-  `/#/extension-tool` with its own `window.__detachedExtensionTool` startup
-  payload and shares theme, settings and content hosts with the panel.
-  Closing destroys it. Disabling or uninstalling closes that extension's windows.
-- **Errors** — Reject stale payloads and creation failures. Keep the popup
-  usable for retry. Suppress blur during handoff and hide with
-  `restoreFocus: false` only if the same payload still owns the panel.
-- **Examples** — Detach translation, then open database in the popup.
-  Reopening translation focuses the native window. After closing it, the
-  next launch opens a popup. Flush translation edits before detaching.
-  Extension pages and iframes reload, so advise saving unsynced changes.
-- **Tests** — Cover duplicate clicks, late success, failed creation, fullscreen
-  exit, independent close, and isolation from panel opens, blur and Escape.
-- **Window lifecycle** — Keep dynamic windows as standard native windows.
-  Converting them to NSPanels at runtime can crash macOS. Reserve the
-  `extension-tool-*` prefix and its hide-on-close behavior for the panel.
+- **Command** — `detach_extension_tool({ payload })` returns a native window
+  label. It accepts only the current panel webview and its exact cached
+  payload. The native side serializes detach and open with `panel_transition`.
+- **Contract** — Use `WindowBuilder` to create a hidden decorated window,
+  then `Webview::reparent` to move the running view. Keep `ToolContent` in
+  its original React slot and remove only popup controls and listeners.
+  The webview keeps its label, so resolve native windows with `get_window`
+  and find the popup view through `panel.webviews()`. Create a fresh
+  auto-resizing child only when the next open finds the panel empty.
+  Close via the returned window label. Reopening focuses an existing
+  detached window. Closing, disabling or uninstalling destroys it.
+- **Placement** — On macOS, set MoveToActiveSpace and FullScreenAuxiliary
+  before first ordering. Temporarily attach the window to the visible
+  panel, release it and verify active Space membership before hiding the panel.
+- **Errors** — Reject stale requests. On a failed placement return the live
+  view to the original panel. Rust hides the source on success, so JS must
+  never issue a delayed hide against the reusable panel.
+- **Examples** — Detach a database query, open translation from the pet,
+  then return to the original tab with the unsaved query intact.
+- **Tests** — Assert the same input and iframe nodes survive detach, the
+  popup can retry after failure, and panel blur, Escape and later payloads
+  cannot dismiss or replace a detached view.
+- **Window lifecycle** — Opening a second WebviewWindow reloads the tool
+  and loses local state. Move the live view into an ordinary Window instead.
+  Never convert a dynamic window to an NSPanel at runtime.
 
 **Extension tool popup = a pet panel** (final architecture, 2026-09-18): the
 sandbox extension popup is the statically-declared `extension-tool-panel`

@@ -201,7 +201,7 @@ pub fn above_menu_bar_window_level() -> isize {
 /// Wrapped in `objc2::exception::catch` (worst case the level stays
 /// Floating, no abort). Returns true when the level/behavior were applied.
 pub fn convert_window_to_floating_panel(
-    window: &tauri::WebviewWindow,
+    window: &tauri::Window,
     order_front: bool,
 ) -> bool {
     use std::panic::AssertUnwindSafe;
@@ -279,7 +279,7 @@ pub fn prewarm_extension_tool_panel(app: &AppHandle) {
 /// TOP of `<input type="file">` runModal panels and dialog:* RPC sheets,
 /// blocking them). No-ops off-macOS. Restored by
 /// `restore_extension_tool_panel_level` / `surface_extension_tool_panel`.
-pub fn lower_extension_tool_panel_level(window: &tauri::WebviewWindow) {
+pub fn lower_extension_tool_panel_level(window: &tauri::Window) {
     #[cfg(target_os = "macos")]
     {
         use std::panic::AssertUnwindSafe;
@@ -321,7 +321,7 @@ pub fn lower_extension_tool_panel_level(window: &tauri::WebviewWindow) {
 /// dialog ends (the level was lowered by
 /// `lower_extension_tool_panel_level`), and from `surface_extension_tool_panel`
 /// on every (re)open so a reopen also self-heals a lowered level.
-pub fn restore_extension_tool_panel_level(window: &tauri::WebviewWindow) {
+pub fn restore_extension_tool_panel_level(window: &tauri::Window) {
     #[cfg(target_os = "macos")]
     {
         use std::panic::AssertUnwindSafe;
@@ -365,7 +365,7 @@ pub fn restore_extension_tool_panel_level(window: &tauri::WebviewWindow) {
     }
 }
 
-pub fn surface_extension_tool_panel(window: &tauri::WebviewWindow) -> bool {
+pub fn surface_extension_tool_panel(window: &tauri::Window) -> bool {
     use std::panic::AssertUnwindSafe;
     use tauri_nspanel::objc2::exception::catch;
     use tauri_nspanel::objc2::msg_send;

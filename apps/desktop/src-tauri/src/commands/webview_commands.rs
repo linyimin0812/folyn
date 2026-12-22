@@ -397,6 +397,8 @@ pub struct ExtensionToolWindowState {
     /// race where the webview's event listener is not yet attached when
     /// the open fires right after app launch).
     pub last_open: std::sync::Mutex<Option<serde_json::Value>>,
+    // Serialize popup delivery with moving its live view into a new window.
+    panel_transition: tokio::sync::Mutex<()>,
     /// Whether the popup has already been enlarged for a full-page extension
     /// open. One-shot per app session so a user-resized popup keeps its size;
     /// every open still recenters it.
@@ -414,6 +416,7 @@ impl ExtensionToolWindowState {
             simple_labels: std::sync::Mutex::new(std::collections::HashSet::new()),
             #[cfg(target_os = "macos")]
             saved_fullscreen: std::sync::Mutex::new(None),
+            panel_transition: tokio::sync::Mutex::new(()),
             last_open: std::sync::Mutex::new(None),
             page_sized: std::sync::Mutex::new(false),
             escape_hotkey: std::sync::Mutex::new(None),
@@ -590,10 +593,10 @@ fn collect_fingerprint_entries(dir: &std::path::Path, out: &mut Vec<(String, u64
 #[tauri::command]
 pub async fn extension_tool_match_pet_panel(app: tauri::AppHandle) -> Result<(), String> {
     let source = app
-        .get_webview_window("pet-panel")
+        .get_window("pet-panel")
         .ok_or_else(|| "pet-panel window not found".to_string())?;
     let target = app
-        .get_webview_window("extension-tool-panel")
+        .get_window("extension-tool-panel")
         .ok_or_else(|| "extension-tool-panel window not found".to_string())?;
 
     #[cfg(target_os = "macos")]
@@ -678,43 +681,48 @@ fn detached_tool_label(extension_id: &str, kind: &str, id: &str) -> String {
 // tool store. Disabling or removing a plugin must also close its pages.
 pub(crate) fn close_detached_tools(app: &tauri::AppHandle, extension_id: &str) {
     let prefix = detached_tool_prefix(extension_id);
-    for (label, window) in app.webview_windows() {
+    for (label, window) in app.windows() {
         if label.starts_with(&prefix) {
             let _ = window.close();
         }
     }
 }
 
-fn focus_detached_tool(app: &tauri::AppHandle, label: &str) -> Result<bool, String> {
-    let Some(window) = app.get_webview_window(label) else {
+async fn focus_detached_tool(app: &tauri::AppHandle, label: &str) -> Result<bool, String> {
+    let Some(window) = app.get_window(label) else {
         return Ok(false);
     };
     if window.is_minimized().map_err(|e| e.to_string())? {
         window.unminimize().map_err(|e| e.to_string())?;
     }
-    window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())?;
+    show_detached_tool(&window, None).await?;
     // A pet launch may have transferred a previous-app PID to the popup.
     // This launch won't show that popup, so don't restore it on a later close.
+    clear_tool_restore_target(app);
+    Ok(true)
+}
+
+fn clear_tool_restore_target(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<crate::commands::ExtensionToolFrontmostApp>() {
         if let Ok(mut pid) = state.0.lock() {
             *pid = None;
         }
     }
-    Ok(true)
 }
 
-/// Open a decorated window using only the payload already issued to the
-/// shared popup. A private initialization script survives reloads and never
-/// reads another tool's last_open. No runtime NSPanel conversion on macOS.
+/// Move the running view, including the iframe and JS heap. The original
+/// NSPanel stays alive and receives a fresh view on the next popup open.
 #[tauri::command]
 pub async fn detach_extension_tool(
     app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
+    webview: tauri::Webview,
     payload: serde_json::Value,
-) -> Result<(), String> {
-    if window.label() != "extension-tool-panel"
-        || get_last_extension_tool(app.clone()).await?.as_ref() != Some(&payload)
+) -> Result<String, String> {
+    let state = app.state::<ExtensionToolWindowState>();
+    let _transition = state.panel_transition.lock().await;
+    let panel = webview.window();
+    if panel.label() != "extension-tool-panel"
+        || state.last_open.lock().map_err(|e| e.to_string())?.as_ref() != Some(&payload)
     {
         return Err("Tool popup changed before detaching".into());
     }
@@ -727,34 +735,134 @@ pub async fn detach_extension_tool(
         ("tool", &payload["toolId"])
     };
     let label = detached_tool_label(extension_id, kind, id.as_str().ok_or("Missing tool id")?);
-    if focus_detached_tool(&app, &label)? {
-        return Ok(());
-    }
-
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let size = window
-        .inner_size()
-        .map_err(|e| e.to_string())?
-        .to_logical::<f64>(scale);
-    let position = window
+    let scale = panel.scale_factor().map_err(|e| e.to_string())?;
+    let size = panel.inner_size().map_err(|e| e.to_string())?;
+    let logical = size.to_logical::<f64>(scale);
+    let position = panel
         .outer_position()
         .map_err(|e| e.to_string())?
         .to_logical::<f64>(scale);
-    tauri::WebviewWindowBuilder::new(
-        &app,
-        label,
-        tauri::WebviewUrl::App("/#/extension-tool".into()),
-    )
-    .title(payload["title"].as_str().unwrap_or(extension_id))
-    .position(position.x, position.y)
-    // The native title bar replaces the popup's 36px .ext-tool-titlebar.
-    .inner_size(size.width, (size.height - 36.0).max(240.0))
-    .min_inner_size(280.0, 240.0)
-    .disable_drag_drop_handler()
-    .initialization_script(format!("window.__detachedExtensionTool = {payload};"))
-    .build()
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    // Build an empty, hidden native window. macOS needs its Space behavior
+    // configured before it can be shown without activating the editor.
+    let target = tauri::WindowBuilder::new(&app, &label)
+        .title(payload["title"].as_str().unwrap_or(extension_id))
+        .visible(false)
+        .focused(false)
+        .position(position.x, position.y)
+        .inner_size(logical.width, (logical.height - 36.0).max(240.0))
+        .min_inner_size(280.0, 240.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let moved = (|| -> tauri::Result<()> {
+        // Read before reparent: macOS can report the view's old size once
+        // it becomes the only view in the destination.
+        let bounds = target.inner_size()?;
+        webview.reparent(&target)?;
+        webview.set_bounds(tauri::Rect {
+            position: tauri::PhysicalPosition::new(0, 0).into(),
+            size: bounds.into(),
+        })?;
+        webview.set_auto_resize(true)?;
+        Ok(())
+    })();
+    let result = match moved {
+        Ok(()) => show_detached_tool(&target, Some(&panel)).await,
+        Err(err) => Err(err.to_string()),
+    };
+    // Hide the source before releasing panel_transition. A later JS hide
+    // could otherwise dismiss the next tool in the reused popup.
+    let result = result.and_then(|()| panel.hide().map_err(|e| e.to_string()));
+    if let Err(error) = result {
+        if webview.window().label() != panel.label() {
+            webview.reparent(&panel).map_err(|e| e.to_string())?;
+            let _ = webview.set_size(size);
+            let _ = webview.set_auto_resize(true);
+        }
+        let _ = target.destroy();
+        return Err(error);
+    }
+    let _ = webview.set_focus();
+    clear_extension_tool_escape_shortcut(&app);
+    clear_tool_restore_target(&app);
+    if let Ok(mut last) = state.last_open.lock() {
+        *last = None;
+    }
+    Ok(label)
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn show_detached_tool(
+    window: &tauri::Window,
+    _source: Option<&tauri::Window>,
+) -> Result<(), String> {
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+async fn show_detached_tool(
+    window: &tauri::Window,
+    source: Option<&tauri::Window>,
+) -> Result<(), String> {
+    use tauri_nspanel::objc2_app_kit::{
+        NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode,
+    };
+    let source = source.cloned();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let w = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = (|| -> Result<(), String> {
+                let ptr = w.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
+                let ns = unsafe { ptr.as_ref() }.ok_or("Missing native tool window")?;
+                let source = source
+                    .as_ref()
+                    .map(|panel| panel.ns_window().map_err(|e| e.to_string()))
+                    .transpose()?;
+                // Set this BEFORE the first order. Activating the app first
+                // can switch to the desktop containing the editor.
+                tauri_nspanel::objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
+                    if !ns
+                        .styleMask()
+                        .contains(tauri_nspanel::objc2_app_kit::NSWindowStyleMask::FullScreen)
+                    {
+                        ns.setCollectionBehavior(
+                            NSWindowCollectionBehavior::MoveToActiveSpace
+                                | NSWindowCollectionBehavior::FullScreenAuxiliary,
+                        );
+                    }
+                    if let Some(ptr) = source {
+                        // Use the live panel as the Space and screen anchor. AppKit
+                        // positions are in points even across mixed-DPI displays.
+                        // SAFETY: both window handles are held on the AppKit main thread.
+                        let panel = unsafe { (ptr as *const NSWindow).as_ref() }
+                            .ok_or("Missing source panel")?;
+                        let frame = panel.frame();
+                        ns.setFrameTopLeftPoint(tauri_nspanel::NSPoint {
+                            x: frame.origin.x,
+                            y: frame.origin.y + frame.size.height,
+                        });
+                        // Ordering once as a child puts the window on the visible
+                        // panel's Space. Release it before the panel hides.
+                        let level = ns.level();
+                        unsafe { panel.addChildWindow_ordered(ns, NSWindowOrderingMode::Above) };
+                        panel.removeChildWindow(ns);
+                        ns.setLevel(level);
+                    }
+                    ns.orderFrontRegardless();
+                    if source.is_some() && !ns.isOnActiveSpace() {
+                        return Err("Detached window did not reach the active desktop".to_string());
+                    }
+                    ns.makeKeyWindow();
+                    Ok(())
+                }))
+                .map_err(|_| "Could not show tool on the active desktop".to_string())?
+            })();
+            let _ = tx.send(result);
+        })
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())?
 }
 
 /// Send a payload to the shared `extension-tool-panel` popup and surface it
@@ -773,18 +881,38 @@ async fn surface_extension_tool_payload(
     payload: serde_json::Value,
 ) -> Result<String, String> {
     let label = "extension-tool-panel".to_string();
-    if let Some(w) = app.get_webview_window("extension-tool-panel") {
-        let js = format!(
-            "window.__extensionToolOpen = {}; window.dispatchEvent(new CustomEvent('extension-tool-open'));",
-            payload
-        );
-        let _ = w.eval(js.as_str());
-    }
-    // Cache for the host route's mount-time fetch (see
-    // `get_last_extension_tool`).
-    if let Some(state) = app.try_state::<ExtensionToolWindowState>() {
-        *state.last_open.lock().unwrap() = Some(payload);
-    }
+    let state = app.state::<ExtensionToolWindowState>();
+    let panel = app.get_window(&label).ok_or("Missing tool panel")?;
+    // The original webview label travels with its content after reparent.
+    // Always find the view by its current native parent.
+    let view = match panel.webviews().into_iter().next() {
+        Some(view) => view,
+        None => {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
+            let id = NEXT_VIEW.fetch_add(1, Ordering::Relaxed);
+            let builder = tauri::WebviewBuilder::new(
+                format!("pet-tool-view-{id}"),
+                tauri::WebviewUrl::App("/#/extension-tool".into()),
+            )
+            .transparent(true)
+            .disable_drag_drop_handler()
+            .auto_resize();
+            panel
+                .add_child(
+                    builder,
+                    tauri::LogicalPosition::new(0.0, 0.0),
+                    panel.inner_size().map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?
+        }
+    };
+    let js = format!(
+        "window.__extensionToolOpen = {}; window.dispatchEvent(new CustomEvent('extension-tool-open'));",
+        payload
+    );
+    *state.last_open.lock().map_err(|e| e.to_string())? = Some(payload);
+    view.eval(&js).map_err(|e| e.to_string())?;
     // Surface without app activation. The panel conversion at startup
     // already set level/behavior; re-asserting `orderFrontRegardless`
     // here is idempotent and covers the hidden→shown transition (the
@@ -809,8 +937,9 @@ async fn surface_extension_tool_payload(
     {
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if let Some(w) = app2.get_webview_window("extension-tool-panel") {
+            if let Some(w) = app2.get_window("extension-tool-panel") {
                 let _ = crate::pet_panel_macos::surface_extension_tool_panel(&w);
+                let _ = view.set_focus();
             }
         });
         // Re-assert WKWebView transparency on every open — the pet-panel's
@@ -833,9 +962,7 @@ async fn surface_extension_tool_payload(
         // — the Windows twin of the macOS "跳转" bug). Blur auto-hide / Esc
         // arm themselves once the user CLICKS the popup (Windows activates
         // a window on click; tao then emits focus/blur like macOS's panel).
-        if let Some(w) = app.get_webview_window("extension-tool-panel") {
-            let _ = w.show();
-        }
+        panel.show().map_err(|e| e.to_string())?;
     }
     Ok(label)
 }
@@ -869,8 +996,10 @@ pub async fn open_extension_tool_window(
     title: String,
     main_page_id: Option<String>,
 ) -> Result<String, String> {
+    let state = app.state::<ExtensionToolWindowState>();
+    let _transition = state.panel_transition.lock().await;
     let label = detached_tool_label(&extension_id, "tool", &tool_id);
-    if focus_detached_tool(&app, &label)? {
+    if focus_detached_tool(&app, &label).await? {
         return Ok(label);
     }
     let payload = serde_json::json!({
@@ -899,15 +1028,17 @@ pub async fn open_extension_page_window(
     page_id: String,
     title: String,
 ) -> Result<String, String> {
+    let state = app.state::<ExtensionToolWindowState>();
+    let _transition = state.panel_transition.lock().await;
     let label = detached_tool_label(&extension_id, "page", &page_id);
-    if focus_detached_tool(&app, &label)? {
+    if focus_detached_tool(&app, &label).await? {
         return Ok(label);
     }
     // Full-page extensions (database, subscriptions, 示例面板, …) need more room
     // than the 720×560 tool default. Enlarge once per session so a
     // user-resized popup keeps its size; center the window on its current
     // monitor on every open so a moved or reused popup always lands centered.
-    if let Some(w) = app.get_webview_window("extension-tool-panel") {
+    if let Some(w) = app.get_window("extension-tool-panel") {
         if !w.is_fullscreen().unwrap_or(false) {
             let monitor = w
                 .current_monitor()
@@ -1015,7 +1146,7 @@ pub async fn extension_tool_set_escape_shortcut(
 /// `extension_tool_lower_if_dialog` (pinned blur path — no hide there, but
 /// the same dialog must not be covered).
 fn extension_tool_lower_below_dialog_if_any(app: &tauri::AppHandle, label: &str) -> bool {
-    let Some(w) = app.get_webview_window(label) else {
+    let Some(w) = app.get_window(label) else {
         return false;
     };
     let modal = crate::commands::pet_common::window_has_modal_dialog(&w)
@@ -1047,7 +1178,7 @@ pub async fn extension_tool_lower_if_dialog(app: tauri::AppHandle, label: String
 /// the existing focus listener) floats the popup back afterwards.
 #[tauri::command]
 pub async fn extension_tool_lower_for_picker(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    let Some(w) = app.get_webview_window(&label) else {
+    let Some(w) = app.get_window(&label) else {
         return Ok(());
     };
     #[cfg(target_os = "macos")]
@@ -1096,7 +1227,7 @@ pub async fn hide_extension_tool_window(
 ) -> Result<(), String> {
     #[cfg(not(target_os = "macos"))]
     let _ = restore_focus;
-    let Some(w) = app.get_webview_window(&label) else {
+    let Some(w) = app.get_window(&label) else {
         return Ok(()); // already gone — nothing to hide
     };
     // Same guard as `pet_panel_hide`, but app-wide: a native modal dialog
@@ -1149,7 +1280,7 @@ pub async fn hide_extension_tool_window(
 
 #[tauri::command]
 pub async fn extension_tool_restore_level(app: tauri::AppHandle, label: String) -> Result<(), String> {
-    let Some(w) = app.get_webview_window(&label) else {
+    let Some(w) = app.get_window(&label) else {
         return Ok(());
     };
     // Re-assert the floating Dock level. The hide guard lowers the popup
@@ -1233,7 +1364,7 @@ fn extension_tool_fullscreen_on_main(
 
     let state = extension_tool_saved_state(app);
     let saved = state.as_ref().and_then(|s| s.saved_fullscreen());
-    let window = match app.get_webview_window(label) {
+    let window = match app.get_window(label) {
         Some(w) => w,
         // Exiting with no window left: nothing to restore, but the flag
         // must not wedge. A stale `Some` would make the NEXT enter a silent
@@ -1380,7 +1511,7 @@ pub fn exit_extension_tool_fullscreen(app: &tauri::AppHandle, label: &str) {
 /// custom commands bypass the ACL (only `core:*` plugin commands are gated).
 #[tauri::command]
 pub async fn extension_tool_set_fullscreen(
-    window: tauri::WebviewWindow,
+    window: tauri::Window,
     enabled: bool,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -1436,7 +1567,7 @@ pub async fn get_last_extension_tool(
 /// `drag_window`'s 0x15 branch.
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub fn extension_tool_start_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+pub fn extension_tool_start_drag(window: tauri::Window) -> Result<(), String> {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
 
@@ -1463,7 +1594,7 @@ pub fn extension_tool_start_drag(window: tauri::WebviewWindow) -> Result<(), Str
     let app = window.app_handle().clone();
     let _ = window.run_on_main_thread(move || unsafe {
         let Ok(ns_window) = app
-            .get_webview_window("extension-tool-panel")
+            .get_window("extension-tool-panel")
             .ok_or_else(|| "extension-tool-panel not found".to_string())
             .and_then(|w| w.ns_window().map_err(|e| e.to_string()))
         else {
@@ -1510,7 +1641,7 @@ pub fn extension_tool_start_drag(window: tauri::WebviewWindow) -> Result<(), Str
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
-pub fn extension_tool_start_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+pub fn extension_tool_start_drag(window: tauri::Window) -> Result<(), String> {
     // Windows/other: keep the standard path (tao's Win32 implementation
     // is synchronous-scoped and works from the IPC handler).
     let _ = window.start_dragging();

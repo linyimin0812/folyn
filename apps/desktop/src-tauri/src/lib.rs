@@ -355,7 +355,7 @@ pub fn run() {
             // separately.
             if id == "extension-tool-fullscreen" {
                 if let Some((label, win)) = app
-                    .webview_windows()
+                    .windows()
                     .iter()
                     .find(|(l, w)| l.starts_with("extension-tool-") && w.is_focused().unwrap_or(false))
                 {
@@ -508,7 +508,7 @@ pub fn run() {
                     let app = app.clone();
                     let label = label.to_string();
                     tauri::async_runtime::spawn(async move {
-                        if let Some(w) = app.get_webview_window(&label) {
+                        if let Some(w) = app.get_window(&label) {
                             window_utils::hide_fullscreen_window_directly(app, &label).await;
                             let _ = w.destroy();
                         }
@@ -597,7 +597,7 @@ pub fn run() {
                         // the windowed frame with the window already
                         // invisible, then hide it.
                         #[cfg(target_os = "macos")]
-                        if let Some(w) = app.get_webview_window(label) {
+                        if let Some(w) = app.get_window(label) {
                             window_utils::set_window_alpha(&w, 0.0);
                         }
                         let _ = window.set_simple_fullscreen(false);
@@ -606,7 +606,7 @@ pub fn run() {
                         // Restore opacity while hidden so the next show is
                         // never transparent.
                         #[cfg(target_os = "macos")]
-                        if let Some(w) = app.get_webview_window(label) {
+                        if let Some(w) = app.get_window(label) {
                             window_utils::set_window_alpha(&w, 1.0);
                         }
                     } else {

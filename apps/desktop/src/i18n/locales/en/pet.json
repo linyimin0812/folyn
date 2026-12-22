@@ -60,7 +60,6 @@
     "fullscreen": "Full screen",
     "exitFullscreen": "Exit full screen",
     "detach": "Open in a separate window",
-    "detachHint": "Open in a separate window. Save changes first, as the extension will reload.",
     "detachFailed": "Could not open a separate window",
     "openMain": "Open in main app",
     "openSeparate": "Open in main app. Save changes first. Unsaved content may not sync.",

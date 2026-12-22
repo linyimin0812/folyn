@@ -9,7 +9,7 @@ import { useTheme } from '@/hooks/useTheme';
 
 const closeNativeWindow = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow: () => ({ close: closeNativeWindow }),
+  Window: { getByLabel: async (label: string) => label === 'detached-tool-test' ? { close: closeNativeWindow } : null },
 }));
 
 // Spy on the settings fan-out WITHOUT losing its behavior: the shell must call
@@ -60,6 +60,7 @@ vi.mock('./ExtensionPageHost', () => ({
       data-page={pageId}
       data-title={title}
     >
+      <input aria-label="Query" />
       <button type="button" onClick={onClose}>关闭页面</button>
     </div>
   ),
@@ -715,14 +716,17 @@ describe('independent tool windows', () => {
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
+    window.history.replaceState(null, '');
   });
 
-  it('opens the exact page once, then hides the panel without stealing focus', async () => {
+  it('keeps the same live page and unsaved input while removing popup controls', async () => {
     seedToolPayload(page);
     const view = render(<ExtensionToolApp />);
     const button = view.getByRole('button', { name: detach });
-    expect(button.title).toContain('请先保存');
+    expect(button.title).toBe(detach);
+    const query = view.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(query, { target: { value: 'select 123' } });
+    vi.mocked(invoke).mockResolvedValueOnce('detached-tool-test');
     await act(async () => {
       fireEvent.pointerDown(button);
       fireEvent.click(button);
@@ -731,10 +735,10 @@ describe('independent tool windows', () => {
     expect(invoke).not.toHaveBeenCalledWith('extension_tool_start_drag');
     expect(invoke).toHaveBeenCalledWith('detach_extension_tool', { payload: page });
     expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'detach_extension_tool')).toHaveLength(1);
-    expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', {
-      label: 'extension-tool-panel', restoreFocus: false,
-    });
-    expect(view.container.querySelector('.extension-page-host')).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+    expect(view.getByRole('textbox')).toBe(query);
+    expect(query.value).toBe('select 123');
+    expect(view.queryByRole('banner')).toBeNull();
     expect(emit).not.toHaveBeenCalledWith('pet://menu-action', expect.anything());
   });
 
@@ -742,46 +746,48 @@ describe('independent tool windows', () => {
     seedToolPayload({ extensionId: 'demo', toolId: 'run', entry: 'index.html' });
     const view = render(<ExtensionToolApp />);
     const button = view.getByRole('button', { name: detach });
+    const frame = view.container.querySelector('iframe');
     vi.mocked(invoke).mockRejectedValueOnce(new Error('window creation failed'));
     fireEvent.click(button);
     expect((await view.findByRole('alert')).textContent).toContain('无法打开独立窗口');
     expect(view.container.querySelector('iframe')).toBeTruthy();
     expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+    vi.mocked(invoke).mockResolvedValueOnce('detached-tool-test');
     await act(async () => { fireEvent.click(button); });
-    expect(invoke).toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
+    expect(view.container.querySelector('iframe')).toBe(frame);
+    expect(view.queryByRole('banner')).toBeNull();
   });
 
   it('leaves popup fullscreen before sizing the detached window', async () => {
     seedToolPayload({ extensionId: 'builtin:inbox', toolId: 'inbox' });
     const view = render(<ExtensionToolApp />);
     await act(async () => { fireEvent.click(view.getByRole('button', { name: '全屏' })); });
-    vi.mocked(invoke).mockClear();
+    vi.mocked(invoke).mockClear().mockResolvedValueOnce(undefined).mockResolvedValueOnce('detached-tool-test');
     await act(async () => { fireEvent.click(view.getByRole('button', { name: detach })); });
     expect(vi.mocked(invoke).mock.calls[0]).toEqual(['extension_tool_set_fullscreen', { enabled: false }]);
     expect(vi.mocked(invoke).mock.calls[1][0]).toBe('detach_extension_tool');
   });
 
-  it('flushes translation edits and never hides a newer popup on late success', async () => {
-    useTranslationStore.setState({ input: 'last keystroke' });
+  it('keeps the live translation host through detach and subsequent popup opens', async () => {
     seedToolPayload({ extensionId: 'builtin:translation', toolId: 'translation' });
     const view = render(<ExtensionToolApp />);
-    let finish!: () => void;
-    vi.mocked(invoke).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-    fireEvent.click(view.getByRole('button', { name: detach }));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('detach_extension_tool', expect.anything()));
-    expect(emit).toHaveBeenCalledWith('pet://settings-updated', expect.objectContaining({ input: 'last keystroke' }));
-    await act(async () => {
+    const host = view.container.querySelector('.translation-tool-host');
+    expect(host).toBeTruthy();
+    vi.mocked(invoke).mockResolvedValueOnce('detached-tool-test');
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: detach })); });
+    act(() => {
       seedToolPayload(page);
       window.dispatchEvent(new CustomEvent('extension-tool-open'));
-      finish();
+      eventInternals.emitTo('tauri://blur');
+      fireEvent.keyDown(document, { key: 'Escape' });
     });
-    expect(view.container.querySelector('.extension-page-host')).toBeTruthy();
+    expect(view.container.querySelector('.translation-tool-host')).toBe(host);
     expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
-    useTranslationStore.setState({ input: '' });
+    expect(emit).not.toHaveBeenCalledWith('pet://settings-updated', expect.anything());
   });
 
   it('keeps detached content independent of the popup payload, blur and Escape', async () => {
-    vi.stubGlobal('__detachedExtensionTool', page);
+    window.history.replaceState({ detachedTool: { label: 'detached-tool-test', payload: page } }, '');
     seedToolPayload({ extensionId: 'builtin:inbox' });
     const view = render(<ExtensionToolApp />);
     await waitFor(() => expect(emit).toHaveBeenCalledWith('pet://settings-request', {}));
@@ -795,7 +801,7 @@ describe('independent tool windows', () => {
     expect(view.container.querySelector('.extension-page-host')?.getAttribute('data-page')).toBe(page.pageId);
     expect(closeNativeWindow).not.toHaveBeenCalled();
     fireEvent.click(view.getByRole('button', { name: '关闭页面' }));
-    expect(closeNativeWindow).toHaveBeenCalledOnce();
+    await waitFor(() => expect(closeNativeWindow).toHaveBeenCalledOnce());
     expect(invoke).not.toHaveBeenCalledWith('get_last_extension_tool');
     expect(invoke).not.toHaveBeenCalledWith('hide_extension_tool_window', expect.anything());
   });

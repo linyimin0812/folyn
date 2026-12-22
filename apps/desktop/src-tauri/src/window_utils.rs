@@ -18,7 +18,7 @@ use tauri::Manager;
 /// flips, then wait a grace period for the animation (typically ~300-600ms)
 /// to actually complete. Hard-capped so a wedged transition can't hang the
 /// close forever.
-async fn exit_fullscreen_and_wait(win: &tauri::WebviewWindow) {
+async fn exit_fullscreen_and_wait(win: &tauri::Window) {
     if !win.is_fullscreen().unwrap_or(false) {
         return;
     }
@@ -42,7 +42,7 @@ async fn exit_fullscreen_and_wait(win: &tauri::WebviewWindow) {
 ///
 /// Must run on the main thread (NSWindow API is main-thread-only).
 #[cfg(target_os = "macos")]
-pub(crate) fn set_window_alpha(win: &tauri::WebviewWindow, alpha: f64) {
+pub(crate) fn set_window_alpha(win: &tauri::Window, alpha: f64) {
     use objc::{msg_send, sel, sel_impl};
     use objc::runtime::Object;
     if let Ok(ns_window) = win.ns_window() {
@@ -57,7 +57,7 @@ pub(crate) fn set_window_alpha(win: &tauri::WebviewWindow, alpha: f64) {
 
 #[cfg(not(target_os = "macos"))]
 #[allow(dead_code)]
-pub(crate) fn set_window_alpha(_win: &tauri::WebviewWindow, _alpha: f64) {}
+pub(crate) fn set_window_alpha(_win: &tauri::Window, _alpha: f64) {}
 
 /// Make the window invisible on the main thread (setAlphaValue:0), waiting for
 /// it to apply before the caller starts the fullscreen exit so the transition
@@ -66,14 +66,14 @@ pub(crate) fn set_window_alpha(_win: &tauri::WebviewWindow, _alpha: f64) {}
 /// through the exit transition, which is the previous behavior.
 #[cfg(target_os = "macos")]
 async fn make_window_invisible(app: &tauri::AppHandle, label: &str) {
-    let Some(w) = app.get_webview_window(label) else {
+    let Some(w) = app.get_window(label) else {
         return;
     };
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let app2 = app.clone();
     let label2 = label.to_string();
     let _ = w.run_on_main_thread(move || {
-        if let Some(win) = app2.get_webview_window(&label2) {
+        if let Some(win) = app2.get_window(&label2) {
             set_window_alpha(&win, 0.0);
         }
         let _ = tx.send(());
@@ -96,7 +96,7 @@ async fn make_window_invisible(_app: &tauri::AppHandle, _label: &str) {}
 /// restore is left to `MainWindowFullscreenRestore` (see the app-level
 /// on_window_event Focused handler).
 pub(crate) async fn hide_fullscreen_window_directly(app: tauri::AppHandle, label: &str) {
-    let Some(w) = app.get_webview_window(label) else {
+    let Some(w) = app.get_window(label) else {
         return; // window gone, nothing to do
     };
     make_window_invisible(&app, label).await;
@@ -108,7 +108,7 @@ pub(crate) async fn hide_fullscreen_window_directly(app: tauri::AppHandle, label
         let app2 = app.clone();
         let label2 = label.to_string();
         let _ = w.run_on_main_thread(move || {
-            if let Some(win) = app2.get_webview_window(&label2) {
+            if let Some(win) = app2.get_window(&label2) {
                 set_window_alpha(&win, 1.0);
             }
         });

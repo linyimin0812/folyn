@@ -825,7 +825,8 @@ pub async fn pet_make_transparent(app: tauri::AppHandle, label: String) -> Resul
     use objc::{msg_send, sel, sel_impl};
 
     let window = app
-        .get_webview_window(&label)
+        .get_window(&label)
+        .and_then(|window| window.webviews().into_iter().next())
         .ok_or_else(|| format!("window '{}' not found", label))?;
 
     // `with_webview` schedules the closure onto the macOS main run loop and
@@ -929,7 +930,7 @@ pub async fn pet_make_transparent(app: tauri::AppHandle, label: String) -> Resul
     let app2 = app.clone();
     let label2 = label.clone();
     app.run_on_main_thread(move || {
-        let Some(window) = app2.get_webview_window(&label2) else {
+        let Some(window) = app2.get_window(&label2) else {
             return;
         };
         let Ok(hwnd_ptr) = window.hwnd() else { return; };

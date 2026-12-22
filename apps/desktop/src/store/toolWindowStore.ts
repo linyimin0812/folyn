@@ -103,8 +103,8 @@ export const useToolWindowStore = create<ToolWindowState>((set, get) => ({
       get().remove(label);
       return;
     }
-    const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
-    const existing = await WebviewWindow.getByLabel(label);
+    const { Window } = await import('@tauri-apps/api/window');
+    const existing = await Window.getByLabel(label);
     if (existing) {
       await existing.close().catch((err: unknown) => {
         console.warn(`[extension-host] failed to close tool window "${label}":`, err);
