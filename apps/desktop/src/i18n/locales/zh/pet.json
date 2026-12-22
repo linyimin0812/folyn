@@ -59,6 +59,9 @@
   "extensionTool": {
     "fullscreen": "全屏",
     "exitFullscreen": "退出全屏",
+    "detach": "在独立窗口中打开",
+    "detachHint": "在独立窗口中打开。扩展会重新加载，请先保存更改。",
+    "detachFailed": "无法打开独立窗口",
     "openMain": "在主应用中打开",
     "openSeparate": "在主应用中打开。请先保存更改，未保存的内容可能不会同步。",
     "mainFailed": "无法在主应用中打开"

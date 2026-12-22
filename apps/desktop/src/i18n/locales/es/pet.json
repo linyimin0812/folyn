@@ -59,6 +59,9 @@
   "extensionTool": {
     "fullscreen": "Pantalla completa",
     "exitFullscreen": "Salir de pantalla completa",
+    "detach": "Abrir en una ventana independiente",
+    "detachHint": "Abrir en una ventana independiente. Guarda los cambios antes de que se vuelva a cargar la extensión.",
+    "detachFailed": "No se pudo abrir una ventana independiente",
     "openMain": "Abrir en la app principal",
     "openSeparate": "Abrir en la app principal. Guarda los cambios antes de abrirla. Los cambios sin guardar podrían no sincronizarse.",
     "mainFailed": "No se pudo abrir en la app principal"

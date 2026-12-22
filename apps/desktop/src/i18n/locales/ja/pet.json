@@ -59,6 +59,9 @@
   "extensionTool": {
     "fullscreen": "全画面",
     "exitFullscreen": "全画面を終了",
+    "detach": "独立したウィンドウで開く",
+    "detachHint": "独立したウィンドウで開きます。拡張機能を再読み込みするため、先に変更を保存してください。",
+    "detachFailed": "独立したウィンドウを開けませんでした",
     "openMain": "メインアプリで開く",
     "openSeparate": "メインアプリで開きます。未保存の内容は同期されない場合があるため、先に保存してください。",
     "mainFailed": "メインアプリで開けませんでした"

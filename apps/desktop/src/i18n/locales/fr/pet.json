@@ -59,6 +59,9 @@
   "extensionTool": {
     "fullscreen": "Plein écran",
     "exitFullscreen": "Quitter le plein écran",
+    "detach": "Ouvrir dans une fenêtre séparée",
+    "detachHint": "Ouvrir dans une fenêtre séparée. Enregistrez vos modifications avant le rechargement de l’extension.",
+    "detachFailed": "Impossible d’ouvrir une fenêtre séparée",
     "openMain": "Ouvrir dans l’app principale",
     "openSeparate": "Ouvrir dans l’app principale. Enregistrez vos modifications pour éviter de perdre les changements non synchronisés.",
     "mainFailed": "Impossible d’ouvrir dans l’app principale"

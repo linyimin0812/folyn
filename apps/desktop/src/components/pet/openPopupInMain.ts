@@ -1,5 +1,4 @@
 import { emit, listen } from '@tauri-apps/api/event';
-import { PERSIST_KEYS_TRANSLATION, useTranslationStore } from '@/store/translationStore';
 import type { PetMenuActionPayload } from './PetContextMenu';
 
 interface MainResult {
@@ -18,13 +17,6 @@ export async function openPopupInMain(extensionId: string, pageId?: string): Pro
   });
   const timeout = window.setTimeout(() => resolve(false), 5000);
   try {
-    if (extensionId === 'builtin:translation') {
-      // Deliver the latest keystroke before the normal debounced broadcast.
-      const state = useTranslationStore.getState();
-      await emit('pet://settings-updated', Object.fromEntries(
-        PERSIST_KEYS_TRANSLATION.map((key) => [key, state[key]]),
-      ));
-    }
     await emit<PetMenuActionPayload>('pet://menu-action', {
       action: 'open-extension-tool', target: 'main', extensionId, pageId, requestId,
     });

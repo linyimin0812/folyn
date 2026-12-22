@@ -2,6 +2,9 @@
  * ExtensionToolApp — the extension popup, pet-panel style: sandboxed tool
  * windows, builtin tool hosts, and full-page extension pages.
  *
+ * Detached windows reuse the content and settings sync with native window
+ * controls. Only the shared popup mounts the panel lifecycle below.
+ *
  * Hosts the `extension-tool-panel` window (statically declared in
  * tauri.conf.json, converted to an NSPanel at setup — the same machinery as
  * the pet panels, which is why it floats over every app/Space like the pet
@@ -86,8 +89,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Pin, PinOff, Square, Copy, ExternalLink } from 'lucide-react';
+import { X, Pin, PinOff, Square, Copy, ExternalLink, AppWindow } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { emit } from '@tauri-apps/api/event';
+import { PERSIST_KEYS_TRANSLATION, useTranslationStore } from '@/store/translationStore';
 import { isTauri } from '@/utils/platform';
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
 import { useTheme } from '@/hooks/useTheme';
@@ -167,6 +173,67 @@ export function ExtensionToolApp() {
   // not live in the builtin hosts.
   useTheme();
 
+  // ── Cross-window settings sync ──
+  // This window is a separate JS realm with its own store instances, so
+  // `appearanceStore.theme` (and everything else the chrome/content reads)
+  // stays at its module-load default until the main window's
+  // `pet://settings-updated` broadcast arrives — and that broadcast alone is
+  // not enough: the startup one fires BEFORE this webview mounts (the popup
+  // opens on user action). Register the listener, then emit
+  // `pet://settings-request` and the main window's usePetHostBridge answers
+  // with the current merged blob. `hydrateAllStores` writes appearanceStore
+  // → `useTheme()` above re-runs → the chrome follows a live theme switch
+  // (the iframe branch included: the iframe keeps its own theme, but the
+  // window chrome stays consistent instead of going stale).
+  // `markSettingsHydrated` flips the persist gate so this window's own
+  // setters write through. Mirrors InboxToolHost / TranslationToolHost
+  // exactly (same channel, same discipline) — the builtin hosts keep their
+  // OTHER wiring but no longer duplicate this one.
+  useEffect(() => {
+    if (!isTauri()) return undefined;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      try {
+        const { listen, emit } = await import('@tauri-apps/api/event');
+        const un = await listen<Record<string, unknown>>(
+          'pet://settings-updated',
+          (event) => {
+            if (!event.payload) return;
+            hydrateAllStores(event.payload);
+            markSettingsHydrated();
+          },
+        );
+        if (disposed) un();
+        else unlisten = un;
+        // Skip the request if we already unmounted mid-await.
+        if (!disposed) await emit('pet://settings-request', {});
+      } catch (err) {
+        console.warn('[extension-tool] settings-updated listener failed:', err);
+      }
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // Rust seeds this window's own payload before the document loads. It must
+  // never subscribe to opens, focus events or Escape for the shared panel.
+  const detached = (window as Window & {
+    __detachedExtensionTool?: ExtensionToolOpenPayload;
+  }).__detachedExtensionTool;
+  if (detached) {
+    return (
+      <div className="ext-tool-root is-detached">
+        <ToolContent tool={detached} onClose={() => void getCurrentWindow().close()} />
+      </div>
+    );
+  }
+  return <ToolPopup />;
+}
+
+function ToolPopup() {
   const [tool, setTool] = useState<ExtensionToolOpenPayload | null>(null);
   // ponytail: grace window after an open — the surface's polite app
   // activation, the iframe's onLoad focus re-assert, and the extension
@@ -178,13 +245,13 @@ export function ExtensionToolApp() {
   // tool payload arrival (handler / pre-mount global / fetch fallback).
   const openedAtRef = useRef(0);
   const handoff = useRef<ExtensionToolOpenPayload | null>(null);
-  const [handoffError, setHandoffError] = useState(false);
+  const [handoffError, setHandoffError] = useState<'main' | 'detach' | null>(null);
   // Stamp the open time on every tool payload arrival — the blur listener
   // (below) reads this to skip blur events within OPEN_GRACE_MS.
   const markOpened = useCallback(() => {
     openedAtRef.current = Date.now();
     handoff.current = null;
-    setHandoffError(false);
+    setHandoffError(null);
   }, []);
 
   // True fullscreen (fills the CURRENT display, above the menu bar) — owned
@@ -235,51 +302,6 @@ export function ExtensionToolApp() {
   const isPinnedRef = useRef(false);
 
   const { t } = useTranslation();
-
-  // ── Cross-window settings sync ──
-  // This window is a separate JS realm with its own store instances, so
-  // `appearanceStore.theme` (and everything else the chrome/content reads)
-  // stays at its module-load default until the main window's
-  // `pet://settings-updated` broadcast arrives — and that broadcast alone is
-  // not enough: the startup one fires BEFORE this webview mounts (the popup
-  // opens on user action). Register the listener, then emit
-  // `pet://settings-request` and the main window's usePetHostBridge answers
-  // with the current merged blob. `hydrateAllStores` writes appearanceStore
-  // → `useTheme()` above re-runs → the chrome follows a live theme switch
-  // (the iframe branch included: the iframe keeps its own theme, but the
-  // window chrome stays consistent instead of going stale).
-  // `markSettingsHydrated` flips the persist gate so this window's own
-  // setters write through. Mirrors InboxToolHost / TranslationToolHost
-  // exactly (same channel, same discipline) — the builtin hosts keep their
-  // OTHER wiring but no longer duplicate this one.
-  useEffect(() => {
-    if (!isTauri()) return undefined;
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    (async () => {
-      try {
-        const { listen, emit } = await import('@tauri-apps/api/event');
-        const un = await listen<Record<string, unknown>>(
-          'pet://settings-updated',
-          (event) => {
-            if (!event.payload) return;
-            hydrateAllStores(event.payload);
-            markSettingsHydrated();
-          },
-        );
-        if (disposed) un();
-        else unlisten = un;
-        // Skip the request if we already unmounted mid-await.
-        if (!disposed) await emit('pet://settings-request', {});
-      } catch (err) {
-        console.warn('[extension-tool] settings-updated listener failed:', err);
-      }
-    })();
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
 
   useEffect(() => {
     if (!isTauri()) return undefined;
@@ -342,21 +364,25 @@ export function ExtensionToolApp() {
   }, [markOpened, exitFullscreen]);
 
   const close = useCallback(async (restoreFocus = true) => {
-    if (!isTauri()) return;
+    if (!isTauri()) return false;
+    const pending = handoff.current;
+    if (restoreFocus) handoff.current = null;
     // A pinned popup's global Escape hot key must not outlive the popup.
     setEscapeShortcut(false);
     // Leave true fullscreen first so the next open is a normal window and
     // no elevated (above-menu-bar) window survives the hide.
     await exitFullscreen();
-    if (restoreFocus) handoff.current = null;
-    await invoke('hide_extension_tool_window', {
-      label: PANEL_LABEL,
-      ...(!restoreFocus && { restoreFocus: false }),
-    }).catch(
-      (err: unknown) => {
-        console.warn('[extension-tool] hide failed:', err);
-      },
-    );
+    if (!restoreFocus && handoff.current !== pending) return false;
+    try {
+      await invoke('hide_extension_tool_window', {
+        label: PANEL_LABEL,
+        ...(!restoreFocus && { restoreFocus: false }),
+      });
+      return true;
+    } catch (err) {
+      console.warn('[extension-tool] hide failed:', err);
+      return false;
+    }
   }, [exitFullscreen]);
 
   const togglePin = useCallback(() => {
@@ -380,8 +406,7 @@ export function ExtensionToolApp() {
         const { listen } = await import('@tauri-apps/api/event');
         const target = { target: { kind: 'Window' as const, label: PANEL_LABEL } };
        const un = await listen('tauri://blur', () => {
-          // Focusing the main window is part of the handoff. Only its
-          // confirmation may hide this popup, without restoring another app.
+          // Either destination can focus before the handoff completes.
           if (handoff.current) return;
           // Skip blur events within the grace window after an open —
           // the surface's polite app activation + the iframe's onLoad
@@ -569,36 +594,45 @@ export function ExtensionToolApp() {
     void invoke('pet_set_cursor', { kind: 'arrow' }).catch(() => {});
   }, []);
 
-  // Same URL shape as the main-window sandbox loader
-  // (sandboxLoader.ts) — extensionAssetUrl picks the WebView2
-  // `http://folyn-extension.localhost` form on Windows (the raw scheme://
-  // URL is an external protocol there and the sandboxed iframe navigation
-  // gets blocked). Only third-party tools load an iframe — the builtin
-  // popups (translation, inbox) render React content (TranslationToolHost /
-  // InboxToolHost), so src stays undefined there.
   const pagePayload = isPagePayload(tool) ? tool : null;
   const mainPageId = pagePayload?.pageId ?? tool?.mainPageId;
   const translation = tool?.extensionId === 'builtin:translation';
-  const openMain = async () => {
+  const openInWindow = async (target: 'main' | 'detach') => {
     if (!tool || handoff.current) return;
     handoff.current = tool;
-    setHandoffError(false);
+    setHandoffError(null);
     try {
-      const opened = await openPopupInMain(tool.extensionId, mainPageId);
+      if (translation) {
+        // Deliver the latest keystroke before either destination hydrates.
+        const state = useTranslationStore.getState();
+        await emit('pet://settings-updated', Object.fromEntries(
+          PERSIST_KEYS_TRANSLATION.map((key) => [key, state[key]]),
+        ));
+      }
+      if (handoff.current !== tool) return;
+      if (target === 'detach') {
+        await exitFullscreen();
+        if (handoff.current !== tool) return;
+        await invoke('detach_extension_tool', { payload: tool });
+      } else if (!await openPopupInMain(tool.extensionId, mainPageId)) {
+        if (handoff.current === tool) setHandoffError(target);
+        return;
+      }
       // A newer payload may already own the shared window.
       if (handoff.current !== tool) return;
-      if (opened) await close(false);
-      else setHandoffError(true);
+      const hidden = await close(false);
+      if (hidden && target === 'detach' && handoff.current === tool) {
+        setTool(null);
+        isPinnedRef.current = false;
+        setIsPinned(false);
+      }
     } catch (err) {
-      if (handoff.current === tool) setHandoffError(true);
-      console.warn('[extension-tool] Main window handoff failed', err);
+      if (handoff.current === tool) setHandoffError(target);
+      console.warn('[extension-tool] Window handoff failed', err);
     } finally {
       if (handoff.current === tool) handoff.current = null;
     }
   };
-  const iframeSrc = tool && !pagePayload && !isBuiltinToolId(tool.extensionId) && tool.entry
-    ? extensionAssetUrl(tool.extensionId, tool.entry)
-    : undefined;
 
   return (
     <div className={`ext-tool-root${isFullscreen ? ' is-fullscreen' : ''}`}>
@@ -615,14 +649,29 @@ export function ExtensionToolApp() {
           className="ext-tool-controls"
           onPointerDown={suppressDrag}
         >
-          {handoffError && <span role="alert">{t('pet:extensionTool.mainFailed')}</span>}
+          {handoffError && (
+            <span role="alert">
+              {handoffError === 'main' ? t('pet:extensionTool.mainFailed') : t('pet:extensionTool.detachFailed')}
+            </span>
+          )}
+          {tool && (
+            <button
+              type="button"
+              className="ext-tool-ctrl"
+              aria-label={t('pet:extensionTool.detach')}
+              title={isBuiltinToolId(tool.extensionId) ? t('pet:extensionTool.detach') : t('pet:extensionTool.detachHint')}
+              onClick={() => void openInWindow('detach')}
+            >
+              <AppWindow size={14} />
+            </button>
+          )}
           {(translation || mainPageId) && (
             <button
               type="button"
               className="ext-tool-ctrl"
               aria-label={t('pet:extensionTool.openMain')}
               title={translation ? t('pet:extensionTool.openMain') : t('pet:extensionTool.openSeparate')}
-              onClick={() => void openMain()}
+              onClick={() => void openInWindow('main')}
             >
               <ExternalLink size={14} />
             </button>
@@ -666,40 +715,59 @@ export function ExtensionToolApp() {
           </button>
         </div>
       </div>
-      {pagePayload ? (
-        <ExtensionPageHost
-          key={`${pagePayload.extensionId}:${pagePayload.pageId}`}
-          extensionId={pagePayload.extensionId}
-          pageId={pagePayload.pageId}
-          title={pagePayload.title ?? pagePayload.extensionId}
-          onClose={() => { void close(); }}
-        />
-      ) : tool?.extensionId === 'builtin:translation' ? (
-        <TranslationToolHost />
-      ) : tool?.extensionId === 'builtin:inbox' ? (
-        <InboxToolHost />
-      ) : iframeSrc ? (
-        <iframe
-          key={`${iframeSrc}#${tool?.fingerprint ?? ''}`}
-          src={iframeSrc}
-          title={tool?.title ?? 'Extension tool'}
-          sandbox="allow-scripts"
-          className="ext-tool-iframe"
-          onLoad={() => {
-            // The iframe's document (extension page, often with autofocus
-            // or a focus() call of its own) steals the WKWebView's focused
-            // DOCUMENT on load — keydown events then route into the iframe
-            // realm, and this window's Esc keydown listener never fires.
-            // Re-assert the OUTER document's focus right after the iframe
-            // settles so Esc works from the start.
-            window.focus();
-          }}
-        />
-      ) : (
-        <div className="ext-tool-empty">
-          Waiting for a tool…
-        </div>
-      )}
+      <ToolContent tool={tool} onClose={() => void close()} />
+    </div>
+  );
+}
+
+function ToolContent({ tool, onClose }: {
+  tool: ExtensionToolOpenPayload | null;
+  onClose: () => void;
+}) {
+  const pagePayload = isPagePayload(tool) ? tool : null;
+  // Same URL shape as the main-window sandbox loader
+  // (sandboxLoader.ts) — extensionAssetUrl picks the WebView2
+  // `http://folyn-extension.localhost` form on Windows (the raw scheme://
+  // URL is an external protocol there and the sandboxed iframe navigation
+  // gets blocked). Only third-party tools load an iframe — the builtin
+  // popups (translation, inbox) render React content (TranslationToolHost /
+  // InboxToolHost), so src stays undefined there.
+  const iframeSrc = tool && !pagePayload && !isBuiltinToolId(tool.extensionId) && tool.entry
+    ? extensionAssetUrl(tool.extensionId, tool.entry)
+    : undefined;
+
+  return pagePayload ? (
+    <ExtensionPageHost
+      key={`${pagePayload.extensionId}:${pagePayload.pageId}`}
+      extensionId={pagePayload.extensionId}
+      pageId={pagePayload.pageId}
+      title={pagePayload.title ?? pagePayload.extensionId}
+      onClose={onClose}
+    />
+  ) : tool?.extensionId === 'builtin:translation' ? (
+    <TranslationToolHost />
+  ) : tool?.extensionId === 'builtin:inbox' ? (
+    <InboxToolHost />
+  ) : iframeSrc ? (
+    <iframe
+      key={`${iframeSrc}#${tool?.fingerprint ?? ''}`}
+      src={iframeSrc}
+      title={tool?.title ?? 'Extension tool'}
+      sandbox="allow-scripts"
+      className="ext-tool-iframe"
+      onLoad={() => {
+        // The iframe's document (extension page, often with autofocus
+        // or a focus() call of its own) steals the WKWebView's focused
+        // DOCUMENT on load — keydown events then route into the iframe
+        // realm, and this window's Esc keydown listener never fires.
+        // Re-assert the OUTER document's focus right after the iframe
+        // settles so Esc works from the start.
+        window.focus();
+      }}
+    />
+  ) : (
+    <div className="ext-tool-empty">
+      Waiting for a tool…
     </div>
   );
 }

@@ -1659,6 +1659,7 @@ html.is-extension-tool-window .ext-tool-root {
 /* True fullscreen: the frame fills the whole screen, so the popup's radius /
  * border would expose transparent corners (the desktop showing through)
  * instead of reading as "this is the screen". */
+html.is-extension-tool-window .ext-tool-root.is-detached,
 html.is-extension-tool-window .ext-tool-root.is-fullscreen {
   border-radius: 0;
   border: none;

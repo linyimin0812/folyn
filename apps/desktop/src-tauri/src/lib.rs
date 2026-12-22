@@ -500,6 +500,22 @@ pub fn run() {
                     return;
                 }
 
+                // Detached tools are ordinary native windows. Let close destroy
+                // them, after dismissing a native fullscreen Space on macOS.
+                #[cfg(target_os = "macos")]
+                if label.starts_with("detached-tool-") && window.is_fullscreen().unwrap_or(false) {
+                    api.prevent_close();
+                    let app = app.clone();
+                    let label = label.to_string();
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(w) = app.get_webview_window(&label) {
+                            window_utils::hide_fullscreen_window_directly(app, &label).await;
+                            let _ = w.destroy();
+                        }
+                    });
+                    return;
+                }
+
                 // Extension tool windows (multi-instance WebviewWindows opened
                 // by the extension host, see store/toolWindowStore.ts). Two
                 // fullscreen modes, each with its own teardown:
@@ -800,6 +816,7 @@ pub fn run() {
             commands::create_webview,
             commands::open_extension_tool_window,
             commands::open_extension_page_window,
+            commands::detach_extension_tool,
             commands::extension_tool_adopt_frontmost,
             commands::extension_tool_match_pet_panel,
             commands::hide_extension_tool_window,

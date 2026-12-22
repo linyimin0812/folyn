@@ -36,6 +36,7 @@ pub async fn uninstall_extension(app: tauri::AppHandle, id: String) -> Result<()
     let records = read_extensions_json(&dir)?;
     let records = remove_record(records, &id);
     write_extensions_json(&dir, &records)?;
+    crate::commands::close_detached_tools(&app, &id);
 
     app.emit(
         "extension://uninstalled",
@@ -125,6 +126,9 @@ pub async fn set_extension_enabled(
     entry.enabled = enabled;
     let updated = entry.clone();
     write_extensions_json(&dir, &records)?;
+    if !enabled {
+        crate::commands::close_detached_tools(&app, &id);
+    }
 
     app.emit("extension://state-changed", &updated)
         .map_err(|e| e.to_string())?;

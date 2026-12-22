@@ -264,15 +264,31 @@ it on the next open of the same tool (Native drops `alwaysOnTop` first — macOS
 fullscreen on always-on-top windows — while Simple keeps it). The key is derived from the label
 by stripping the trailing numeric instance counter.
 
-**Singleton per tool** (extension tool windows): `open_extension_tool_window`
-(`commands/webview_commands.rs`) is one-window-per-`<extension>/<tool>`, NOT
-multi-instance. Before minting a label it scans `app.webview_windows()` for an
-existing window whose counter-less `tool_key` matches
-`extension-tool-<extension>-<tool>`; if found it re-surfaces it and returns its
-label instead of creating a second window. Repeated invocations of the same
-"Open: <tool>" command therefore re-show the existing popup, never stack
-duplicates. The global `COUNTER` now only disambiguates the (single) label each
-tool gets on first open.
+**Independent tool windows**
+
+- **Scope** — The tool popup title bar can detach a builtin, a sandbox tool
+  or a trusted extension page. The pet search launcher remains unchanged.
+- **Command** — `detach_extension_tool({ payload })` returns success after
+  creating or focusing a decorated window. Only `extension-tool-panel` can
+  request it, with the exact cached `get_last_extension_tool` payload.
+- **Contract** — Each `detached-tool-*` label identifies one extension, kind
+  and tool/page ID. Both native open commands focus that window while it
+  exists. Otherwise they show the shared panel. The native window loads
+  `/#/extension-tool` with its own `window.__detachedExtensionTool` startup
+  payload and shares theme, settings and content hosts with the panel.
+  Closing destroys it. Disabling or uninstalling closes that extension's windows.
+- **Errors** — Reject stale payloads and creation failures. Keep the popup
+  usable for retry. Suppress blur during handoff and hide with
+  `restoreFocus: false` only if the same payload still owns the panel.
+- **Examples** — Detach translation, then open database in the popup.
+  Reopening translation focuses the native window. After closing it, the
+  next launch opens a popup. Flush translation edits before detaching.
+  Extension pages and iframes reload, so advise saving unsynced changes.
+- **Tests** — Cover duplicate clicks, late success, failed creation, fullscreen
+  exit, independent close, and isolation from panel opens, blur and Escape.
+- **Window lifecycle** — Keep dynamic windows as standard native windows.
+  Converting them to NSPanels at runtime can crash macOS. Reserve the
+  `extension-tool-*` prefix and its hide-on-close behavior for the panel.
 
 **Extension tool popup = a pet panel** (final architecture, 2026-09-18): the
 sandbox extension popup is the statically-declared `extension-tool-panel`

@@ -661,6 +661,102 @@ pub async fn extension_tool_match_pet_panel(app: tauri::AppHandle) -> Result<(),
     }
 }
 
+// Keep ordinary windows outside the extension-tool-* panel close/hotkey
+// handlers. ':' is allowed in labels and cannot appear in URL-safe base64.
+fn detached_tool_prefix(extension_id: &str) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    format!("detached-tool-{}:", URL_SAFE_NO_PAD.encode(extension_id))
+}
+
+fn detached_tool_label(extension_id: &str, kind: &str, id: &str) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    let prefix = detached_tool_prefix(extension_id);
+    format!("{prefix}{kind}:{}", URL_SAFE_NO_PAD.encode(id))
+}
+
+// Detached windows are created by the popup, outside the main window's
+// tool store. Disabling or removing a plugin must also close its pages.
+pub(crate) fn close_detached_tools(app: &tauri::AppHandle, extension_id: &str) {
+    let prefix = detached_tool_prefix(extension_id);
+    for (label, window) in app.webview_windows() {
+        if label.starts_with(&prefix) {
+            let _ = window.close();
+        }
+    }
+}
+
+fn focus_detached_tool(app: &tauri::AppHandle, label: &str) -> Result<bool, String> {
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(false);
+    };
+    if window.is_minimized().map_err(|e| e.to_string())? {
+        window.unminimize().map_err(|e| e.to_string())?;
+    }
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())?;
+    // A pet launch may have transferred a previous-app PID to the popup.
+    // This launch won't show that popup, so don't restore it on a later close.
+    if let Some(state) = app.try_state::<crate::commands::ExtensionToolFrontmostApp>() {
+        if let Ok(mut pid) = state.0.lock() {
+            *pid = None;
+        }
+    }
+    Ok(true)
+}
+
+/// Open a decorated window using only the payload already issued to the
+/// shared popup. A private initialization script survives reloads and never
+/// reads another tool's last_open. No runtime NSPanel conversion on macOS.
+#[tauri::command]
+pub async fn detach_extension_tool(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    if window.label() != "extension-tool-panel"
+        || get_last_extension_tool(app.clone()).await?.as_ref() != Some(&payload)
+    {
+        return Err("Tool popup changed before detaching".into());
+    }
+    let extension_id = payload["extensionId"]
+        .as_str()
+        .ok_or("Missing extension id")?;
+    let (kind, id) = if payload["kind"] == "page" {
+        ("page", &payload["pageId"])
+    } else {
+        ("tool", &payload["toolId"])
+    };
+    let label = detached_tool_label(extension_id, kind, id.as_str().ok_or("Missing tool id")?);
+    if focus_detached_tool(&app, &label)? {
+        return Ok(());
+    }
+
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let size = window
+        .inner_size()
+        .map_err(|e| e.to_string())?
+        .to_logical::<f64>(scale);
+    let position = window
+        .outer_position()
+        .map_err(|e| e.to_string())?
+        .to_logical::<f64>(scale);
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        label,
+        tauri::WebviewUrl::App("/#/extension-tool".into()),
+    )
+    .title(payload["title"].as_str().unwrap_or(extension_id))
+    .position(position.x, position.y)
+    // The native title bar replaces the popup's 36px .ext-tool-titlebar.
+    .inner_size(size.width, (size.height - 36.0).max(240.0))
+    .min_inner_size(280.0, 240.0)
+    .disable_drag_drop_handler()
+    .initialization_script(format!("window.__detachedExtensionTool = {payload};"))
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Send a payload to the shared `extension-tool-panel` popup and surface it
 /// WITHOUT activating Folyn — the pet-panel machinery ("桌宠弹窗同款").
 ///
@@ -763,7 +859,7 @@ async fn surface_extension_tool_payload(
 ///      already `nonactivating`, so `orderFrontRegardless` suffices; other
 ///      platforms: `show()` only — never `set_focus()`).
 /// The window is never destroyed: close → `hide_extension_tool_window`,
-/// reopen → this command. Returns the window label (constant).
+/// reopen → this command. An already detached tool keeps its native window.
 #[tauri::command]
 pub async fn open_extension_tool_window(
     app: tauri::AppHandle,
@@ -773,6 +869,10 @@ pub async fn open_extension_tool_window(
     title: String,
     main_page_id: Option<String>,
 ) -> Result<String, String> {
+    let label = detached_tool_label(&extension_id, "tool", &tool_id);
+    if focus_detached_tool(&app, &label)? {
+        return Ok(label);
+    }
     let payload = serde_json::json!({
         "extensionId": extension_id,
         "toolId": tool_id,
@@ -799,6 +899,10 @@ pub async fn open_extension_page_window(
     page_id: String,
     title: String,
 ) -> Result<String, String> {
+    let label = detached_tool_label(&extension_id, "page", &page_id);
+    if focus_detached_tool(&app, &label)? {
+        return Ok(label);
+    }
     // Full-page extensions (database, subscriptions, 示例面板, …) need more room
     // than the 720×560 tool default. Enlarge once per session so a
     // user-resized popup keeps its size; center the window on its current

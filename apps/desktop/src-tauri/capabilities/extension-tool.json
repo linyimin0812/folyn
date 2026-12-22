@@ -2,10 +2,11 @@
   "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/v2/tooling/cli/schema.json",
   "identifier": "extension-tool",
   "description": "Capabilities for the extension-tool popup (pet-panel machinery: floats over every app/Space). Needs window drag/maximize/hide (pet-panel-style titlebar with pin/fullscreen/close buttons), focus events for the unpinned blur-auto-hide, the extension-tool lifecycle commands, and the opener plugin for external links in the built-in translation popup. The popup also hosts full-page trusted extension popups (pet search/bubble → page-contributing extensions like the database page and 示例面板): that realm hydrates the extension host (reads installed manifests under $HOME/.folyn/extensions), hydrates storage-backed stores, and lets page extensions use their declared host capabilities (native save dialogs + writing the chosen path, storage writes, clipboard, local repos and kubeconfigs via the unrestricted fs scope — same parity as trusted extensions in the main window; sandbox tool iframes stay RPC-only). The built-in translation popup persists its prefs (~/.folyn/storage/translation.json) directly through the storage fs grant; cross-realm sync still flows through pet://settings-updated broadcasts and the main window's quit-time flush remains the safety net.",
-  "windows": ["extension-tool-panel"],
+  "windows": ["extension-tool-panel", "detached-tool-*"],
   "permissions": [
     "core:default",
     "core:window:allow-hide",
+    "core:window:allow-close",
     "core:window:allow-outer-position",
     "core:window:allow-start-dragging",
     "core:window:allow-maximize",
