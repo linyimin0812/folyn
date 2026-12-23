@@ -67,12 +67,6 @@ export const VIEW_MODE_ICONS: Record<ViewMode, React.ReactNode> = {
       <circle cx="8" cy="8" r="2" />
     </svg>
   ),
-  visual: (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
-      <path d="M11.5 1.5l3 3-9 9H2.5v-3l9-9z" />
-      <line x1="9" y1="4" x2="12" y2="7" />
-    </svg>
-  ),
   source: (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4.75 4.5 1.5 8l3.25 3.5M11.25 4.5 14.5 8l-3.25 3.5" />
