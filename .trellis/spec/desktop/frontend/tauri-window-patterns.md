@@ -1112,6 +1112,13 @@ area rect and the scale factor.
   width × the compact height (`resolvePanelOpenFrame()`). Tool popups —
   translation, inbox — open in the separate `extension-tool-panel` window, so
   the panel never grows into a second mode.
+- **Folyn in pet search** — the native catalog excludes Folyn. For a nonempty,
+  case-insensitive prefix of Folyn, show the running host first in Applications
+  even while the scan is pending. Click and Enter emit `pet://menu-action` with
+  `{ action: 'show-main' }` and dismiss the panel. The host has no application
+  path and never enters `pet_open_app` or application recents. When the scan
+  completes, keep the host at index zero and shift any selection below it by
+  the number of newly inserted apps.
 - **Application recents** — the `pet-panel` window shares one catalog between search
   and recent tiles. On startup with saved application ids, call `pet_list_apps`
   before resolving tiles. The returned `{ name, path }[]` also populates the native

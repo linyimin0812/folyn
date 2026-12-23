@@ -7,6 +7,7 @@
 // Rendered in the panel body while the query is non-empty.
 //
 // Cross-window routing (the panel is a separate JS realm):
+//  - Folyn → `pet://menu-action { action:'show-main' }` on the running host.
 //  - File → `pet://bubble-action { type:'navigate', target:{ kind:'file' } }`
 //    (the main window's existing jump router opens it — same as PetInbox).
 //  - External file → `pet://bubble-action { target:{ kind:'external-path' } }`
@@ -49,6 +50,10 @@ import { emitNavigateExternalPath } from './PetPathSearchResults';
 /** Max results per group — bounds DOM size for large vaults. */
 const MAX_PER_GROUP = 20;
 
+// The native catalog excludes Folyn. Show the running host even during a scan.
+const FOLYN_HOST = { kind: 'host', name: 'Folyn' } as const;
+type AppHit = typeof FOLYN_HOST | ({ kind: 'app' } & PetApplication);
+
 /** Case-insensitive substring match against a list of candidate strings. */
 function matches(query: string, ...candidates: (string | undefined)[]): boolean {
   const q = query.toLowerCase();
@@ -82,7 +87,7 @@ export interface PetPanelSearchResultsHandle {
  *  → external files). index maps 1:1 onto the DOM buttons
  *  (`data-search-index`), so ArrowUp/ArrowDown/Enter can drive the UI. */
 type SearchItem =
-  | { kind: 'app'; path: string }
+  | AppHit
   | { kind: 'file'; path: string }
   | { kind: 'external-file'; path: string }
   | { kind: 'command'; commandId: string }
@@ -163,11 +168,14 @@ export const PetPanelSearchResults = forwardRef<
   const isExtMode = q.startsWith('/');
   const navigated = useRef(false);
 
-  const appHits = isExtMode ? [] : apps
+  const showHost = !!q && FOLYN_HOST.name.toLowerCase().startsWith(q.toLowerCase());
+  const installedHits = isExtMode ? [] : apps
     .filter((app) => matches(q, app.name, app.path.split(/[\\/]/).pop()?.replace(/\.(app|lnk)$/i, '')))
     .sort((a, b) => Number(b.name.toLowerCase().startsWith(q.toLowerCase()))
       - Number(a.name.toLowerCase().startsWith(q.toLowerCase())))
-    .slice(0, MAX_PER_GROUP);
+    .slice(0, MAX_PER_GROUP - Number(showHost))
+    .map((app): AppHit => ({ ...app, kind: 'app' }));
+  const appHits = showHost ? [FOLYN_HOST, ...installedHits] : installedHits;
   const extQ = isExtMode ? q.slice(1).trim() : q;
   const fileHits = q
     ? files
@@ -252,7 +260,7 @@ export const PetPanelSearchResults = forwardRef<
   // so ArrowUp/ArrowDown/Enter can drive the UI.
   const items = useMemo<SearchItem[]>(
     () => [
-      ...appHits.map((app): SearchItem => ({ kind: 'app', path: app.path })),
+      ...appHits,
       ...extensionHits.map((row): SearchItem => ({ kind: 'extension', row })),
       ...commandHits.map((c): SearchItem => ({ kind: 'command', commandId: c.id })),
       ...fileHits.map((f): SearchItem => ({ kind: 'file', path: f.path })),
@@ -267,14 +275,14 @@ export const PetPanelSearchResults = forwardRef<
     setActiveIndex(0);
   }, [query]);
 
-  // Preserve a result already chosen while the application list was loading.
-  const previousApps = useRef(appHits.length);
+  // Installed apps arrive after the host and before all other groups.
+  const previousApps = useRef(installedHits.length);
   useEffect(() => {
-    if (navigated.current && previousApps.current === 0 && appHits.length) {
-      setActiveIndex((index) => index + appHits.length);
+    if (navigated.current && previousApps.current === 0 && installedHits.length) {
+      setActiveIndex((index) => showHost && index === 0 ? index : index + installedHits.length);
     }
-    previousApps.current = appHits.length;
-  }, [appHits.length]);
+    previousApps.current = installedHits.length;
+  }, [installedHits.length, showHost]);
 
   // Keep the highlight in range if the hit list shrinks (e.g. extensions load
   // asynchronously and the mount snapshot is incomplete).
@@ -312,6 +320,8 @@ export const PetPanelSearchResults = forwardRef<
       if (item.kind === 'app') {
         onOpenApp(item.path);
         return;
+      } else if (item.kind === 'host') {
+        await emitSearchAction({ action: 'show-main' });
       } else if (item.kind === 'file') {
         await emitNavigateFile(item.path);
       } else if (item.kind === 'external-file') {
@@ -321,7 +331,7 @@ export const PetPanelSearchResults = forwardRef<
         // + focuses main).
         await emitNavigateExternalPath(item.path);
       } else if (item.kind === 'command') {
-        await emitRunCommand(item.commandId);
+        await emitSearchAction({ action: 'run-command', commandId: item.commandId });
       } else {
         const id = item.row.entry.id;
         await emitOpenExtensionTool(id, extensionTarget(extensionMode(id, item.row), preferMain));
@@ -355,17 +365,21 @@ export const PetPanelSearchResults = forwardRef<
           <div className="pet-panel-search-group-label">{t('pet:search.applications')}</div>
           {appHits.map((app, index) => (
             <button
-              key={app.path}
+              key={app.kind === 'host' ? app.kind : app.path}
               type="button"
               {...rowEvents(index)}
               data-search-index={index}
               className={`pet-panel-search-item is-with-icon${index === activeIndex ? ' is-active' : ''}`}
               role="option"
               aria-selected={index === activeIndex}
-              title={app.path}
-              onClick={() => void activateItem(items[index])}
+              title={app.kind === 'host' ? t('pet:menu.showMain') : app.path}
+              onClick={() => void activateItem(app)}
             >
-              <ApplicationIcon path={app.path} />
+              {app.kind === 'host' ? (
+                <img src={`${import.meta.env.BASE_URL}folyn.svg`} alt="" draggable={false} width={24} height={24} />
+              ) : (
+                <ApplicationIcon path={app.path} />
+              )}
               <span className="pet-panel-search-item-title">{app.name}</span>
             </button>
           ))}
@@ -543,11 +557,13 @@ async function emitNavigateFile(path: string): Promise<void> {
   }
 }
 
-/** Run a registered command in the main window. */
-async function emitRunCommand(commandId: string): Promise<void> {
+/** Show the host or run a registered command in the main window. */
+async function emitSearchAction(payload: PetMenuActionPayload): Promise<void> {
   if (!isTauri()) return;
+  const { commandId } = payload;
+  const opensPopup = commandId === 'action.open-inbox' || commandId?.startsWith('extension.openTool.');
   try {
-    if (commandId === 'action.open-inbox' || commandId.startsWith('extension.openTool.')) {
+    if (opensPopup) {
       await invoke('extension_tool_match_pet_panel');
       // Mirror emitOpenExtensionTool: adopt the pet panel's frontmost pid as
       // the tool popup's close-restore target. Without this, hide-time
@@ -556,8 +572,8 @@ async function emitRunCommand(commandId: string): Promise<void> {
       await invoke('extension_tool_adopt_frontmost');
     }
     const { emit } = await import('@tauri-apps/api/event');
-    await emit('pet://menu-action', { action: 'run-command', commandId });
-    if (commandId === 'action.open-inbox' || commandId.startsWith('extension.openTool.')) {
+    await emit('pet://menu-action', payload);
+    if (opensPopup) {
       // Same tail as emitOpenExtensionTool: the tool popup's surface
       // activates Folyn, so the panel must hide WITHOUT restoring focus —
       // otherwise the user's app is re-activated and the just-surfaced

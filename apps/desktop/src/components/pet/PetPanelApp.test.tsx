@@ -330,6 +330,56 @@ describe('PetPanelApp', () => {
     );
   });
 
+  it.each(['click', 'Enter'])('shows the Folyn host from search via %s', async (action) => {
+    emitMock.mockClear();
+    render(<PetPanelApp />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: action === 'click' ? ' FoLyN ' : 'folyn' } });
+    const host = screen.getByRole('option', { name: 'Folyn' });
+    expect(host.getAttribute('aria-selected')).toBe('true');
+    if (action === 'click') fireEvent.click(host);
+    else fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('pet_panel_hide'));
+    expect(emitMock).toHaveBeenCalledWith('pet://menu-action', { action: 'show-main' });
+    expect(invokeMock).not.toHaveBeenCalledWith('pet_open_app', expect.anything());
+    expect(usePetStore.getState().recentExtensionIds).toEqual([]);
+  });
+
+  it('keeps the selected result below Folyn when installed apps arrive', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_list_apps') {
+        await pending;
+        return [{ name: 'Folder', path: '/Applications/Folder.app' }];
+      }
+    });
+    const { registerCommand } = await import('@/services/commandRegistry');
+    const command = registerCommand({
+      id: 'pet-test.folder',
+      title: 'Folder command',
+      category: 'action',
+      run: async () => undefined,
+    });
+    try {
+      render(<PetPanelApp />);
+      const input = screen.getByRole('textbox');
+      fireEvent.change(input, { target: { value: 'fol' } });
+      expect(screen.getByRole('option', { name: 'Folyn' })).toBeTruthy();
+      const option = screen.getByRole('option', { name: 'Folder command' });
+      fireEvent.mouseMove(option);
+      expect(option.getAttribute('aria-selected')).toBe('true');
+      await act(async () => { finish(); });
+      expect(await screen.findByRole('option', { name: 'Folder' })).toBeTruthy();
+      expect(option.getAttribute('aria-selected')).toBe('true');
+      fireEvent.change(input, { target: { value: '/fol' } });
+      expect(screen.queryByRole('option', { name: 'Folyn' })).toBeNull();
+    } finally {
+      command.dispose();
+    }
+  });
+
   it.each(['click', 'Enter'])('opens a matching desktop application via %s', async (action) => {
     const path = '/Applications/ExampleApp.app';
     const icon = 'data:image/png;base64,iVBORw0KGgo=';
