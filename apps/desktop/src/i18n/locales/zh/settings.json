@@ -138,6 +138,13 @@
       "label": "分屏模式",
       "description": "在 Markdown 中启用源码与预览左右分屏"
     },
+    "readingWidth": {
+      "label": "阅读宽度",
+      "description": "Markdown 阅读视图的正文栏宽，仅作用于阅读视图",
+      "compact": "紧凑",
+      "standard": "适中",
+      "relaxed": "宽松"
+    },
     "linkOpenMode": {
       "label": "链接打开方式",
       "description": "点击链接时的默认打开方式",

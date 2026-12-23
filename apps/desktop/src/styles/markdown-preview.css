@@ -107,6 +107,15 @@
   margin-right: auto;
 }
 
+/* Reading width (Settings › Editor › Reading width): three measures for the
+   preview-only view. PreviewPane sets the attribute on the reading
+   `.prev-body` only — split keeps the editor grid, the live view has its own
+   column and presentation overrides the measure — so none of them follow
+   this setting. */
+.prev-body[data-reading-width="compact"] > .md-preview { --md-column-width: 600px; }
+.prev-body[data-reading-width="standard"] > .md-preview { --md-column-width: 684px; }
+.prev-body[data-reading-width="relaxed"] > .md-preview { --md-column-width: 880px; }
+
 /* The host already provides .5rem above the document. Keep the split
    pane on its editor grid and leave embedded previews flush. */
 .prev-body:not(.is-split) > .md-preview { padding-top: calc(var(--md-page-inset) - .5rem); }

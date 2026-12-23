@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavStore } from '@/store/navStore';
 import { useAppearanceStore, FONT_SIZE_MIN, FONT_SIZE_MAX } from '@/store/appearanceStore';
-import { useEditorPrefsStore } from '@/store/editorPrefsStore';
+import { useEditorPrefsStore, type ReadingWidth } from '@/store/editorPrefsStore';
 import { usePrefsStore } from '@/store/prefsStore';
 import { useVaultStore } from '@/store/vaultStore';
 import { useToastStore } from '@/store/toastStore';
@@ -34,6 +34,13 @@ const FONT_SIZE_PRESETS: { value: number; labelKey: string }[] = [
   { value: 12, labelKey: 'settings:appearance.fontSize.presets.compact' },
   { value: 14, labelKey: 'settings:appearance.fontSize.presets.default' },
   { value: 16, labelKey: 'settings:appearance.fontSize.presets.comfortable' },
+];
+/** Reading measure in three steps; the pixel values live in
+ *  markdown-preview.css (600 / 684 / 880). */
+const READING_WIDTH_PRESETS: { value: ReadingWidth; labelKey: string }[] = [
+  { value: 'compact', labelKey: 'settings:editor.readingWidth.compact' },
+  { value: 'standard', labelKey: 'settings:editor.readingWidth.standard' },
+  { value: 'relaxed', labelKey: 'settings:editor.readingWidth.relaxed' },
 ];
 const EDITING_SHORTCUT_IDS = ['save', 'bold', 'italic', 'strikethrough', 'code', 'link'];
 const VIEW_SHORTCUT_IDS = ['presentationMode', 'cycleViewMode', 'previewZoomIn', 'previewZoomOut', 'previewZoomReset'];
@@ -116,6 +123,7 @@ export function SettingsPage() {
   const autoSave = useEditorPrefsStore((s) => s.autoSave);
   const enableMarkdownLiveMode = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
   const enableMarkdownSplitMode = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
+  const readingWidth = useEditorPrefsStore((s) => s.readingWidth);
   const setEditorFont = useEditorPrefsStore((s) => s.setEditorFont);
   const setEditorFontSize = useEditorPrefsStore((s) => s.setEditorFontSize);
   const setTabSize = useEditorPrefsStore((s) => s.setTabSize);
@@ -123,6 +131,7 @@ export function SettingsPage() {
   const setAutoSave = useEditorPrefsStore((s) => s.setAutoSave);
   const setEnableMarkdownLiveMode = useEditorPrefsStore((s) => s.setEnableMarkdownLiveMode);
   const setEnableMarkdownSplitMode = useEditorPrefsStore((s) => s.setEnableMarkdownSplitMode);
+  const setReadingWidth = useEditorPrefsStore((s) => s.setReadingWidth);
 
   const shortcuts = usePrefsStore((s) => s.shortcuts);
   const resetShortcuts = usePrefsStore((s) => s.resetShortcuts);
@@ -491,6 +500,23 @@ export function SettingsPage() {
             <div className="tr"><div className="tr-info"><div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.autoSave.label')}</div><p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.autoSave.description')}</p></div><Toggle label={t('settings:editor.autoSave.label')} value={autoSave} onChange={(v) => setAutoSave(v)} /></div>
             <div className="tr"><div className="tr-info"><div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.markdownLiveMode.label')}</div><p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.markdownLiveMode.description')}</p></div><Toggle label={t('settings:editor.markdownLiveMode.label')} value={enableMarkdownLiveMode} onChange={(v) => setEnableMarkdownLiveMode(v)} /></div>
             <div className="tr"><div className="tr-info"><div className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.markdownSplitMode.label')}</div><p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.markdownSplitMode.description')}</p></div><Toggle label={t('settings:editor.markdownSplitMode.label')} value={enableMarkdownSplitMode} onChange={(v) => setEnableMarkdownSplitMode(v)} /></div>
+            <div className="tr">
+              <div className="tr-info">
+                <div id="reading-width-label" className="text-[length:var(--fs-row)] font-semibold text-t1 mb-1">{t('settings:editor.readingWidth.label')}</div>
+                <p className="text-[length:var(--fs-desc)] text-t3 m-0 leading-relaxed">{t('settings:editor.readingWidth.description')}</p>
+              </div>
+              <div role="group" aria-labelledby="reading-width-label" className="flex gap-1">
+                {READING_WIDTH_PRESETS.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    aria-pressed={readingWidth === preset.value}
+                    onClick={() => setReadingWidth(preset.value)}
+                    className={`py-[5px] px-3 rounded-md text-[length:var(--fs-meta)] font-ui cursor-pointer border transition-all duration-100 ${readingWidth === preset.value ? 'border-acc bg-accdim text-acc' : 'border-brd bg-surf text-t2 hover:bg-hov hover:text-t1'}`}
+                  >{t(preset.labelKey)}</button>
+                ))}
+              </div>
+            </div>
             <div className="tr">
               <div className="tr-info">
                 <div id="link-open-mode-label" className="text-[length:var(--fs-row)] font-semibold text-t1 m-0 mb-1">{t('settings:editor.linkOpenMode.label')}</div>

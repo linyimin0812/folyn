@@ -4,6 +4,11 @@ import { clampFontSize } from './appearanceStore';
 
 export type TablePasteMode = 'ask' | 'convert' | 'text';
 
+/** Markdown reading-view column width. Three steps rather than a free
+ *  number: the measure is a typographic choice, not a layout knob. */
+export const READING_WIDTHS = ['compact', 'standard', 'relaxed'] as const;
+export type ReadingWidth = (typeof READING_WIDTHS)[number];
+
 export const PERSIST_KEYS_EDITOR_PREFS = [
   'editorFont',
   'editorFontSize',
@@ -16,6 +21,7 @@ export const PERSIST_KEYS_EDITOR_PREFS = [
   'tablePasteMode',
   'enableMarkdownLiveMode',
   'enableMarkdownSplitMode',
+  'readingWidth',
 ] as const;
 
 export interface EditorPrefsState {
@@ -32,6 +38,9 @@ export interface EditorPrefsState {
   enableMarkdownLiveMode: boolean;
   /** Show Markdown's side-by-side source + preview split mode. */
   enableMarkdownSplitMode: boolean;
+  /** Text column width in the Markdown reading (preview-only) view. Split,
+   *  live and presentation modes keep their own measure. */
+  readingWidth: ReadingWidth;
 
   setEditorFont: (v: string) => void;
   setEditorFontSize: (v: number) => void;
@@ -44,6 +53,7 @@ export interface EditorPrefsState {
   setTablePasteMode: (v: TablePasteMode) => void;
   setEnableMarkdownLiveMode: (v: boolean) => void;
   setEnableMarkdownSplitMode: (v: boolean) => void;
+  setReadingWidth: (v: ReadingWidth) => void;
 
   /** Load this store's slice from the persisted `settings:all` blob. */
   hydrate: (blob: Record<string, unknown>) => void;
@@ -61,6 +71,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
   tablePasteMode: 'ask',
   enableMarkdownLiveMode: true,
   enableMarkdownSplitMode: true,
+  readingWidth: 'standard',
 
   setEditorFont: (v) => { set({ editorFont: v }); persist(); },
   setEditorFontSize: (v) => { const clamped = clampFontSize(v); set({ editorFontSize: clamped }); persist(); },
@@ -73,6 +84,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
   setTablePasteMode: (v) => { set({ tablePasteMode: v }); persist(); },
   setEnableMarkdownLiveMode: (v) => { set({ enableMarkdownLiveMode: v }); persist(); },
   setEnableMarkdownSplitMode: (v) => { set({ enableMarkdownSplitMode: v }); persist(); },
+  setReadingWidth: (v) => { set({ readingWidth: v }); persist(); },
 
   hydrate: (blob) => {
     const patch: Partial<EditorPrefsState> = {};
@@ -87,6 +99,7 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
     if (blob.tablePasteMode !== undefined) patch.tablePasteMode = blob.tablePasteMode as TablePasteMode;
     if (blob.enableMarkdownLiveMode !== undefined) patch.enableMarkdownLiveMode = blob.enableMarkdownLiveMode as boolean;
     if (blob.enableMarkdownSplitMode !== undefined) patch.enableMarkdownSplitMode = blob.enableMarkdownSplitMode as boolean;
+    if (READING_WIDTHS.includes(blob.readingWidth as ReadingWidth)) patch.readingWidth = blob.readingWidth as ReadingWidth;
     if (Object.keys(patch).length > 0) set(patch);
   },
 }));

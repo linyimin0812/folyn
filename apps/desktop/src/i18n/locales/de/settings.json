@@ -138,6 +138,13 @@
       "label": "Geteilte Ansicht",
       "description": "Markdown-Quelltext und Vorschau nebeneinander anzeigen"
     },
+    "readingWidth": {
+      "label": "Lesebreite",
+      "description": "Breite der Textspalte in der Markdown-Leseansicht",
+      "compact": "Kompakt",
+      "standard": "Standard",
+      "relaxed": "Breit"
+    },
     "linkOpenMode": {
       "label": "Link-Öffnungsmodus",
       "description": "Standardverhalten beim Klick auf einen Link",

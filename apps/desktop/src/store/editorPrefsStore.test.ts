@@ -16,6 +16,7 @@ beforeEach(() => {
     syntaxHighlight: true,
     autoSave: true,
     spellCheck: false,
+    readingWidth: 'standard',
   });
 });
 
@@ -42,6 +43,16 @@ describe('useEditorPrefsStore setters', () => {
   it('setEditorFont updates', () => {
     useEditorPrefsStore.getState().setEditorFont('Fira Code');
     expect(useEditorPrefsStore.getState().editorFont).toBe('Fira Code');
+  });
+
+  it('setReadingWidth updates + persists', () => {
+    const setSpy = vi.spyOn(storageClient, 'set');
+    useEditorPrefsStore.getState().setReadingWidth('relaxed');
+    expect(useEditorPrefsStore.getState().readingWidth).toBe('relaxed');
+    vi.advanceTimersByTime(400);
+    const payload = setSpy.mock.calls[setSpy.mock.calls.length - 1][1] as Record<string, unknown>;
+    expect(payload.readingWidth).toBe('relaxed');
+    setSpy.mockRestore();
   });
 });
 
@@ -75,5 +86,12 @@ describe('useEditorPrefsStore.hydrate', () => {
     });
     expect(useEditorPrefsStore.getState().enableMarkdownLiveMode).toBe(false);
     expect(useEditorPrefsStore.getState().enableMarkdownSplitMode).toBe(false);
+  });
+
+  it('restores the Markdown reading width, ignoring unknown values', () => {
+    useEditorPrefsStore.getState().hydrate({ readingWidth: 'compact' });
+    expect(useEditorPrefsStore.getState().readingWidth).toBe('compact');
+    useEditorPrefsStore.getState().hydrate({ readingWidth: 'gigantic' });
+    expect(useEditorPrefsStore.getState().readingWidth).toBe('compact');
   });
 });

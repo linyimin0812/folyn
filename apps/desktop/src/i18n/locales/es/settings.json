@@ -138,6 +138,13 @@
       "label": "Modo dividido",
       "description": "Mostrar el código y la vista previa de Markdown en paralelo"
     },
+    "readingWidth": {
+      "label": "Ancho de lectura",
+      "description": "Ancho de la columna de texto en el modo lectura de Markdown",
+      "compact": "Compacto",
+      "standard": "Estándar",
+      "relaxed": "Amplio"
+    },
     "linkOpenMode": {
       "label": "Modo de apertura de enlaces",
       "description": "Comportamiento por defecto al hacer clic en un enlace",

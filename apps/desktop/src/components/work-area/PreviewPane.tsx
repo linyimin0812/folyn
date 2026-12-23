@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, forwardRef, 
 import type { FileTab, ViewMode } from '@/store/editorStore';
 import type { PreviewProps } from '../file-types/types';
 import { useEditorViewStateStore, type PreviewComponents } from '@/store/editorViewState';
+import { useEditorPrefsStore } from '@/store/editorPrefsStore';
 import { debounce } from '@/utils/debounce';
 import { MarkmapCanvas } from '../file-types/markmap/MarkmapCanvas';
 import { resolveAssetBase } from '../file-types/previewPath';
@@ -307,6 +308,10 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
     // line grid stays exact.
     const zoomEnabled = active && viewMode === 'preview' && activeTab.fileType === 'markdown' && !markmapMode;
     usePreviewZoom(zoomEnabled, bodyEl);
+    // Reading measure (Settings › Editor › Reading width). Reading view only:
+    // split shares the editor's grid and the live/presentation views keep
+    // their own column, so the attribute is dropped outside `preview`.
+    const readingWidth = useEditorPrefsStore((s) => s.readingWidth);
 
     // Resolve the markdown file's asset base so markmap nodes can inline
     // relative `![](img.png)` references (mirrors MarkdownPreview's own
@@ -450,6 +455,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
               <div
                 className={`prev-body doc-surface flex-1 overflow-auto pt-2 px-8 ${viewMode === 'split' ? 'pb-[100vh] is-jumpable is-split' : 'pb-[20vh]'} ${markmapMode ? 'hidden' : 'block'}`}
                 ref={setBodyRef}
+                data-reading-width={viewMode === 'preview' ? readingWidth : undefined}
                 onScroll={handleBodyScroll}
                 onClick={handlePreviewClick}
               >

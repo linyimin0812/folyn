@@ -138,6 +138,13 @@
       "label": "分割表示",
       "description": "Markdown のソースとプレビューを左右に並べて表示"
     },
+    "readingWidth": {
+      "label": "閲覧幅",
+      "description": "Markdown 閲覧ビューの本文カラム幅",
+      "compact": "コンパクト",
+      "standard": "標準",
+      "relaxed": "ゆったり"
+    },
     "linkOpenMode": {
       "label": "リンクを開く方式",
       "description": "リンククリック時のデフォルト挙動",

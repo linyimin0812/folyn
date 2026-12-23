@@ -138,6 +138,13 @@
       "label": "Split mode",
       "description": "Enable side-by-side Markdown source and preview"
     },
+    "readingWidth": {
+      "label": "Reading width",
+      "description": "Text column width in the Markdown reading view",
+      "compact": "Compact",
+      "standard": "Standard",
+      "relaxed": "Relaxed"
+    },
     "linkOpenMode": {
       "label": "Link open mode",
       "description": "Default behavior when clicking a link",

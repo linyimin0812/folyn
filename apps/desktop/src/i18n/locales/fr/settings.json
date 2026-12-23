@@ -138,6 +138,13 @@
       "label": "Mode fractionné",
       "description": "Afficher le code source et l’aperçu Markdown côte à côte"
     },
+    "readingWidth": {
+      "label": "Largeur de lecture",
+      "description": "Largeur de la colonne de texte dans la vue lecture Markdown",
+      "compact": "Compact",
+      "standard": "Standard",
+      "relaxed": "Large"
+    },
     "linkOpenMode": {
       "label": "Mode d'ouverture des liens",
       "description": "Comportement par défaut au clic sur un lien",
