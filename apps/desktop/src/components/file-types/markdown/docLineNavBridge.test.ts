@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { claimDocLineScroller, releaseDocLineScroller, scrollPreviewToDocLine, scrollWindowedPreviewToHeading } from './docLineNavBridge';
+import { claimDocLineScroller, releaseDocLineScroller, scrollPreviewToDocLine, scrollPreviewToHeading } from './docLineNavBridge';
 
 // The bridge is what keeps find-bar jumps stable on large windowed docs:
 // WorkArea can't reach the active MarkdownPreview through refs (parked panes
@@ -23,7 +23,7 @@ describe('docLineNavBridge', () => {
     releaseDocLineScroller(t);
   });
 
-  it('routes the outline to its own windowed pane even when another pane owns find', () => {
+  it('routes the outline to its own pane even when another pane owns find', () => {
     const container = document.createElement('div');
     const root = document.createElement('div');
     root.className = 'md-preview';
@@ -34,11 +34,11 @@ describe('docLineNavBridge', () => {
     const other = vi.fn();
     const find = claimDocLineScroller(other);
     releaseDocLineScroller(old);
-    expect(scrollWindowedPreviewToHeading(container, 42)).toBe(true);
+    expect(scrollPreviewToHeading(container, 42)).toBe(true);
     expect(jump).toHaveBeenCalledWith(42, { heading: true });
     expect(other).not.toHaveBeenCalled();
     releaseDocLineScroller(pane);
-    expect(scrollWindowedPreviewToHeading(container, 42)).toBe(false);
+    expect(scrollPreviewToHeading(container, 42)).toBe(false);
     releaseDocLineScroller(find);
   });
 

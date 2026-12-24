@@ -223,6 +223,12 @@ export function computeOutline(
   return mergeOutlineVisibility(computeOutlineSource(content), container, probe);
 }
 
+/** scrollIntoView applies scroll-margin inside the zoomed reading column.
+ * DOMRects and the preview scroller use viewport pixels. */
+export function headingInset(heading: HTMLElement, zoom: number): number {
+  return (parseFloat(getComputedStyle(heading).scrollMarginTop) || 0) * zoom;
+}
+
 /**
  * Scroll-spy: the heading the reader is "at" — the last heading whose top
  * sits above the offset line (viewport top + `offset` px). Returns null
@@ -232,10 +238,13 @@ export function computeOutline(
 export function computeActiveHeading(
   container: Element,
   items: OutlineItem[],
-  offset = 96,
+  offset?: number,
 ): OutlineItem | null {
   const rect = container.getBoundingClientRect();
-  const threshold = rect.top + offset;
+  const readingRoot = container.matches('.prev-body:not(.is-split)')
+    ? container.querySelector(':scope > .md-preview')
+    : null;
+  let threshold = offset === undefined ? undefined : rect.top + offset;
   let active: OutlineItem | null = null;
   for (const item of items) {
     const el = container.querySelector<HTMLElement>(
@@ -243,6 +252,12 @@ export function computeActiveHeading(
     );
     if (!el) continue;
     if (el.getClientRects().length === 0) continue; // not laid out
+    if (threshold === undefined) {
+      // Use the same reading inset as scrollIntoView. A fixed 96px line
+      // can already include the next subheading, especially at low zoom.
+      const inset = readingRoot && headingInset(el, parseFloat(getComputedStyle(readingRoot).zoom) || 1);
+      threshold = rect.top + (inset ? inset + 2 : 96);
+    }
     if (el.getBoundingClientRect().top <= threshold) active = item;
     else break; // items are in document order — first past the line ends it
   }

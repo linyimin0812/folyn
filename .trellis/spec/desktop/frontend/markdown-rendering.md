@@ -230,7 +230,20 @@ Shared table styles reserve one line of content height in empty cells through a 
 
 **Why**: no wrapper DOM (direct children keep every DOM walker's contract), no post-hoc stamping pass (padding + offset make stamps come out doc-absolute), shared pipeline (parity by construction). Measured on a 500 KB synthetic doc: chunking 2.1 ms; first-window (40 chunks) render 146 ms vs 517 ms for the full single pass — plus the DOM-mount savings jsdom cannot measure.
 
-### Outline navigation in a windowed preview
+### Outline navigation in reading mode
+
+Register each preview root with the source-line bridge. The outline can
+show new text before the debounced preview parse commits. Hold the latest
+requested heading until the rendered version matches, even if the old
+document has a heading at that line.
+
+Align to the zoomed heading scroll margin. Use the same inset with a small
+rounding tolerance for the active outline item so adjacent subheadings
+cannot take over. Keep the destination aligned through initial reflow for
+up to one second, stopping on reader input or a newer jump. Near EOF add
+only the missing scroll room to the reading column and release it when the
+reader scrolls back into the normal range. Keep normal bottom padding and
+split cursor sync unchanged.
 
 Route `navigateToHeadingLine(container, line)` through the windowed preview that owns the outline. The source list includes headings with no DOM node. Scrolling to the closest mounted block cannot force a distant chunk to mount. Use the source-line bridge to stage the target band, then scroll the exact heading in the layout effect. Two clicks can share a staged band before React commits. Keep the latest request pending until that band is in the DOM. Smooth scrolling across estimated spacers can miss the target by multiple screens.
 

@@ -31,16 +31,16 @@ export type DocLineScroller = (line: number, options?: DocLineScrollOptions) => 
 
 interface ScrollerToken {
   fn: DocLineScroller;
-  windowedRoot?: Element;
+  previewRoot?: Element;
 }
 
 // An outline belongs to a particular pane (including embedded previews).
 // Never send its click to a different pane that claimed the global find bar.
-const windowed = new WeakMap<Element, ScrollerToken>();
+const previews = new WeakMap<Element, ScrollerToken>();
 
-export function scrollWindowedPreviewToHeading(container: Element, line: number): boolean {
+export function scrollPreviewToHeading(container: Element, line: number): boolean {
   const root = container.matches('.md-preview') ? container : container.querySelector('.md-preview');
-  const owner = root && windowed.get(root);
+  const owner = root && previews.get(root);
   if (!owner) return false;
   owner.fn(line, { heading: true });
   return true;
@@ -49,16 +49,16 @@ export function scrollWindowedPreviewToHeading(container: Element, line: number)
 let current: ScrollerToken | null = null;
 
 /** Take over the bridge (active preview only). Returns the release token. */
-export function claimDocLineScroller(fn: DocLineScroller, windowedRoot?: Element): ScrollerToken {
-  const token = { fn, windowedRoot };
-  if (windowedRoot) windowed.set(windowedRoot, token);
+export function claimDocLineScroller(fn: DocLineScroller, previewRoot?: Element): ScrollerToken {
+  const token = { fn, previewRoot };
+  if (previewRoot) previews.set(previewRoot, token);
   current = token;
   return token;
 }
 
 /** Release — a no-op unless this token still owns the bridge. */
 export function releaseDocLineScroller(token: ScrollerToken): void {
-  if (token.windowedRoot && windowed.get(token.windowedRoot) === token) windowed.delete(token.windowedRoot);
+  if (token.previewRoot && previews.get(token.previewRoot) === token) previews.delete(token.previewRoot);
   if (current === token) current = null;
 }
 

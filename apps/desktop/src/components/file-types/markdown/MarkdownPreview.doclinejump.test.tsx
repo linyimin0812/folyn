@@ -44,7 +44,7 @@ vi.mock('./headingNav', async (importOriginal) => {
 
 import { MarkdownPreview } from './MarkdownPreview';
 import { scrollPreviewToDocLine } from './docLineNavBridge';
-import { navigateToDocLine } from './headingNav';
+import { navigateToDocLine, navigateToHeadingLine } from './headingNav';
 
 const navigateToDocLineMock = vi.mocked(navigateToDocLine);
 
@@ -69,6 +69,29 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('MarkdownPreview doc-line scroller (scrollToSourceLine)', () => {
+  it('waits for the displayed Markdown to match the outline and honors the last click', () => {
+    vi.useFakeTimers();
+    const original = Element.prototype.scrollIntoView;
+    const landed: string[] = [];
+    Element.prototype.scrollIntoView = function () { landed.push(this.textContent ?? ''); };
+    try {
+      const view = render(createElement(MarkdownPreview, { ...baseProps, content: '# Old\n\n## Stale' }));
+      const content = '# New\n\n## Correct\n\n' + 'a'.repeat(6500);
+      view.rerender(createElement(MarkdownPreview, { ...baseProps, content }));
+      const root = previewRoot(view);
+      navigateToHeadingLine(root, 1);
+      navigateToHeadingLine(root, 3);
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(landed).toEqual([]);
+      act(() => { vi.advanceTimersByTime(500); });
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(landed).toEqual(['Correct']);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      vi.useRealTimers();
+    }
+  });
+
   it('claims the bridge and walks immediately when content is rendered', () => {
     const utils = render(createElement(MarkdownPreview, { ...baseProps, content: DOC }));
     const root = previewRoot(utils);

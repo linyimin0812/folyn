@@ -209,6 +209,21 @@ describe('computeActiveHeading', () => {
     expect(computeActiveHeading(preview, items)?.line).toBe(3);
   });
 
+  it('keeps a zoomed reading jump on the clicked heading even with an adjacent subheading', () => {
+    const body = document.createElement('div');
+    body.className = 'prev-body';
+    const preview = body.appendChild(document.createElement('div'));
+    preview.className = 'md-preview';
+    preview.style.zoom = '0.8';
+    const a = headingEl(preview, 2, 1, 'A');
+    const b = headingEl(preview, 3, 2, 'B');
+    a.style.scrollMarginTop = '44px';
+    vi.spyOn(a, 'getBoundingClientRect').mockReturnValue({ top: 36 } as DOMRect);
+    vi.spyOn(b, 'getBoundingClientRect').mockReturnValue({ top: 78 } as DOMRect);
+    const items = computeOutline('## A\n### B', body, () => true);
+    expect(computeActiveHeading(body, items)?.line).toBe(1);
+  });
+
   it('returns null before the first heading', () => {
     const preview = document.createElement('div');
     preview.className = 'md-preview';

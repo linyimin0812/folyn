@@ -134,6 +134,58 @@ describe('revealHiddenAncestors', () => {
 });
 
 describe('navigateToHeadingLine', () => {
+  it('keeps the latest reading target aligned through reflow until reader input', () => {
+    const callbacks: Array<() => void> = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { callbacks.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    const body = document.body.appendChild(document.createElement('div'));
+    body.className = 'prev-body';
+    Object.defineProperty(body, 'clientHeight', { value: 600 });
+    body.style.paddingBottom = '120px';
+    const root = body.appendChild(document.createElement('div'));
+    root.className = 'md-preview';
+    const first = headingEl(root, 1);
+    const last = headingEl(root, 12);
+    let height = 1200;
+    root.getBoundingClientRect = () => new DOMRect(0, -body.scrollTop, 600, height);
+    for (const heading of [first, last]) {
+      heading.style.scrollMarginTop = '40px';
+      heading.getBoundingClientRect = () =>
+        new DOMRect(0, (heading === last ? height - 100 : 40) - body.scrollTop, 300, 30);
+      heading.getClientRects = () => [heading.getBoundingClientRect()] as unknown as DOMRectList;
+      heading.scrollIntoView = () => {
+        const maxTop = height + 120 + (parseFloat(root.style.marginBottom) || 0) - body.clientHeight;
+        body.scrollTop = Math.min(maxTop, body.scrollTop + heading.getBoundingClientRect().top - 40);
+      };
+    }
+    try {
+      navigateToHeadingLine(body, 1);
+      navigateToHeadingLine(body, 12);
+      flushRaf();
+      flushRaf();
+      expect(last.getBoundingClientRect().top).toBe(40);
+      height += 380;
+      callbacks.forEach(fn => fn());
+      flushRaf();
+      expect(last.getBoundingClientRect().top).toBe(40);
+      body.dispatchEvent(new Event('wheel', { bubbles: true }));
+      body.scrollTop -= 500;
+      body.dispatchEvent(new Event('scroll'));
+      expect(root.style.marginBottom).toBe('');
+      const manual = body.scrollTop;
+      height += 200;
+      callbacks.forEach(fn => fn());
+      flushRaf();
+      expect(body.scrollTop).toBe(manual);
+    } finally {
+      body.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reveals hidden ancestors and scrolls the heading into view', () => {
     const preview = document.createElement('div');
     preview.className = 'md-preview';

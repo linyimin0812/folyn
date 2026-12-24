@@ -1,4 +1,5 @@
-import { scrollWindowedPreviewToHeading } from './docLineNavBridge';
+import { scrollPreviewToHeading } from './docLineNavBridge';
+import { headingInset } from './outlineModel';
 
 /**
  * Reader-navigation into the markdown preview: precise heading jumps that
@@ -22,7 +23,7 @@ const raf = (fn: () => void) =>
     ? requestAnimationFrame(fn)
     : setTimeout(fn, 16) as unknown as number;
 
-const MODE_ANCHOR_SETTLE_MS = 1000;
+const ANCHOR_SETTLE_MS = 1000;
 
 /** Minimal CSS ident escaper (CSS.escape isn't in every host). */
 const cssEscape = (id: string): string => id.replace(/[^a-zA-Z0-9_\u00A0-\uFFFF-]/g, (ch) => `\\${ch}`);
@@ -84,22 +85,86 @@ function scrollToExistingHeading(
   }));
 }
 
-/** The window must commit before we look up the exact heading. A smooth
- * scroll across spacers would measure a moving destination on every frame. */
+// One landing per preview. A later click supersedes any deferred reveal
+// or resize correction, even when the previous heading is still mounted.
+const outlineJumps = new WeakMap<Element, () => void>();
+
 export function scrollToMountedHeading(container: Element, line: number): void {
-  const target = container.querySelector(headingLineSelector(line));
+  const root = container.matches('.md-preview') ? container : container.querySelector('.md-preview') ?? container;
+  const selector = headingLineSelector(line);
+  const target = root.querySelector<HTMLElement>(selector);
   if (!target) return;
-  if (target.getClientRects().length === 0) {
-    scrollToExistingHeading(container, target, false);
+  outlineJumps.get(root)?.();
+
+  const body = root.parentElement;
+  if (!(root instanceof HTMLElement) || !body?.matches('.prev-body:not(.is-split)')) {
+    if (target.getClientRects().length === 0) scrollToExistingHeading(root, target, false);
+    else target.scrollIntoView({ behavior: 'auto', block: 'start' });
     return;
   }
-  target.scrollIntoView({ behavior: 'auto', block: 'start' });
+
+  const input = new AbortController();
+  let observer: ResizeObserver | undefined;
+  const stop = () => {
+    input.abort();
+    observer?.disconnect();
+    clearTimeout(timer);
+    if (!root.style.marginBottom) outlineJumps.delete(root);
+  };
+  const timer = setTimeout(stop, ANCHOR_SETTLE_MS);
+  const reset = () => {
+    stop();
+    body.removeEventListener('scroll', releaseSpace);
+    root.style.marginBottom = '';
+    outlineJumps.delete(root);
+  };
+  // Keep the ordinary 20vh reading inset. Only an explicit jump near EOF
+  // needs extra room, and it can go away as soon as we scroll back above it.
+  const releaseSpace = () => {
+    if (root.getBoundingClientRect().bottom + padding >= body.getBoundingClientRect().bottom) reset();
+  };
+  const padding = parseFloat(getComputedStyle(body).paddingBottom) || 0;
+  const align = () => {
+    if (input.signal.aborted) return;
+    const heading = root.querySelector<HTMLElement>(selector);
+    if (!heading?.getClientRects().length || body.closest('[data-preview-hidden]') ||
+        body.classList.contains('is-split') || body.hasAttribute('data-restoring-scroll')) {
+      reset();
+      return;
+    }
+    const zoom = parseFloat(getComputedStyle(root).zoom) || 1;
+    const inset = headingInset(heading, zoom);
+    const top = heading.getBoundingClientRect().top;
+    const remaining = root.getBoundingClientRect().bottom - top;
+    const extra = body.clientHeight - inset - remaining - padding;
+    root.style.marginBottom = extra > 0 ? `${Math.ceil(extra / zoom)}px` : '';
+    if (extra > 0) body.addEventListener('scroll', releaseSpace, { passive: true });
+    else body.removeEventListener('scroll', releaseSpace);
+    heading.scrollIntoView({ behavior: 'auto', block: 'start' });
+  };
+
+  outlineJumps.set(root, reset);
+  for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) {
+    window.addEventListener(type, stop, { capture: true, passive: true, signal: input.signal });
+  }
+  const land = () => {
+    align();
+    if (input.signal.aborted || typeof ResizeObserver === 'undefined') return;
+    // Lazy images, expanding diagrams and windowed chunks can move a heading
+    // after the first scroll. Re-read its source line after React remounts.
+    observer = new ResizeObserver(align);
+    observer.observe(root);
+    observer.observe(body);
+  };
+  if (target.getClientRects().length) land();
+  else {
+    revealHiddenAncestors(target);
+    raf(() => raf(land));
+  }
 }
 
 export function navigateToHeadingLine(container: Element, line: number): void {
-  if (scrollWindowedPreviewToHeading(container, line)) return;
-  const el = container.querySelector(headingLineSelector(line));
-  if (el) scrollToExistingHeading(container, el, true);
+  if (!scrollPreviewToHeading(container, line)) scrollToMountedHeading(container, line);
 }
 
 /**
@@ -275,7 +340,7 @@ export function navigateToDocLine(
       });
       observer.observe(container);
       observer.observe(scroller);
-      setTimeout(() => observer.disconnect(), MODE_ANCHOR_SETTLE_MS);
+      setTimeout(() => observer.disconnect(), ANCHOR_SETTLE_MS);
     } else {
       target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
     }

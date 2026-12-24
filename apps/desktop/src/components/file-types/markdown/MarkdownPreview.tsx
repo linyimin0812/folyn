@@ -428,17 +428,21 @@ export function MarkdownPreview({
   // mounted blocks. Non-chunked docs with content already rendered walk
   // immediately.
   const pendingLineRef = useRef<{ line: number; options?: DocLineScrollOptions } | null>(null);
+  const parsePending = content !== parsedContent;
   const scrollToSourceLine = useCallback((line: number, options?: DocLineScrollOptions) => {
     const root = containerRef.current;
     if (!root || options?.isCurrent?.() === false) return;
-    if (!root.querySelector('[data-source-line]') || windowed.ensureChunkMountedForLine(line)) {
+    // The outline already lists the new source during a debounced parse.
+    // A matching line in the old DOM can belong to a different section.
+    if ((options?.heading && parsePending) || windowed.ensureChunkMountedForLine(line) ||
+        !root.querySelector('[data-source-line]')) {
       pendingLineRef.current = { line, options };
       return;
     }
     pendingLineRef.current = null;
     if (options?.heading) scrollToMountedHeading(root, line);
     else navigateToDocLine(root, line, { flash: false, ...options });
-  }, [windowed.ensureChunkMountedForLine]);
+  }, [parsePending, windowed.ensureChunkMountedForLine]);
 
   const previewActive = usePreviewActive();
   useLayoutEffect(() => {
@@ -454,9 +458,9 @@ export function MarkdownPreview({
   useLayoutEffect(() => {
     const root = containerRef.current;
     if (!previewActive || !root) return;
-    const token = claimDocLineScroller(scrollToSourceLine, useChunked ? root : undefined);
+    const token = claimDocLineScroller(scrollToSourceLine, root);
     return () => releaseDocLineScroller(token);
-  }, [previewActive, scrollToSourceLine, useChunked]);
+  }, [previewActive, scrollToSourceLine]);
 
   // ponytail: memoize VaultContext value — without this, every keystroke
   // (content change → MarkdownPreview re-renders) creates a fresh value object,
