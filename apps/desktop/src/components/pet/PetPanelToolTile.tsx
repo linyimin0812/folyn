@@ -39,8 +39,9 @@ import type { PetPanelTool } from './petPanelRecents';
 
 interface PetPanelToolTileProps {
   tool: PetPanelTool;
-  /** Keyboard selection (grid cursor) — `--act` fill + a heavier label. */
+  /** Pointer and keyboard share the same grid cursor. */
   selected: boolean;
+  onSelect: () => void;
   /** Open the tool's popup (same path as a picked search result). */
   onOpen: (tool: PetPanelTool, preferMain: boolean) => void;
   /** This tool is currently pinned: clicking the pin unpins it. The pinned
@@ -74,6 +75,7 @@ function tintForId(id: string): string {
 export function PetPanelToolTile({
   tool,
   selected,
+  onSelect,
   onOpen,
   pinned,
   showPin,
@@ -87,7 +89,11 @@ export function PetPanelToolTile({
   const pinLabel = pinned ? t('pet:search.unpin') : t('pet:search.pin');
 
   return (
-    <div className="pet-panel-tile-wrap">
+    <div
+      className="pet-panel-tile-wrap"
+      onMouseMove={selected ? undefined : onSelect}
+      onFocus={selected ? undefined : onSelect}
+    >
       <button
         type="button"
         className={`pet-panel-tile${selected ? ' is-selected' : ''}`}

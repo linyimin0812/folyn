@@ -1154,6 +1154,31 @@ describe('compact launcher tile grid', () => {
     );
   });
 
+  it('shares one selection across pointer moves, pinned duplicates and arrow keys', async () => {
+    usePetStore.setState({ recentExtensionIds: ['db', 'mira'], pinnedExtensionIds: ['mira', 'json'] });
+    useExtensionStore.setState({
+      rows: [extRow('db', '数据库'), extRow('mira', 'Mira'), extRow('json', 'JSON')],
+    });
+    const { container } = render(<PetPanelApp />);
+    const input = container.querySelector<HTMLInputElement>('.pet-panel-search-input')!;
+    const tiles = container.querySelectorAll('.pet-panel-tile');
+    const selected = () => Array.from(container.querySelectorAll('.pet-panel-tile.is-selected'));
+    input.focus();
+    expect(selected()).toEqual([tiles[0]]);
+    fireEvent.mouseMove(tiles[1].querySelector('.pet-panel-tile-icon')!);
+    expect(selected()).toEqual([tiles[1]]);
+    fireEvent.mouseMove(tiles[2]);
+    expect(selected()).toEqual([tiles[2]]);
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: 'ArrowRight' });
+    expect(selected()).toEqual([tiles[3]]);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+      action: 'open-extension-tool',
+      extensionId: 'json',
+    }));
+  });
+
   it('arrow keys move inside a row, ↑↓ switch rows, Enter opens the selected tile', async () => {
     usePetStore.setState({
       recentExtensionIds: ['a', 'b', 'c'],

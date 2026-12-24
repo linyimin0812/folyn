@@ -717,18 +717,15 @@ html.is-extension-tool-window .ext-tool-root {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: background 120ms ease, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.pet-panel-tile:hover {
-  background: var(--hov, #eef0f5);
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* Press feedback: the tile shrinks under the pointer immediately, so the
  * click registers before the popup takes over the screen. */
 .pet-panel-tile:active {
   transform: scale(0.97);
 }
-/* Keyboard selection (grid cursor) — a firmer fill than hover plus a heavier
- * label, so it stays readable while the mouse hovers a different tile. */
+/* Only the grid cursor paints a tile. A stationary pointer must not leave
+ * another fill behind when the user moves with the arrow keys. */
 .pet-panel-tile.is-selected {
   background: var(--act, #e3e8f5);
 }

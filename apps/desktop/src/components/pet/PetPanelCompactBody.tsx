@@ -46,7 +46,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { usePetStore, PINNED_EXTENSIONS_MAX } from '@/store/petStore';
-import type { PetPanelTool } from './petPanelRecents';
+import type { PetPanelTool, TileSelection } from './petPanelRecents';
 import { PetPanelToolTile } from './PetPanelToolTile';
 
 interface PetPanelCompactBodyProps {
@@ -55,11 +55,9 @@ interface PetPanelCompactBodyProps {
   recents: PetPanelTool[];
   /** Pinned tools (already resolved + capped to one row). */
   pinned: PetPanelTool[];
-  /** Grid cursor column inside the 最近使用 row, or -1 when the cursor sits in
-   *  the other section. */
-  recentsSelectedIndex: number;
-  /** Grid cursor column inside the 已固定 row, or -1. */
-  pinnedSelectedIndex: number;
+  /** One cursor for both grids, even when the same tool appears in each. */
+  selection: TileSelection;
+  onSelectTile: (selection: TileSelection) => void;
   /** Open a tool's popup (tile click / grid Enter). */
   onOpenTool: (tool: PetPanelTool, preferMain: boolean) => void;
   /** Pin / unpin a tool (tile pin click). Never opens the tool. */
@@ -72,8 +70,8 @@ export function PetPanelCompactBody({
   appError,
   recents,
   pinned,
-  recentsSelectedIndex,
-  pinnedSelectedIndex,
+  selection,
+  onSelectTile,
   onOpenTool,
   onTogglePin,
   onShowAllExtensions,
@@ -125,7 +123,8 @@ export function PetPanelCompactBody({
             <PetPanelToolTile
               key={tool.id}
               tool={tool}
-              selected={index === recentsSelectedIndex}
+              selected={selection.row === 0 && selection.col === index}
+              onSelect={() => onSelectTile({ row: 0, col: index })}
               onOpen={onOpenTool}
               // A tool can be in BOTH rows (pinned tools keep their MRU entry),
               // so this row must reflect the pinned list too — pinning from
@@ -157,7 +156,8 @@ export function PetPanelCompactBody({
             <PetPanelToolTile
               key={tool.id}
               tool={tool}
-              selected={index === pinnedSelectedIndex}
+              selected={selection.row === 1 && selection.col === index}
+              onSelect={() => onSelectTile({ row: 1, col: index })}
               onOpen={onOpenTool}
               pinned
               showPin

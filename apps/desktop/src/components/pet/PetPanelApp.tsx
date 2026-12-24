@@ -261,9 +261,6 @@ export function PetPanelApp() {
   // array identity is fine.
   const tileRowCounts = [recentTools.length, pinnedTools.length];
   const cursor = clampTileSelection(tileRowCounts, tileSelection);
-  // Selected column inside each section (-1 = the cursor is in the other row).
-  const recentsSelectedIndex = cursor.row === 0 ? cursor.col : -1;
-  const pinnedSelectedIndex = cursor.row === 1 ? cursor.col : -1;
 
   /**
    * Run `after` behind the user-initiated close animation: add `.is-closing`
@@ -1236,8 +1233,8 @@ export function PetPanelApp() {
             appError={appError}
             recents={recentTools}
             pinned={pinnedTools}
-            recentsSelectedIndex={recentsSelectedIndex}
-            pinnedSelectedIndex={pinnedSelectedIndex}
+            selection={cursor}
+            onSelectTile={setTileSelection}
             onOpenTool={openRecentTool}
             onTogglePin={togglePinnedExtension}
             onShowAllExtensions={showAllExtensions}

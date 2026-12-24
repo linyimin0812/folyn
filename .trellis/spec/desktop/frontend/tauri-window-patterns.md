@@ -1130,6 +1130,11 @@ area rect and the scale factor.
   id through the extension opener or pin control. Test both click and Enter,
   including restored history before the first search and a launch that finishes
   after the user has started a new query.
+- **Compact launcher selection**. Pointer movement, focus and arrow keys share one
+  `TileSelection` across recent and pinned tiles. Only `.pet-panel-tile.is-selected`
+  paints the tile background. A separate hover fill or a fading background can
+  leave two visible selections. Test moving the pointer between two copies of
+  a tool, then pressing an arrow key and Enter with the pointer still.
 - **Pinned section: the pin MUST be a sibling of the tile `<button>`.** The compact body has
   two one-row tile grids (最近使用 / 已固定) with a hover-revealed pin in each tile's top-right
   corner. HTML forbids nested interactive content, so the pin cannot live inside the tile
