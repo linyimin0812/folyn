@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/desktop/frontend/index.md", "reason": "Desktop frontend conventions (React 18, Zustand, styling, component rules)"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Component and styling conventions for the new shared icon renderer"}
+{"file": ".trellis/spec/desktop/frontend/state-management.md", "reason": "Pet store owns icon state; no new persisted fields needed"}
+{"file": ".trellis/spec/desktop/frontend/tauri-window-patterns.md", "reason": "Pet window is transparent, multi-window sync via events, asset protocol usage"}
+{"file": ".trellis/spec/desktop/frontend/i18n-guidelines.md", "reason": "All six locale files must stay in key parity"}

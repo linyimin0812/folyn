@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/desktop/frontend/markdown-rendering.md", "reason": "Markdown preview selection in the rendered document"}
+{"file": ".trellis/spec/desktop/frontend/component-guidelines.md", "reason": "Floating toolbar and preview integration"}
+{"file": ".trellis/spec/desktop/frontend/hook-guidelines.md", "reason": "DOM listener lifetime and cleanup"}
+{"file": ".trellis/spec/desktop/frontend/quality-guidelines.md", "reason": "Regression checks for the visible toolbar"}
