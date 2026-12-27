@@ -36,17 +36,14 @@ it('keeps detection separate from overrides, preserves defaults and checks updat
   expect(probe).toHaveBeenCalledWith('inspect_agent', { executable: '/custom/codex', probe: true });
 });
 
-it('sorts manually, toggles thinking and keeps a started chat on the original surface', async () => {
+it('toggles thinking and keeps a started chat on the original surface', async () => {
   render(<CliSettings />);
   await waitFor(() => expect(screen.queryAllByText(/v1\.2\.3/, { selector: '.agent-meta' })).toHaveLength(13));
-  fireEvent.click(screen.getByText('手动排序'));
-  fireEvent.click(screen.getByLabelText('Codex ↑'));
   fireEvent.click(screen.getByLabelText('Codex'));
   await waitFor(() => expect((screen.getByLabelText('Codex 思考') as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByLabelText('Codex 思考'));
   fireEvent.click(screen.getByRole('button', { name: 'CLI' }));
   const settings = readAgentSettings(useAiConfigStore.getState().agentSettings);
-  expect(settings.order?.[0]).toBe('codex');
   expect(settings.preferences.codex).toMatchObject({ thinking: false, surface: 'terminal' });
   expect(agentLaunch('codex', true, settings, {})?.surface).toBe('chat');
   expect(agentLaunch('codex', false, settings, {})?.surface).toBe('terminal');
