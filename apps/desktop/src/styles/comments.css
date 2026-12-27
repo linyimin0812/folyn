@@ -1,0 +1,134 @@
+.html-comment-actions { display: flex; align-items: center; gap: 2px; }
+.html-comment-actions > button {
+  display: flex; align-items: center; justify-content: center; gap: 3px;
+  min-width: 28px; height: 28px; padding: 0 5px; border-radius: 6px; color: var(--t2);
+}
+.html-comment-actions > button:enabled:hover { background: var(--hov); color: var(--t1); }
+.html-comment-actions > button[aria-pressed="true"] { background: var(--accdim); color: var(--acc); }
+.html-comment-actions > button:disabled { color: var(--t3); cursor: wait; }
+
+/* Preview discussions share a type scale and field treatment across both hosts. */
+.comment-panel, .comment-popover {
+  color: var(--t1);
+  font-size: max(13px, var(--ui-font-size));
+  overflow-wrap: anywhere;
+}
+.comment-panel { width: 344px; flex: 0 1 344px; min-width: 260px; }
+.comment-popover {
+  width: min(352px, 100vw - 20px);
+  max-height: min(75vh, 100vh - 20px);
+  padding: 14px 16px 16px;
+  border: 1px solid var(--brd2);
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 14%), 0 2px 6px rgb(0 0 0 / 7%);
+}
+.comment-card {
+  background: var(--card);
+  padding: 12px;
+  border: 1px solid var(--brd);
+  border-radius: 13px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 4%);
+}
+.comment-card:hover { border-color: var(--brd2); }
+.comment-card[data-selected="true"] {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 3px var(--accglow);
+}
+.comment-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surf2);
+  border-radius: 10px;
+}
+.comment-filters button {
+  flex: auto;
+  padding: 4px 6px;
+  min-height: 26px;
+  border-radius: 7px;
+  color: var(--t2);
+  font-size: var(--fs-desc);
+}
+.comment-filters button:hover { color: var(--t1); }
+.comment-filters button[aria-pressed="true"] {
+  background: var(--panel);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+  font-weight: 600;
+  color: var(--t1);
+}
+.comment-quote {
+  max-height: min(7.5em, 22vh);
+  overflow: auto;
+  padding: 6px 10px;
+  border-inline-start: 3px solid color-mix(in srgb, var(--acc) 60%, var(--brd));
+  border-radius: 2px 8px 8px 2px;
+  background: var(--surf);
+  color: var(--t2);
+  font-size: var(--fs-row);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  tab-size: 3;
+}
+.comment-quote:is([data-location="modified"], [data-location="unanchored"]) {
+  border-color: var(--amber);
+}
+.comment-field {
+  background: var(--surf);
+  border: 1px solid var(--brd2);
+  border-radius: 10px;
+  font: inherit;
+  line-height: 1.55;
+  outline: none;
+}
+.comment-field::placeholder { color: var(--t3); }
+.comment-field:focus-within {
+  border-color: var(--acc);
+  background: var(--panel);
+  box-shadow: 0 0 0 3px var(--accglow);
+}
+.comment-primary {
+  background: var(--acc);
+  color: white;
+  font-weight: 500;
+}
+.comment-primary:enabled:hover { filter: brightness(1.07); }
+.comment-primary:disabled { background: var(--surf2); color: var(--t3); cursor: default; }
+.comment-icon, .comment-action, .comment-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 27px;
+  border-radius: 7px;
+  padding-inline: 6px;
+  font-size: var(--fs-desc);
+}
+.comment-icon { flex: none; width: 27px; padding: 0; color: var(--t3); }
+.comment-action:not(.text-acc) { color: var(--t2); }
+.comment-action:disabled { color: var(--t3); opacity: .65; cursor: default; }
+.comment-icon:hover, .comment-action:enabled:hover, .comment-status:hover { background: var(--hov); }
+.comment-action[aria-expanded="true"] { color: var(--acc); background: var(--accdim); }
+.comment-status { position: relative; color: var(--t2); background: var(--surf2); }
+.comment-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--t3);
+}
+.comment-status[data-status="pending"]::before { background: var(--amber); }
+.comment-status[data-status="resolved"]::before { background: var(--green); }
+.comment-status:focus-within, [data-folyn-comments-ui] button:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.comment-icon, .comment-primary, .comment-action, .html-comment-actions > button):enabled:active {
+    transform: scale(.96);
+  }
+}
+@media (prefers-contrast: more) {
+  .comment-card, .comment-field, .comment-quote { border-color: var(--t2); }
+  .comment-filters button[aria-pressed="true"] { outline: 1px solid currentColor; }
+}

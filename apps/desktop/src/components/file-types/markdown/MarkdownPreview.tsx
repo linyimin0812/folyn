@@ -17,6 +17,9 @@ import { navigateToDocLine, scrollToMountedHeading } from './headingNav';
 import { usePreviewActive } from './PreviewActiveContext';
 import { applyPreviewFindMarks, clearPreviewFindMarks } from './previewFindMarks';
 import { claimDocLineScroller, releaseDocLineScroller, type DocLineScrollOptions } from './docLineNavBridge';
+import { MarkdownCommentLayer } from '@/components/comments/MarkdownCommentLayer';
+import { CommentsEnabledContext, useCommentsEnabled } from '@/comments/CommentsEnabledContext';
+import { isExternalPath } from '@/utils/isExternalPath';
 import type { PreviewProps } from '../types';
 
 // ponytail: P2 — large-doc parse debounce knobs. Docs above
@@ -53,6 +56,8 @@ export interface MarkdownPreviewProps extends PreviewProps {
    * 渲染后重新应用（分块挂载 / 内容变化会重建 DOM）。
    */
   findText?: string | null;
+  /** Selection comments are enabled for vault documents by default. */
+  commentsEnabled?: boolean;
 }
 
 export function MarkdownPreview({
@@ -66,6 +71,7 @@ export function MarkdownPreview({
   hasSelection,
   fullRender = false,
   findText = null,
+  commentsEnabled = true,
 }: MarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [resolvedVaultRoot, setResolvedVaultRoot] = useState('');
@@ -216,7 +222,12 @@ export function MarkdownPreview({
     if (!Preview) return null;
     // ponytail: no recursion-depth guard — a markdown file that embeds itself
     // via :::file-preview will stack-overflow. Add a depth counter if it bites.
-    return createElement(Preview, { content, filePath: path, vaultRoot: resolvedVaultRoot });
+    // Embedded files share the outer document's panel and cannot own its picker.
+    return (
+      <CommentsEnabledContext.Provider value={false}>
+        {createElement(Preview, { content, filePath: path, vaultRoot: resolvedVaultRoot })}
+      </CommentsEnabledContext.Provider>
+    );
   }, [resolvedVaultRoot]);
 
   const openFile = useCallback((path: string) => {
@@ -225,8 +236,14 @@ export function MarkdownPreview({
   }, []);
 
   const componentMap = useMemo(() => {
-    return buildPreviewComponentMap({ filePath, assetBase, contentRef, onChangeRef, frontmatterLineCount });
-  }, [filePath, vaultRoot, resolvedVaultRoot, assetBase, frontmatterLineCount]);
+    return buildPreviewComponentMap({
+      filePath, assetBase, contentRef, onChangeRef, frontmatterLineCount,
+      // A windowed preview mounts only a narrow band around the viewport.
+      // Let its images decode as soon as their chunk mounts; lazy-loading
+      // inside that band just makes them pop in mid-scroll.
+      imageLoading: useChunked ? 'eager' : 'lazy',
+    });
+  }, [filePath, vaultRoot, resolvedVaultRoot, assetBase, frontmatterLineCount, useChunked]);
 
   // ponytail: full-document render — the exact pipeline that used to live
   // inline here, now shared with the chunked path (markdownPipeline.ts) so
@@ -297,21 +314,30 @@ export function MarkdownPreview({
     return els;
   }, [useChunked, windowed.mounted, chunks, componentMap, frontmatterLineCount, syncActive, docTotalLines, mapCacheKey]);
 
-  // ponytail: unmounted chunks render as height-estimated spacers — sized
-  // from the measured height of the chunk's last mount (leading gap
-  // included) when available, else from editor-line arithmetic. The height
+  // ponytail: unmounted chunks render as spacers — sized from the measured
+  // box of the chunk's last mount (leading gap, top and bottom margins
+  // included) when available, else from editor-line arithmetic. The box
   // cache is identity-keyed (startLine + text), so typing elsewhere leaves
-  // these measurements intact (no per-flush reset to estimates).
-  const spacerHeight = useCallback((i: number): number => {
-    const measured = windowed.measuredHeight(i);
-    if (measured != null && measured > 0) return measured;
+  // these measurements intact (no per-flush reset to estimates). Margins
+  // must travel with the height: a height-only spacer collapses differently
+  // with its neighbours (reading mode has no blank-gap divs to absorb
+  // them), so every chunk swap used to shift content and nudge scrollTop.
+  const spacerStyle = useCallback((i: number): React.CSSProperties => {
+    const measured = windowed.measuredSpacer(i);
+    if (measured) {
+      return {
+        height: `${measured.height}px`,
+        marginTop: `${measured.marginTop}px`,
+        marginBottom: `${measured.marginBottom}px`,
+      };
+    }
     const c = chunks[i];
     const lh = editorLineHeight > 0 ? editorLineHeight : CHUNK_ESTIMATE_LINE_HEIGHT;
     const prevEnd = i === 0 ? 0 : chunks[i - 1].startLine + chunks[i - 1].lineCount - 1;
     const leadingGapLines = i === 0
       ? c.startLine - 1 + frontmatterLineCount
       : c.startLine - prevEnd - 1;
-    return Math.max(8, (leadingGapLines + c.lineCount) * lh + 16);
+    return { height: `${Math.max(8, (leadingGapLines + c.lineCount) * lh + 16)}px` };
   }, [chunks, windowed, editorLineHeight, frontmatterLineCount]);
 
   // ponytail: runtime blank-gap compensation — the last piece of the
@@ -402,6 +428,7 @@ export function MarkdownPreview({
     hasSelection,
     ensureChunkMountedForLine: windowed.ensureChunkMountedForLine,
     chunkMountVersion: windowed.mountVersion,
+    contentVersion: windowed.layoutVersion,
   });
 
   // ⌘F 预览侧词级高亮：findText 每次变化（含 null 化）先清后标；渲染
@@ -445,6 +472,9 @@ export function MarkdownPreview({
   }, [parsePending, windowed.ensureChunkMountedForLine]);
 
   const previewActive = usePreviewActive();
+  const commentsAllowed = useCommentsEnabled();
+  const selectionCommentsEnabled =
+    commentsEnabled && commentsAllowed && (isExternalPath(filePath) || !!vaultRoot);
   useLayoutEffect(() => {
     const pending = pendingLineRef.current;
     if (!pending) return;
@@ -504,7 +534,7 @@ export function MarkdownPreview({
                 className="md-chunk-spacer"
                 data-md-chunk={i}
                 aria-hidden="true"
-                style={{ height: `${spacerHeight(i)}px` }}
+                style={spacerStyle(i)}
               />
             );
           })
@@ -513,6 +543,15 @@ export function MarkdownPreview({
             instance; PreviewActiveContext (inherited through the tree, also
             across its body portal) keeps parked panes from floating it. */}
         <LinkPreviewPopover />
+        <MarkdownCommentLayer
+          rootRef={containerRef}
+          docPath={filePath}
+          enabled={selectionCommentsEnabled}
+          active={previewActive}
+          renderVersion={parsedContent}
+          chunkVersion={windowed.mountVersion}
+          partial={useChunked}
+        />
       </div>
     </VaultContext.Provider>
   );

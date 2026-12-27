@@ -1,5 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500;600&family=Source+Code+Pro:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Roboto+Mono:wght@400;500;600&family=Space+Mono:wght@400;700&family=Inconsolata:wght@400;500;600&family=Sora:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Roboto:wght@300;400;500;700&family=Poppins:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;700&family=LXGW+WenKai:wght@400;500&display=swap');
 @import './styles/markdown-preview.css';
+@import './styles/comments.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -679,10 +680,30 @@ html.is-resizing::after { content: ''; position: fixed; inset: 0; z-index: 99999
    Without `>`, a :::file-preview embedding an image/html/pdf inside markdown
    matches :has() too, locking the whole preview page's scroll. */
 .prev-body:has(> .image-viewer) { padding: 0; overflow: hidden; }
-.prev-body:has(> .html-preview-frame) { padding: 0; overflow: hidden; }
-.html-preview-frame { width: 100%; height: 100%; border: none; background: #fff; }
+.prev-body:has(> .html-preview-frame) {
+  position: relative; padding: 0; overflow: hidden; scrollbar-gutter: auto;
+}
+.html-preview-frame { display: block; width: 100%; height: 100%; border: none; background: #fff; }
 .prev-body:has(> .pdf-viewer) { padding: 0; overflow: hidden; }
 .pdf-page-wrap { contain: layout style; }
+
+/* Floating preview comment controls */
+.folyn-comment-surface {
+  background-color: var(--panel);
+}
+@media (prefers-reduced-transparency: no-preference) {
+  .folyn-comment-surface {
+    background-color: color-mix(in srgb, var(--panel) 92%, transparent);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+}
+@media (prefers-contrast: more) {
+  .folyn-comment-surface {
+    background-color: var(--panel);
+    border-color: currentColor;
+  }
+}
 
 /* ── SKILL Meta Card (color-mix / linear-gradient) ── */
 /* Frontmatter panel: a document info block, not a banner. Quiet border and

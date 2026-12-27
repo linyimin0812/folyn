@@ -135,11 +135,76 @@ Chat does NOT call `useEffect` to re-typeset math on content append. rehype-math
 
 - The top-level child sequence of a chunked render and a full render must carry the SAME tagged blocks with the SAME doc-absolute `data-source-line` values, in order, with no content dropped or duplicated. This is what cursor-sync block queries, gap compensation, word selection and writeback walk — they must not be able to tell the modes apart.
 - Chunk children are hoisted as DIRECT children of `.md-preview` (no wrapper DOM). Unmounted chunks render as inert `div.md-chunk-spacer[data-md-chunk]` (no `data-source-line`, `aria-hidden`, height = last measured or line-arithmetic estimate). Spacers are invisible to every consumer that queries blocks or gaps.
+- A measured spacer reproduces the replaced chunk's full flow contribution, not just its border-box height. The per-chunk measurement records the unzoomed CSS-px distance from the FIRST rendered child's border-box top (the leading `.md-blank-gap` in sync mode, else the first block) to the LAST child's border-box bottom, plus the computed top margin of that first child and bottom margin of that last child. `MarkdownPreview` writes all three inline on the spacer. Without the margins, block margin collapse differs between a mounted chunk and its height-only spacer (reading mode has no gap divs; heading margins are much larger than paragraph margins), so every window change shifts content and the anchor correction visibly rewrites `scrollTop` — the scroll flicker reported for large docs. Never-measured chunks keep the old line-arithmetic estimate.
+- Late content growth inside a mounted chunk (a lazy image gets its height, a font swaps in) changes the chunk's measured box with no scroll or window event. `useWindowedChunks` observes the preview root with a ResizeObserver. In reading mode the callback restores the visible reader anchor by its content-space drift synchronously (ResizeObserver runs after layout but before paint), then schedules the window walk so the measured spacer box picks up the new height. In split mode it bumps `layoutVersion`, which re-runs `usePreviewCursorSync` into its drift-correction-only path (same inputs → never re-assert the cursor alignment). A stale measured box would make the chunk's later unmount replace it with a wrong-height spacer and jump everything below.
 - Static `.md-blank-gap` heights may DIVERGE between modes exactly where the full render's arithmetic cannot see unpositioned nodes (mjx-containers, invisible link reference definitions, raw-tag fallback splices with an empty component map): the full render overcounts those lines as blanks; the per-chunk arithmetic counts the real blanks (the chunker knows the spanning regions). No consumer reads static gap heights — runtime gap compensation (`planGapHeights`) pins every following block to the editor's line grid in both modes. A doc whose last chunk renders only unpositioned content (trailing display math) has no trailing EOF gap in chunked mode; the cursor-past-EOF extension then works on the last present gap after the last stamped block.
 - Link reference definitions resolve document-wide in CommonMark — per-chunk parses cannot see them — so any doc with a reference definition NEVER chunks (`chunkDoc.hasReferenceDefinitions` opt-out; conservative Phase A call).
 - Chunking activates only above BOTH thresholds (> 200 chunks AND body > 100 KB) — below them the render path is byte-identical to the historical single pass.
 
 `fullRender?: boolean` (default false) forces the full single-pass render above the thresholds. `exportService.renderMarkdownToHtmlViaDom` and `PresentationOverlay` MUST pass `fullRender: true` — export extracts innerHTML after settle (spacers would export as empty divs) and presentation mounts the whole doc for its own scrolling. Live preview panes stay windowed.
+
+### Selection comments
+
+Externally opened documents (absolute or home-relative paths) get the same
+Markdown and HTML comments as vault documents, with no vault required: the
+previews gate on `isExternalPath(filePath) || vaultRoot`, and WorkArea treats
+both as commentable. Their comments live machine-locally under
+`~/.folyn/external-comments/`, keyed by the resolved absolute path, so nothing
+is written next to the external document. Because external tabs survive vault
+switches, `commentStore.resetForVault()` keeps external threads, loaded flags,
+pending saves and in-flight loads; vault purge/delete/migrate helpers skip
+external paths.
+
+Only the active Markdown preview should observe document selection changes.
+Listen for release in the capture phase, including releases in the preview
+padding. A selection may settle after release. Coalesce the notifications
+in an animation frame, skip indexing during drag, and cancel pending work
+when parking a pane. A late notification must leave an open composer intact.
+
+In `MarkdownPreview.toolbar.test.tsx`, render the floating UI alongside the
+preview. Verify the button fits at the bottom edge and opens a focused input.
+Checking the stored quote alone misses toolbar placement and interaction bugs.
+Anchor pointer selections at release coordinates in viewport pixels. Preserve the
+point until late selection events settle. Keyboard selection uses range geometry.
+An embedded file preview cannot own the parent document’s comment controls.
+
+Paint table selections on `selectionchange` during the drag, including in
+read-only previews and the table focus view. Use one Custom Highlight over
+the selected text, including for entire rows. Leave padding and empty cells
+unpainted. Keep the DOM selection intact for copying and suppress native
+painting only on the selected table when the Highlight API is available.
+After release, a comment draft keeps the same text highlight while the
+composer has focus. Clear stale marks when the selection shrinks,
+the draft changes or the pane is parked. In WebKit, drag from column one
+into the middle of column three, then into the next row. Check for a blue
+strip in the last cell's padding both before and after mouseup.
+
+The comment text index separates
+columns with tabs and rows with newlines. Keep the synthetic separators out of
+the endpoints when converting between DOM ranges and comment offsets.
+
+### Image stability in the windowed preview
+
+- `VaultImage.tsx` caches the resolved src and natural dimensions per document
+  reference (`filePath` + `assetBase` + resolver presence + `src`) for the
+  session. Plain relative/absolute local paths resolve synchronously in the
+  state initializer, so re-mounting a chunk never paints a raw (invalid in
+  Tauri) `src` frame before the effect re-resolves it.
+- On `load`, cache `naturalWidth`/`naturalHeight`. Subsequent mounts pass
+  `width`/`height` attributes plus `data-intrinsic-size` (CSS `height:auto`)
+  so the browser reserves the aspect-ratio box before the bytes arrive.
+  `ResizableMedia` takes the cached natural width as its fallback layout width
+  when the source line has no persisted width marker (`intrinsicWidth`).
+  Do not replace an explicit raw-HTML width/height, and do not trust
+  `naturalWidth` 0 (broken/SVG-less images).
+- Windowed previews pass `imageLoading: 'eager'` through
+  `buildPreviewComponentMap`; the chunk window already bounds how many images
+  are mounted, and lazy-loading inside that band only makes them pop in while
+  scrolling. Full-render/export/live call sites keep lazy loading.
+- A first-ever image load still changes layout because its size is unknown.
+  The ResizeObserver anchor correction above keeps the visible reader anchor
+  steady; the dimension cache prevents the shift from repeating on every
+  chunk re-mount.
 
 ### Preview alignment
 
@@ -221,7 +286,7 @@ Shared table styles reserve one line of content height in empty cells through a 
 
 - `chunkMarkdown.ts` — O(lines) line scanner producing chunks that tile the body exactly (`startLine`, `lineCount`, `blankLinesAfter`, `hasReferenceDefinitions`). Chunk boundaries only ever sit on a real blank-line run, never inside a construct that spans blanks (fenced code, display math, HTML block runs, lists with loose items, tables, link reference definitions). An HTML block run is opened by a bare tag line (`^<tag` alone, attributes on the following lines) exactly like a complete `<tag …>` line — a multi-line raw-HTML tag is never split across chunks.
 - `markdownPipeline.ts` — the exact plugin chain MarkdownPreview used to inline, extracted into `buildMarkdownPipeline(opts)` / `renderMarkdownBody(md, opts)` so full and chunked renders share ONE chain and can never diverge. This is NOT `services/markdown/renderMarkdown.ts` (the simpler shared chat/export chain without rehypeBlankGap/highlight/componentMap) — two chains remain, as they always were, but each is single-sourced.
-- `useWindowedChunks.ts` — mounts chunks near the viewport (binary-search chunk-for-line, OVERSCAN 2 chunks/600px, one rAF recompute per mount change for convergence, scroll events coalesced to one recompute per frame). ALWAYS mounts the last chunk (EOF gap + scroll height). Zero-measured containers (jsdom, hidden) degrade to mounting all. `ensureChunkMountedForLine(docLine)` is the cursor-sync bridge and returns `true` when it staged a mount: a cursor line in an inter-chunk blank gap (a line that belongs to no chunk — `findChunkForLine` misses) mounts BOTH neighbor chunks via `chunksToMountForLine` (exported pure function) so the sync's target scan always finds a block at or around the cursor. `mountVersion` re-triggers the sync effect after the mount commits. Measured chunk heights live in a map keyed by chunk IDENTITY (`startLine` + text — the same key the per-chunk element cache uses) and are pruned during render when the chunk array changes: an in-place edit drops only the edited chunk's measurement (its spacer falls back to the line-arithmetic estimate on that render) and keeps every unchanged chunk's measured height. The old design — index-keyed map cleared in a `useEffect([chunks])` AFTER the render — kept the edited chunk's stale height through the render (wrong spacer) and reset ALL unmounted spacer geometry on every debounced parse flush while typing.
+- `useWindowedChunks.ts` — mounts chunks near the viewport (binary-search chunk-for-line, OVERSCAN 2 chunks/600px, one rAF recompute per mount change for convergence, scroll events coalesced to one recompute per frame). ALWAYS mounts the last chunk (EOF gap + scroll height). Zero-measured containers (jsdom, hidden) degrade to mounting all. `ensureChunkMountedForLine(docLine)` is the cursor-sync bridge and returns `true` when it staged a mount: a cursor line in an inter-chunk blank gap (a line that belongs to no chunk — `findChunkForLine` misses) mounts BOTH neighbor chunks via `chunksToMountForLine` (exported pure function) so the sync's target scan always finds a block at or around the cursor. `mountVersion` re-triggers the sync effect after the mount commits. Measured chunk boxes (height + first/last block margins) live in a map keyed by chunk IDENTITY (`startLine` + text — the same key the per-chunk element cache uses) and are pruned during render when the chunk array changes: an in-place edit drops only the edited chunk's measurement (its spacer falls back to the line-arithmetic estimate on that render) and keeps every unchanged chunk's measured box. The old design — index-keyed map cleared in a `useEffect([chunks])` AFTER the render — kept the edited chunk's stale height through the render (wrong spacer) and reset ALL unmounted spacer geometry on every debounced parse flush while typing.
 - Per-chunk output cache in `MarkdownPreview` keyed by render-affecting inputs (component-map key, frontmatter, sync mode, gap offset/totalLines, startLine) with the chunk text stored for verification — typing re-parses only the chunks whose text or position changed.
 - `usePreviewCursorSync.ts` request gate — the sync effect re-runs on EVERY `mountVersion` bump (the window changes constantly while the READER scrolls). A completed request whose inputs (cursor line + viewport metrics, editor lineHeight, selection, parsed content, sync-target) are unchanged is a NO-OP: the reader's scroll position survives window churn. (Before the gate, every mount-only re-run re-asserted the alignment — with the cursor's chunks unmounted the target scan found nothing and jumped the preview to the top.) A request whose mount is still pending (staged by `ensureChunkMountedForLine`) writes NO scroll/highlight and retries on the next `mountVersion` against committed DOM — no alignment against stale DOM. The `restoringScroll`/hidden guards run BEFORE the mount bridge: during PreviewPane's scroll-restore hold a cursor move mounts nothing (otherwise mount → rAF unmount → mount… ran as a frame-rate loop).
 - `usePreviewCursorSync.ts` drift correction — a mountVersion-only re-run of a COMPLETED request corrects by the aligned block's CONTENT-SPACE drift (`rect.top − container.top + scrollTop`, a scroll-invariant: reader scrolling never changes it, spacer→chunk swaps above do). `scrollTop += drift` restores the aligned screen position without re-running the alignment — the reader who scrolled away is NOT snapped back (their drift measures 0; a reader far past the target has it unmounted → skipped), and off-screen mounts no longer make their content jump (the correction doubles as scroll anchoring). The anchor re-bases to the post-correction offset (the drift moved the block's content position permanently; keeping the old anchor over-corrects cumulatively). `requestRef` records the aligned element + its content offset + its post-write screen top; the correction skips when the element is disconnected/hidden, and — the SCREEN gate — when the screen position is already steady (content-space drift with a steady screen top means the browser's NATIVE CSS scroll anchoring compensated the same shift in the same layout pass; correcting on top of it double-compensates, one visible jump per mounted chunk). The pre-mount band makes this correction a rarely-firing SAFETY NET (coverage gaps: tall viewports over the cap, wrap under-estimates) rather than the primary mechanism — the user-visible flicker (闪动) of a correction chain was the report that motivated the pre-mount.
@@ -247,7 +312,7 @@ split cursor sync unchanged.
 
 Route `navigateToHeadingLine(container, line)` through the windowed preview that owns the outline. The source list includes headings with no DOM node. Scrolling to the closest mounted block cannot force a distant chunk to mount. Use the source-line bridge to stage the target band, then scroll the exact heading in the layout effect. Two clicks can share a staged band before React commits. Keep the latest request pending until that band is in the DOM. Smooth scrolling across estimated spacers can miss the target by multiple screens.
 
-Cache measured heights in unzoomed CSS pixels. In reading mode, capture the first visible block before trimming the window and compensate its movement before paint. Skip compensation during scroll restoration or reader movement. A reduction in the maximum scroll position can clamp the old position during the swap. Account for this near EOF. Split mode already has its own cursor anchor.
+Cache measured spacer boxes (height, plus first/last block margins) in unzoomed CSS pixels. In reading mode, capture the first visible block before trimming the window and compensate its movement before paint. Exact spacer geometry should make that correction a no-op for measured chunks; it remains the safety net for never-measured estimates. Skip compensation during scroll restoration or reader movement. A reduction in the maximum scroll position can clamp the old position during the swap. Account for this near EOF. Split mode already has its own cursor anchor.
 
 `MarkdownPreview.windowed.test.tsx` exercises adjacent distant clicks in one render and a spacer swap with block margins. In WebKit, check repeated jumps near EOF at different reading zooms. The heading must stay visible when the document ends too soon to align it at the top.
 

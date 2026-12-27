@@ -120,6 +120,11 @@ const docChunkGapLine = (i: number) => 4 * i + 4;
 // distinguishable from line-arithmetic estimates).
 const HEIGHTS = new Map<number, number>();
 let scrollContainerEl: HTMLElement | null = null;
+// Opt-in layout model for the spacer-margin regression: the injected CSS
+// gives reading-mode blocks real vertical margins, and spacers use the
+// margins MarkdownPreview writes inline (pre-fix spacers fall back to the
+// old `-1em 0 0` CSS contribution).
+let marginAware = false;
 
 const registerDoc = (content: string) => {
   HEIGHTS.clear();
@@ -145,13 +150,37 @@ const childHeight = (el: HTMLElement): number => {
   return HEIGHTS.get(Number(el.getAttribute('data-source-line'))) ?? 0;
 };
 
+const marginOf = (el: HTMLElement): { top: number; bottom: number } => {
+  if (el.classList.contains('md-chunk-spacer')) {
+    const top = parseFloat(el.style.marginTop);
+    const bottom = parseFloat(el.style.marginBottom);
+    return {
+      top: Number.isFinite(top) ? top : -16,
+      bottom: Number.isFinite(bottom) ? bottom : 0,
+    };
+  }
+  if (el.classList.contains('md-blank-gap')) return { top: 0, bottom: 0 };
+  if (el.tagName === 'H1') return { top: 20, bottom: 8 };
+  if (el.tagName === 'P') return { top: 0, bottom: 16 };
+  return { top: 0, bottom: 0 };
+};
+
 /** Content-space top of a child of .md-preview (children walk). */
 const topOf = (el: HTMLElement): number => {
   const rootEl = el.closest('.md-preview');
   if (!rootEl) return 0;
   const margins = rootEl.hasAttribute('data-test-margins');
   let y = CONTENT_TOP;
+  let prevBottom = 0;
   for (const kid of Array.from(rootEl.children) as HTMLElement[]) {
+    if (marginAware) {
+      const m = marginOf(kid);
+      y += Math.max(prevBottom, m.top);
+      prevBottom = m.bottom;
+      if (kid === el) return y;
+      y += childHeight(kid);
+      continue;
+    }
     if (kid === el) return y;
     y += childHeight(kid);
     if (margins && kid.hasAttribute('data-source-line')) y += 16;
@@ -587,5 +616,126 @@ describe('MarkdownPreview windowed rendering — simulated scroller', () => {
     // not reset geometry anywhere visible).
     expect(textOf(utils)).toContain('chunk 33 heading');
     cleanup();
+  }, 90_000);
+
+  it('keeps the reader position steady when measured chunks become margin-bearing spacers (reading mode)', async () => {
+    registerDoc(LARGE);
+    const style = document.createElement('style');
+    style.textContent = [
+      '.md-preview[data-test-margin-css] h1 { margin: 20px 0 8px; }',
+      '.md-preview[data-test-margin-css] p { margin: 0 0 16px; }',
+    ].join('\n');
+    document.head.appendChild(style);
+    marginAware = true;
+    try {
+      const utils = renderIdle(LARGE);
+      // Before the first window measurement: the chunk's measured margins
+      // come from its rendered blocks (h1 20/8, p 0/16).
+      root(utils).setAttribute('data-test-margin-css', '');
+      const sc = armScroller(utils);
+      await waitForWindowed(utils);
+      // Wait for the initial window walk to narrow from the estimate-based
+      // initial set, so its mounted chunks have measured boxes.
+      await waitFor(() => expect(spacerOf(utils, 20)).toBeTruthy(), { timeout: 10_000 });
+      await sleep(150);
+
+      // A small scroll unmounts measured chunks above the viewport while
+      // fresh (still unmeasured) chunks mount below it. With exact spacer
+      // margins no visible layout shifts, so the anchor correction must not
+      // rewrite scrollTop. The pre-fix height-only spacer loses the heading's
+      // 28px margin and the paragraph's 16px margin; the anchor correction
+      // then moves scrollTop away from the reader's chosen position.
+      sc.scrollTop = 1600;
+      sc.dispatchEvent(new Event('scroll'));
+      await waitFor(() => expect(spacerOf(utils, 0)).toBeTruthy(), { timeout: 10_000 });
+      await waitFor(() => expect(textOf(utils)).not.toContain('chunk 0 heading'), { timeout: 10_000 });
+      await sleep(200);
+      expect(sc.scrollTop).toBe(1600);
+      // The measured spacer carries the first block's margins explicitly.
+      expect(spacerOf(utils, 0)?.style.marginTop).toBe('20px');
+      expect(spacerOf(utils, 0)?.style.marginBottom).toBe('8px');
+    } finally {
+      style.remove();
+      marginAware = false;
+      cleanup();
+    }
+  }, 60_000);
+
+  it('keeps the reader anchor steady and remeasures a chunk when a late image load grows content above the viewport', async () => {
+    registerDoc(LARGE);
+    type ObserverRecord = { cb: ResizeObserverCallback; targets: Set<Element>; disconnected: boolean };
+    const observerRecords: ObserverRecord[] = [];
+    class FakeResizeObserver {
+      private readonly record: ObserverRecord;
+      constructor(cb: ResizeObserverCallback) {
+        this.record = { cb, targets: new Set(), disconnected: false };
+        observerRecords.push(this.record);
+      }
+      observe(el: Element) { this.record.targets.add(el); }
+      unobserve(el: Element) { this.record.targets.delete(el); }
+      disconnect() { this.record.disconnected = true; }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    try {
+      const utils = render(
+        <MarkdownPreview
+          content={LARGE}
+          filePath="/tmp/note.md"
+          vaultRoot=""
+          onChange={() => {}}
+          cursorLine={0}
+          cursorViewportY={0}
+          editorViewportTop={0}
+          hasSelection={false}
+          commentsEnabled={false}
+        />,
+      );
+      const sc = armScroller(utils);
+      await waitForWindowed(utils);
+      // Wait for the initial estimate-based window to narrow (far reading
+      // chunks are spacers again) before scrolling.
+      await waitFor(() => expect(spacerOf(utils, 40)).toBeTruthy(), { timeout: 10_000 });
+      await sleep(150);
+
+      sc.scrollTop = 900;
+      sc.dispatchEvent(new Event('scroll'));
+      await waitFor(() => {
+        expect(spacerOf(utils, 0)).toBeTruthy();
+        expect(textOf(utils)).toContain('chunk 8 heading');
+      }, { timeout: 10_000 });
+      await sleep(150);
+
+      const anchor = root(utils).querySelector('[data-source-line="31"]') as HTMLElement;
+      const growing = root(utils).querySelector('[data-source-line="29"]') as HTMLElement;
+      const anchorTop = anchor.getBoundingClientRect().top;
+      const scRect = sc.getBoundingClientRect();
+      expect(growing.getBoundingClientRect().bottom).toBeLessThanOrEqual(scRect.top);
+      const chunkIndex = (29 - 1) / 2;
+
+      // A lazy image inside chunk 14 (the heading above the anchor) finishes
+      // loading and makes that chunk 200px taller.
+      HEIGHTS.set(29, 20 + 200);
+      expect(anchor.getBoundingClientRect().top).toBe(anchorTop + 200);
+      const rootObservers = observerRecords.filter((r) => !r.disconnected && r.targets.has(root(utils)));
+      expect(rootObservers.length).toBeGreaterThan(0);
+      act(() => {
+        for (const r of rootObservers) r.cb([], {} as ResizeObserver);
+      });
+      // ResizeObserver callbacks run pre-paint: the anchor is restored in
+      // the same frame instead of letting the whole viewport jump 200px.
+      expect(anchor.getBoundingClientRect().top).toBe(anchorTop);
+      expect(sc.scrollTop).toBe(1100);
+
+      // The observer also re-walks the window so the chunk's cached box gets
+      // the new height before it later becomes a spacer.
+      await sleep(150);
+      sc.scrollTop = 5000;
+      sc.dispatchEvent(new Event('scroll'));
+      await waitFor(() => expect(spacerOf(utils, chunkIndex)).toBeTruthy(), { timeout: 10_000 });
+      expect(parseFloat(spacerOf(utils, chunkIndex)!.style.height)).toBe(20 + 200);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
   }, 90_000);
 });

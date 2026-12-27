@@ -274,6 +274,25 @@ Reference: `src/components/file-types/html/index.ts`, `src/components/file-types
 
 ---
 
+## HTML preview block comments
+
+- Portal the active HTML preview's comment icons to the non-scrolling right
+  end of the tab strip. In focus mode, float them over the preview's top right.
+  Only show the bottom hint while picking. Move only the controls so the
+  iframe remains mounted and retains its scroll position.
+- Keep `HtmlPreview` in its existing scripts-only sandbox. The host sends
+  `pick-mode` with an explicit enabled flag. Toggling it preserves the iframe
+  and its scroll position. Native selections never open comment UI.
+- Only a matching active frame and channel may submit a `block` while armed.
+  Validate text offsets and click coordinates, then add the frame origin once.
+  Share the rendered-text index with highlighting. Keep comment bodies in the host.
+- Intercept page clicks while picking. A successful pick or Escape ends the
+  mode. A textless target keeps it active and displays a hint. Relinking
+  requires explicit confirmation and must not open a new composer.
+- Exercise gestures in `commentBridge.test.ts` and the parent in
+  `HtmlPreview.comments.test.tsx`. A syntax-only script check misses event
+  ordering, target selection and accidental native link activation.
+
 ## AI File-Change Routing for Custom Editors
 
 When the AI panel modifies a file, the CLI writes the file to disk and emits a `file_change` event. `aiStore.addFileChange` hands it to the injected `EditorFileChangeApplier`, which routes by whether the target tab's provider has a `shell-editor` mode:

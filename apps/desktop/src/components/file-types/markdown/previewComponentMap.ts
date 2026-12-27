@@ -98,12 +98,16 @@ export interface PreviewComponentMapParams {
   contentRef: React.MutableRefObject<string>;
   onChangeRef: React.MutableRefObject<((content: string) => void) | undefined>;
   frontmatterLineCount: number;
+  /** Windowed previews already mount only a small band of chunks, so their
+   *  local images should start decoding immediately instead of waiting for
+   *  the browser's lazy-load proximity (a visible pop-in while scrolling). */
+  imageLoading?: 'lazy' | 'eager';
 }
 
 /** Build the full rehype-react component map for the markdown preview:
  *  registry container directives + heading anchors + external links +
  *  vault-resolved images + code-block/rendered fences + raw HTML filtering. */
-export function buildPreviewComponentMap({ filePath, assetBase, contentRef, onChangeRef, frontmatterLineCount }: PreviewComponentMapParams): Record<string, React.ComponentType<any>> {
+export function buildPreviewComponentMap({ filePath, assetBase, contentRef, onChangeRef, frontmatterLineCount, imageLoading = 'lazy' }: PreviewComponentMapParams): Record<string, React.ComponentType<any>> {
   const map = buildComponentMap(frontmatterLineCount);
   // Add heading components with auto-generated id anchors for outline navigation
   const headingLevels = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
@@ -241,7 +245,7 @@ export function buildPreviewComponentMap({ filePath, assetBase, contentRef, onCh
     const sourceLineRaw = rest['data-source-line'] ?? node?.properties?.['data-source-line'];
     const sourceLine = sourceLineRaw != null ? Number(sourceLineRaw) : undefined;
     return createElement(VaultImageInner, {
-      src, alt, rest, sourceLine, filePath, assetBase,
+      src, alt, rest, sourceLine, filePath, assetBase, imageLoading,
       contentRef, onChangeRef,
     });
   };

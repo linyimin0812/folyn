@@ -19,6 +19,7 @@ import { hideAllWebviews } from '../file-types/web/WebViewer';
 import { TabBar } from './TabBar';
 import { EditorPane } from './EditorPane';
 import { PreviewPane } from './PreviewPane';
+import { PreviewActionsContext } from './PreviewActionsContext';
 import { OutlineSidebar } from './OutlineSidebar';
 import { navigateToHeadingLine, navigateToDocLine, snapshotComponentState } from '@/components/file-types/markdown/headingNav';
 import { scrollPreviewToDocLine } from '@/components/file-types/markdown/docLineNavBridge';
@@ -36,6 +37,11 @@ import { isFindEligible } from './findEligibility';
 import { runDocLineJumpRetry } from './docLineJump';
 import { closeTab as closeTabWithSnapshot, saveFile } from '@/services/editorIoService';
 import { editorReadingAnchor, previewReadingAnchor, type ReadingAnchor } from './markdownViewAnchor';
+import { CommentPanel } from '@/components/comments/CommentPanel';
+import { CommentFloatingUi } from '@/components/comments/CommentFloatingUi';
+import { CommentReviewModal } from '@/components/comments/CommentReviewModal';
+import { useCommentStore } from '@/store/commentStore';
+import { CommentPanelButton } from '@/components/comments/CommentPanelButton';
 
 // ponytail: inline `kind: 'component'` editors (Excalidraw / rich-text / web)
 // currently have no per-tab abort lifecycle. A never-aborting signal keeps the
@@ -133,6 +139,28 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   // now a split-level sibling, not inside the preview — can still scroll the
   // preview to a heading on click.
   const previewBodyRef = useRef<HTMLDivElement>(null);
+  const [previewActionsTarget, setPreviewActionsTarget] = useState<HTMLDivElement | null>(null);
+
+  // ── Selection comments (Markdown + HTML previews) ─────────────────────
+  const commentablePath =
+    activeTab &&
+    (activeTab.fileType === 'markdown' || activeTab.fileType === 'html')
+      ? activeTab.path
+      : null;
+  const commentable = !!commentablePath;
+  const commentsPanelOpen = useCommentStore((s) => s.panelOpen);
+  useEffect(() => {
+    if (!commentablePath) return;
+    void useCommentStore.getState().ensureLoaded(commentablePath);
+  }, [commentablePath]);
+
+  useEffect(() => {
+    const store = useCommentStore.getState();
+    store.setDraft(null);
+    store.closeCard();
+    store.cancelRelink();
+    store.selectThread(null);
+  }, [activeTabId]);
 
   // Get the handler for the active tab
   const handler = activeTab ? getHandlerById(activeTab.fileType) : undefined;
@@ -633,6 +661,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       {/* File tabs — hidden in focus mode so only the editor/preview shows */}
       {tabs.length > 0 && !focusMode && (
         <TabBar
+          previewActionsRef={setPreviewActionsTarget}
           tabs={tabs}
           mruOrder={mruOrder}
           activeTabId={activeTabId}
@@ -783,6 +812,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           viewers) keep their document and inner scroll across tab switches.
           Keyed by tab and rendered in tab order: React never moves a kept
           node, and moving an iframe in the DOM would reload it. */}
+      <PreviewActionsContext.Provider value={previewActionsTarget}>
       {previewTabs.map((tab) => {
         const shown = tab.id === activeTab?.id && showPreview;
         const mode = shown ? shownViewMode : (tab.viewMode ?? getDefaultMode(getHandlerById(tab.fileType)) ?? viewMode);
@@ -808,6 +838,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           />
         );
       })}
+      </PreviewActionsContext.Provider>
 
       {/* In-document find (spec 5.3) — the ONE shared find bar, editor and
           preview alike. Floats over the content area (above whatever mode is
@@ -832,6 +863,16 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
         />
       )}
 
+      {commentable && commentsPanelOpen && showPreview && activeTab && (
+        <CommentPanel docPath={activeTab.path} />
+      )}
+
+      {commentablePath && showPreview && !commentsPanelOpen && activeTab?.fileType === 'markdown' && (
+        <div className="absolute right-3 top-2 z-20">
+          <CommentPanelButton docPath={commentablePath} />
+        </div>
+      )}
+
       </>)}
       </div>{/* end content area */}
 
@@ -854,6 +895,8 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           vaultRoot={vaultRoot}
         />
       )}
+      <CommentFloatingUi />
+      <CommentReviewModal />
     </div>
   );
 }

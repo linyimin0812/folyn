@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Copy, Check, FoldHorizontal, Maximize2, Pin, UnfoldHorizontal } from 'lucide-react';
 import { FocusViewShell } from './FocusViewShell';
 import { usePreviewActive } from './PreviewActiveContext';
+import { installTableSelection } from './tableSelection';
 import { applyTableLayout, observeTableFrame } from './tableLayout';
 
 interface TableFocusWrapProps {
@@ -57,7 +58,11 @@ export function TableFocusView({ sourceLine, onClose, children, liveTable }: Tab
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(checkOverflow);
     observer?.observe(el);
     observer?.observe(table);
-    return () => observer?.disconnect();
+    const removeSelection = installTableSelection(frame);
+    return () => {
+      removeSelection?.();
+      observer?.disconnect();
+    };
   }, [active, children, liveTable]);
 
   const handleCopy = async () => {

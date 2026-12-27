@@ -124,6 +124,34 @@ function chunkIdentity(c: MarkdownChunk): string {
   return `${c.startLine}\u0000${c.text}`;
 }
 
+/**
+ * Geometry of a mounted chunk's rendered box, measured in unzoomed CSS px.
+ * A spacer must replace the chunk's contribution to flow layout exactly:
+ * its border-box height alone is not enough because block margins collapse
+ * with the neighbours (reading mode has no blank-gap divs to absorb them).
+ */
+export interface ChunkMetrics {
+  /** First rendered child's border-box top → last child's border-box bottom. */
+  height: number;
+  /** Computed top margin of the first rendered child (may be a blank gap's
+   *  negative margin in split/cursor-sync mode). */
+  marginTop: number;
+  /** Computed bottom margin of the last rendered child. */
+  marginBottom: number;
+}
+
+/** The visible block the reader is looking at, tracked in content space so
+ *  it can be kept steady across late layout changes (lazy images, fonts). */
+interface WindowAnchor {
+  block: HTMLElement;
+  /** Screen-space top when the anchor was captured (for the mount swap). */
+  top: number;
+  sc: HTMLElement;
+  scrollTop: number;
+  /** Scroll-invariant top: `rect.top - scRect.top + scrollTop`. */
+  contentTop: number;
+}
+
 export interface WindowedChunksParams {
   /** Windowing armed (doc above the chunked threshold). */
   enabled: boolean;
@@ -142,19 +170,22 @@ export interface WindowedChunksState {
   mounted: Set<number>;
   /** Bumps by 1 on every mounted-set change. */
   mountVersion: number;
+  /** Bumps on async content size changes in split mode so the cursor-sync
+   *  drift correction re-runs (reading mode corrects its own anchor). */
+  layoutVersion: number;
   /** Mount the chunk(s) needed to sync a doc-absolute line (cursor sync)
    *  plus the post-alignment BAND around them (see ensureChunkMountedForLine).
    *  Returns true when the mounted set changed (a mount commit is pending
    *  — the DOM is stale until the re-render). */
   ensureChunkMountedForLine: (docLine: number) => boolean;
   /**
-   * Measured content-space height of chunk `i` (leading gap included),
+   * Measured box of chunk `i` (leading gap and block margins included),
    * or undefined when never measured. Keyed by chunk IDENTITY
    * (startLine + text) internally, so an edit elsewhere in the doc keeps
    * the measurements of unchanged chunks — spacers don't collapse back
    * to line-arithmetic estimates on every parse flush.
    */
-  measuredHeight: (i: number) => number | undefined;
+  measuredSpacer: (i: number) => ChunkMetrics | undefined;
 }
 
 export function useWindowedChunks({
@@ -178,7 +209,7 @@ export function useWindowedChunks({
   // Measured heights keyed by chunk IDENTITY (startLine + text), not
   // index: indices shift on every edit; identities survive edits that
   // don't touch the chunk.
-  const measuredHeightsRef = useRef<Map<string, number>>(new Map());
+  const measuredBoxesRef = useRef<Map<string, ChunkMetrics>>(new Map());
   const prevChunksRef = useRef<MarkdownChunk[] | null>(null);
   const [mounted, setMounted] = useState<Set<number>>(() => {
     if (!enabled) return new Set(chunks.map((_, i) => i));
@@ -195,24 +226,45 @@ export function useWindowedChunks({
     return set;
   });
   const [mountVersion, setMountVersion] = useState(0);
+  const [layoutVersion, setLayoutVersion] = useState(0);
   mountedRef.current = mounted;
 
   // A spacer replaces a border box, but collapsing margins and unmeasured
   // blocks above the viewport can change its actual contribution to layout.
   // Keep a visible block steady across this one commit, before paint.
-  const anchorRef = useRef<{ block: HTMLElement; top: number; sc: HTMLElement; scrollTop: number } | null>(null);
+  const anchorRef = useRef<WindowAnchor | null>(null);
+  // The anchor after the last settled window walk. Late content growth
+  // (a lazy image gets its height, a font loads) arrives through the
+  // ResizeObserver below; comparing this anchor's content-space position
+  // tells us exactly how far the layout above the reader moved.
+  const readerAnchorRef = useRef<WindowAnchor | null>(null);
   useLayoutEffect(() => {
     const anchor = anchorRef.current;
     anchorRef.current = null;
     if (!anchor || syncActive || !anchor.block.isConnected) return;
     const { sc, block, top, scrollTop } = anchor;
-    if (sc.dataset.restoringScroll !== undefined) return;
+    if (sc.dataset.restoringScroll !== undefined) {
+      readerAnchorRef.current = null;
+      return;
+    }
     // Trimming a large band can shrink the scroll range past the old
     // scrollTop. A browser clamp to that new maximum is part of the swap.
     const clamped = scrollTop > sc.scrollTop && sc.scrollHeight - sc.clientHeight <= sc.scrollTop + 1;
-    if (sc.scrollTop !== scrollTop && !clamped) return;
+    if (sc.scrollTop !== scrollTop && !clamped) {
+      readerAnchorRef.current = null;
+      return;
+    }
     const shift = block.getBoundingClientRect().top - top;
     if (Math.abs(shift) > 1) sc.scrollTop += shift;
+    const afterTop = block.getBoundingClientRect().top;
+    const scRect = sc.getBoundingClientRect();
+    readerAnchorRef.current = {
+      block,
+      top: afterTop,
+      sc,
+      scrollTop: sc.scrollTop,
+      contentTop: afterTop - scRect.top + sc.scrollTop,
+    };
   }, [mounted, syncActive]);
 
   const commit = useCallback((next: Set<number>, anchor: typeof anchorRef.current = null) => {
@@ -239,13 +291,13 @@ export function useWindowedChunks({
   // StrictMode double-renders are safe.
   if (prevChunksRef.current !== chunks) {
     prevChunksRef.current = chunks;
-    const pruned = new Map<string, number>();
+    const pruned = new Map<string, ChunkMetrics>();
     for (const c of chunks) {
       const k = chunkIdentity(c);
-      const h = measuredHeightsRef.current.get(k);
-      if (h != null) pruned.set(k, h);
+      const box = measuredBoxesRef.current.get(k);
+      if (box != null) pruned.set(k, box);
     }
-    measuredHeightsRef.current = pruned;
+    measuredBoxesRef.current = pruned;
   }
 
   const recompute = useCallback(() => {
@@ -277,12 +329,13 @@ export function useWindowedChunks({
     // DOMRects include the reading zoom. Inline spacer heights are CSS px
     // inside the zoomed root, so applying the zoom twice breaks convergence.
     const zoom = parseFloat(getComputedStyle(root).zoom) || 1;
-    const heights = measuredHeightsRef.current;
-    const starts = new Map<number, number>();
-    const ends = new Map<number, number>();
-    // Leading .md-blank-gap(s) before a chunk's first block belong to that
-    // chunk (per-chunk rehypeBlankGap); accumulate their measured height.
-    let pendingGap = 0;
+    const boxes = measuredBoxesRef.current;
+    // Per-chunk first/last rendered child. A chunk's leading .md-blank-gap
+    // belongs to that chunk (per-chunk rehypeBlankGap), so it is the first
+    // element we measure for a gap-rendering chunk.
+    const firstChild = new Map<number, HTMLElement>();
+    const lastChild = new Map<number, HTMLElement>();
+    let pendingGaps: HTMLElement[] = [];
     for (const kid of Array.from(root.children) as HTMLElement[]) {
       if (kid.classList.contains('md-chunk-spacer')) {
         const rect = kid.getBoundingClientRect();
@@ -294,11 +347,11 @@ export function useWindowedChunks({
             }
           }
         }
-        pendingGap = 0;
+        pendingGaps = [];
         continue;
       }
       if (kid.classList.contains('md-blank-gap')) {
-        pendingGap += kid.getBoundingClientRect().height;
+        pendingGaps.push(kid);
         continue;
       }
       const lineRaw = kid.getAttribute('data-source-line');
@@ -312,18 +365,47 @@ export function useWindowedChunks({
         }
       }
       if (!syncActive && !anchor && rect.bottom > scRect.top && rect.top < scRect.bottom && rect.height > 0) {
-        anchor = { block: kid, top: rect.top, sc, scrollTop: sc.scrollTop };
+        anchor = {
+          block: kid,
+          top: rect.top,
+          sc,
+          scrollTop: sc.scrollTop,
+          contentTop: rect.top - scRect.top + sc.scrollTop,
+        };
       }
-      // Measurement in content space (chunk height incl. its leading gap).
-      const contentTop = rect.top - scRect.top + sc.scrollTop;
-      if (!starts.has(idx)) starts.set(idx, contentTop - pendingGap);
-      ends.set(idx, Math.max(ends.get(idx) ?? 0, contentTop + rect.height));
-      pendingGap = 0;
+      if (!firstChild.has(idx)) firstChild.set(idx, pendingGaps[0] ?? kid);
+      lastChild.set(idx, kid);
+      pendingGaps = [];
     }
-    for (const [idx, start] of starts) {
-      heights.set(chunkIdentity(chunks[idx]), ((ends.get(idx) ?? start) - start) / zoom);
+    // The trailing EOF gap is rendered only by the last chunk, after its
+    // last block. Fold it into that chunk's measured box so an unmounted
+    // last chunk would still contribute the same scroll room.
+    const lastIdx = chunks.length - 1;
+    if (pendingGaps.length > 0 && lastChild.has(lastIdx)) {
+      lastChild.set(lastIdx, pendingGaps[pendingGaps.length - 1]);
+    }
+    for (const [idx, first] of firstChild) {
+      const last = lastChild.get(idx);
+      if (!last) continue;
+      const firstRect = first.getBoundingClientRect();
+      const lastRect = last.getBoundingClientRect();
+      const height = (lastRect.bottom - firstRect.top) / zoom;
+      if (!(height > 0)) continue;
+      // getComputedStyle reports margins in zoomed px (like DOMRects); the
+      // spacer's inline margins live inside the zoomed root, so store the
+      // unzoomed CSS px value. Missing computed values (jsdom) → 0.
+      const marginTop = parseFloat(getComputedStyle(first).marginTop);
+      const marginBottom = parseFloat(getComputedStyle(last).marginBottom);
+      boxes.set(chunkIdentity(chunks[idx]), {
+        height,
+        marginTop: Number.isFinite(marginTop) ? marginTop / zoom : 0,
+        marginBottom: Number.isFinite(marginBottom) ? marginBottom / zoom : 0,
+      });
     }
     commit(next, anchor);
+    // Keep the settled reader anchor for late asynchronous content growth.
+    // In split mode usePreviewCursorSync owns alignment instead.
+    readerAnchorRef.current = syncActive ? null : anchor;
   }, [enabled, syncActive, chunks, containerRef, frontmatterLineCount, commit]);
 
   // Scroll events can fire faster than frames — coalesce recomputes to
@@ -357,6 +439,63 @@ export function useWindowedChunks({
       }
     };
   }, [enabled, chunks, recompute, schedule, mounted, containerRef]);
+
+  // Late content growth inside an already-mounted chunk (an <img> finishes
+  // loading, a font swaps in) is invisible to the scroll-driven window walk.
+  // ResizeObserver delivers its callback after layout but BEFORE paint, so
+  // the reader anchor can be restored in the same frame. Also re-walk the
+  // window so the measured spacer box picks up the new height — otherwise
+  // the chunk's later unmount would replace it with a stale-height spacer
+  // and shift everything below (the reported image-scroll flicker).
+  const handleContentResize = useCallback(() => {
+    if (syncActive) {
+      // Split mode: let the cursor-sync drift correction re-run instead of
+      // fighting it with a second anchor owner.
+      setLayoutVersion((v) => v + 1);
+    } else {
+      const anchor = readerAnchorRef.current;
+      if (
+        anchor &&
+        anchor.block.isConnected &&
+        anchor.sc.isConnected &&
+        anchor.sc.dataset.restoringScroll === undefined &&
+        !anchor.sc.closest('[data-preview-hidden]')
+      ) {
+        const sc = anchor.sc;
+        const scRect = sc.getBoundingClientRect();
+        const rect = anchor.block.getBoundingClientRect();
+        const visible = rect.bottom > scRect.top && rect.top < scRect.bottom && rect.bottom > rect.top;
+        if (visible) {
+          const now = rect.top - scRect.top + sc.scrollTop;
+          const drift = now - anchor.contentTop;
+          if (Math.abs(drift) > 1) {
+            sc.scrollTop += drift;
+            // Re-base to the post-correction geometry so repeated observer
+            // notifications can never cumulatively over-correct.
+            const afterRect = anchor.block.getBoundingClientRect();
+            const afterScRect = sc.getBoundingClientRect();
+            readerAnchorRef.current = {
+              block: anchor.block,
+              top: afterRect.top,
+              sc,
+              scrollTop: sc.scrollTop,
+              contentTop: afterRect.top - afterScRect.top + sc.scrollTop,
+            };
+          }
+        }
+      }
+    }
+    schedule();
+  }, [syncActive, schedule]);
+
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const root = containerRef.current;
+    if (!root || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(handleContentResize);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [enabled, containerRef, handleContentResize]);
 
   /** Cursor-sync bridge: mount the chunks a doc-absolute line needs (see
    *  chunksToMountForLine) — plus the whole post-alignment BAND around
@@ -444,14 +583,14 @@ export function useWindowedChunks({
     return mountedRef.current !== mounted;
   }, [enabled, chunks, frontmatterLineCount, lineHeight, containerRef, commit, mounted]);
 
-  // Index-based lookup over the identity-keyed cache (spacer heights).
-  const measuredHeight = useCallback(
-    (i: number): number | undefined => {
+  // Index-based lookup over the identity-keyed cache (spacer geometry).
+  const measuredSpacer = useCallback(
+    (i: number): ChunkMetrics | undefined => {
       const c = chunks[i];
-      return c == null ? undefined : measuredHeightsRef.current.get(chunkIdentity(c));
+      return c == null ? undefined : measuredBoxesRef.current.get(chunkIdentity(c));
     },
     [chunks],
   );
 
-  return { mounted, mountVersion, ensureChunkMountedForLine, measuredHeight };
+  return { mounted, mountVersion, layoutVersion, ensureChunkMountedForLine, measuredSpacer };
 }

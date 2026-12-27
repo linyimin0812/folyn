@@ -11,6 +11,7 @@ import { navigateToHeadingId, restoreComponentState, snapshotComponentState } fr
 import { computeOutlineSource, computeActiveHeading, mergeOutlineVisibility } from '../file-types/markdown/outlineModel';
 import { useEditorStore } from '@/store/editorStore';
 import { PreviewActiveContext } from '../file-types/markdown/PreviewActiveContext';
+import { CommentsEnabledContext } from '@/comments/CommentsEnabledContext';
 
 /** How long a tab switch holds the restored preview position against late layout. */
 const RESTORE_HOLD_MS = 1500;
@@ -53,11 +54,13 @@ interface PreviewPaneProps {
    * 预览组件收到 undefined 会忽略。
    */
   findText?: string | null;
+  /** False for read-only snapshot hosts (version history). */
+  commentsEnabled?: boolean;
 }
 
 export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
   function PreviewPane(
-    { activeTab, Preview, vaultRoot, viewMode, previewFlex, onChange, onHeadingClick, active = true, restoreScroll = true, findText = null },
+    { activeTab, Preview, vaultRoot, viewMode, previewFlex, onChange, onHeadingClick, active = true, restoreScroll = true, findText = null, commentsEnabled = true },
     ref,
   ) {
     // ponytail: cursor line drives preview scroll-sync in split mode only.
@@ -445,6 +448,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
               read this to unmount while another tab is shown — parking this
               pane offscreen does not hide portals (body children). */}
           <PreviewActiveContext.Provider value={active}>
+          <CommentsEnabledContext.Provider value={commentsEnabled}>
           {activeTab.fileType === 'markdown' ? (
             <>
               {/* ponytail: MarkdownPreview stays mounted across the markmap
@@ -508,6 +512,7 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
               />
             </div>
           )}
+          </CommentsEnabledContext.Provider>
           </PreviewActiveContext.Provider>
         </div>
       </div>

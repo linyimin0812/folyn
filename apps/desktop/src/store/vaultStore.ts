@@ -18,6 +18,11 @@ import { cloneRepo, ensureGitignoreEntries, type BranchStrategy } from '@/servic
 import { matchesAnyPattern, parseExcludePatterns } from '@/utils/excludePattern';
 import { insertEntry, removeEntry, renameEntry, copyEntry } from '@/utils/treeUtils';
 import { BUILTIN_EXCLUDE_DIRS } from './appearanceStore';
+import {
+  deleteCommentsUnder,
+  deleteDocumentComments,
+  migrateCommentPaths,
+} from '@/comments/commentStorage';
 
 /** Recursively import an external directory tree (plugin-fs readDir + path
  *  join) into the vault at `destPath` (vault-relative). Mirrors the external
@@ -342,9 +347,14 @@ export const useVaultStore = create<VaultState>()(
               activeVaultId: config.id,
               pinnedPaths: [],
             });
+            {
+              const { useCommentStore } = await import('./commentStore');
+              useCommentStore.getState().resetForVault();
+            }
             // Drop outgoing vault's relative-path tabs (preserve external tabs)
             useEditorStore.setState((state) => ({
               tabs: state.tabs.filter((t) => isExternalPath(t.path)),
+              closedWebTabs: [],
               activeTabId: null,
             }));
             syncToSettings(config);
@@ -368,6 +378,11 @@ export const useVaultStore = create<VaultState>()(
             ...(isCurrent ? { activeVaultId: null, currentVault: null, fileTree: [] } : {}),
           });
           const newActiveId = isCurrent ? null : get().activeVaultId;
+          if (isCurrent) {
+            void import('./commentStore').then(({ useCommentStore }) =>
+              useCommentStore.getState().resetForVault(),
+            );
+          }
           persistVaultConfigs(newVaults, newActiveId);
         },
 
@@ -393,6 +408,10 @@ export const useVaultStore = create<VaultState>()(
             await stopVaultWatcher();
             await get().manager.switchVault(config);
             set({ currentVault: config, activeVaultId: config.id });
+            {
+              const { useCommentStore } = await import('./commentStore');
+              useCommentStore.getState().resetForVault();
+            }
             syncToSettings(config);
             await persistVaultConfigs(get().vaults, config.id);
 
@@ -405,6 +424,7 @@ export const useVaultStore = create<VaultState>()(
               // Preserve vault-independent external tabs across vault switches;
               // drop only the outgoing vault's relative-path tabs.
               tabs: state.tabs.filter((t) => isExternalPath(t.path)),
+              closedWebTabs: [],
               activeTabId: null,
             }));
 
@@ -451,8 +471,14 @@ export const useVaultStore = create<VaultState>()(
             const patterns = parseExcludePatterns(useAppearanceStore.getState().excludePatterns || '');
 
             const filterEntries = (items: VaultEntry[]): VaultEntry[] => {
-              if (patterns.length === 0) return items;
-              return items
+              // The comment store is hidden from the tree regardless of the
+              // user's hidden-file setting; this is separate from the Git
+              // ignore rules (see PRD §保存与迁移).
+              const withoutComments = items.filter(
+                (entry) => !(entry.name === '.folyn' && entry.type === 'dir'),
+              );
+              if (patterns.length === 0) return withoutComments;
+              return withoutComments
                 .filter((entry) => !matchesAnyPattern(entry.name, patterns))
                 .map((entry) => {
                   if (entry.type === 'dir' && entry.children) {
@@ -517,6 +543,15 @@ export const useVaultStore = create<VaultState>()(
           const vaultId = get().activeVaultId;
           await get().manager.deleteFile(filePath);
           if (vaultId) emitVaultFileChange({ vaultId, path: filePath, deleted: true });
+          try {
+            await deleteDocumentComments(filePath);
+          } catch (err) {
+            console.warn('[VaultStore] failed to delete document comments:', err);
+          }
+          {
+            const { useCommentStore } = await import('./commentStore');
+            useCommentStore.getState().forgetDocument(filePath);
+          }
           suppressWatcherFor(filePath);
           set((state) => ({ fileTree: removeEntry(state.fileTree, filePath) }));
           void get().refreshFileTree();
@@ -533,6 +568,15 @@ export const useVaultStore = create<VaultState>()(
           const vaultId = get().activeVaultId;
           await get().manager.deleteDir(dirPath);
           if (vaultId) emitVaultFileChange({ vaultId, path: dirPath, deleted: true });
+          try {
+            await deleteCommentsUnder(dirPath);
+          } catch (err) {
+            console.warn('[VaultStore] failed to delete folder comments:', err);
+          }
+          {
+            const { useCommentStore } = await import('./commentStore');
+            useCommentStore.getState().forgetDocumentsUnder(dirPath);
+          }
           suppressWatcherFor(dirPath);
           set((state) => ({ fileTree: removeEntry(state.fileTree, dirPath) }));
           void get().refreshFileTree();
@@ -542,6 +586,15 @@ export const useVaultStore = create<VaultState>()(
           const vaultId = get().activeVaultId;
           await get().manager.rename(oldPath, newPath);
           if (vaultId) emitVaultFileChange({ vaultId, path: oldPath, newPath });
+          try {
+            await migrateCommentPaths(oldPath, newPath);
+          } catch (err) {
+            console.warn('[VaultStore] failed to migrate document comments:', err);
+          }
+          {
+            const { useCommentStore } = await import('./commentStore');
+            useCommentStore.getState().renameDocument(oldPath, newPath);
+          }
           suppressWatcherFor(oldPath);
           suppressWatcherFor(newPath);
           // Rewrite any open tab whose path was the renamed file or lived under
@@ -576,6 +629,20 @@ export const useVaultStore = create<VaultState>()(
           }
 
           if (movedMap.length > 0) {
+            for (const [oldPath, newPath] of movedMap) {
+              try {
+                await migrateCommentPaths(oldPath, newPath);
+              } catch (err) {
+                console.warn('[VaultStore] failed to migrate moved comments:', err);
+              }
+            }
+            {
+              const { useCommentStore } = await import('./commentStore');
+              const commentStore = useCommentStore.getState();
+              for (const [oldPath, newPath] of movedMap) {
+                commentStore.renameDocument(oldPath, newPath);
+              }
+            }
             const { useEditorStore } = await import('./editorStore');
             const { tabs } = useEditorStore.getState();
             const updatedTabs = tabs.map((tab) => {

@@ -7,7 +7,8 @@
      阅读优先 · 结构清晰 · 操作克制 · 阅读连续 · 用户控制
 
    Concrete rules encoded here:
-   - Reading and live Markdown share a column, system type and heading scale.
+   - Reading and live Markdown share a column, the Appearance font/size and
+     heading scale.
    - Teal marks sections, blue marks links and controls. Reserve the
      darkest ink for the title, subheadings and author emphasis.
    - Code blocks render in full by default — no auto-truncation, no
@@ -22,8 +23,10 @@
    - Root-level flow blocks keep `margin-bottom: 1em` (the `.md-blank-gap`
      `-1em` top margin cancels it so one blank source line == one editor
      line).
-   - `.md-blank-gap` / `.md-chunk-spacer` keep `margin: -1em 0 0;
-     line-height: 0`.
+   - `.md-blank-gap` keeps `margin: -1em 0 0; line-height: 0`.
+   - `.md-chunk-spacer` uses the same margin / line-height as its fallback;
+     measured spacers override margins inline with the replaced chunk's
+     first/last block margins (block margin collapse must still match).
    - `.md-raw-tag-block` keeps `line-height: var(--md-gap-line)`.
    - Root children that are blocks carry `data-source-line`
      (code wrappers, table wrappers, media wrappers).
@@ -63,11 +66,11 @@
 
 /* ── 1. Reading column ─────────────────────────────────────────────────── */
 
-/* Reading face: the system CJK sans stack (PingFang / Noto / YaHei), not the
-   UI font — the wide geometric UI face reads poorly in long CJK prose. */
+/* Reading and live Markdown follow the Appearance font family and size so
+   the document looks the same as the rest of the app. */
 :is(.md-preview, .cm-markdown-live) {
   --md-column-width: 684px;
-  --md-body-size: 18px;
+  --md-body-size: var(--ui-font-size, 16px);
   --md-page-inset: 2.75rem;
   --md-title-size: 2.1;
   --md-title-gap: .66;
@@ -77,7 +80,7 @@
 }
 
 :is(.md-preview, .cm-markdown-live .cm-content) {
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--md-body-size);
   line-height: 1.78;
   font-optical-sizing: auto;
@@ -92,7 +95,6 @@
 /* Adapt to the pane width even when the app window stays wide. */
 @container (max-width: 480px) {
   .prev-body > .md-preview, .cm-markdown-live .cm-content {
-    --md-body-size: 17px;
     --md-title-size: 1.75;
     --md-page-inset: 2rem;
   }
@@ -105,6 +107,30 @@
   max-width: var(--md-column-width);
   margin-left: auto;
   margin-right: auto;
+  /* Comment margin bubbles + selection overlay are absolutely positioned
+     inside this root without affecting the reading layout. */
+  position: relative;
+}
+
+/* Comment text marks (CSS Custom Highlight API — no DOM mutation). */
+.md-preview ::highlight(folyn-comment-normal) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: #d9a400;
+}
+.md-preview ::highlight(folyn-comment-pending) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: #e07b18;
+}
+.md-preview ::highlight(folyn-comment-active) {
+  background-color: rgba(255, 214, 102, 0.28);
+}
+:is(.md-preview, .md-focus-table-body) ::highlight(folyn-table-selection),
+.md-preview ::highlight(folyn-comment-draft) {
+  background-color: rgba(64, 156, 255, 0.26);
 }
 
 /* Reading width (Settings › Editor › Reading width): three measures for the
@@ -132,11 +158,13 @@
    yanks the preview; the app manages its own scroll continuity. */
 .md-preview, .md-preview * { overflow-anchor: none; }
 
-/* Presentation (full-window reading) widens the measure and the type. */
-.presentation-mode .md-preview { font-size: 20px; max-width: 1280px; }
+/* Presentation (full-window reading) widens the measure and scales the type
+   with the Appearance font size. */
+.presentation-mode .md-preview { font-size: calc(var(--ui-font-size, 16px) * 1.43); max-width: 1280px; }
 
-/* Split (editor + preview) shrinks the type to fit a half pane. */
-.prev-body.is-split .md-preview { font-size: 14px; line-height: 1.75; }
+/* Split (editor + preview) keeps the Appearance font size; only the leading
+   tightens for a half pane. */
+.prev-body.is-split .md-preview { line-height: 1.75; }
 
 /* Containers settings preview frame: fill the host, flush margins. */
 .md-preview.container-preview-frame { max-width: none; margin-left: 0; margin-right: 0; }
@@ -159,7 +187,9 @@
 .md-preview > .md-blank-gap:first-child { margin-top: 0; }
 
 /* Chunk mounts/unmounts swap a spacer for real content; the spacer must
-   take exactly the gap's layout treatment so no jump. */
+   take exactly the gap's layout treatment so no jump. These margins are
+   the never-measured fallback: MarkdownPreview sets measured top/bottom
+   block margins inline so spacer swaps preserve margin collapse too. */
 .md-preview > .md-chunk-spacer { margin: -1em 0 0; padding: 0; line-height: 0; }
 .md-preview > .md-chunk-spacer:first-child { margin-top: 0; }
 
@@ -173,6 +203,9 @@
 /* ── 3. Typography ─────────────────────────────────────────────────────── */
 /* Keep the title and sections flush with the text edge, even on wraps. */
 .md-preview ::selection { background: var(--rd-sel); }
+/* Native copy stays intact during the drag and after comment capture. */
+:is(.md-preview, .md-focus-table-body) [data-table-selection]::selection,
+:is(.md-preview, .md-focus-table-body) [data-table-selection] ::selection { background: transparent; }
 /* Live mode's visible selection is CodeMirror's drawn layer. Hide the native
    DOM selection mirror across the whole live document (block widgets are not
    inside a `.cm-line`, so CM's own hideNativeSelection rule misses them).
@@ -395,6 +428,10 @@
 }
 
 :is(.md-preview img, .cm-markdown-live .cm-live-block-image img) { max-width: 100%; border-radius: 6px; margin: 8px auto; display: block; }
+/* Cached intrinsic width/height attributes reserve the aspect-ratio box
+   before a lazy image decodes. height:auto keeps max-width shrinking both
+   dimensions (WebKit otherwise keeps the height attribute's px value). */
+.md-preview img[data-intrinsic-size] { height: auto; }
 [data-theme="dark"] :is(.md-preview img, .cm-markdown-live .cm-live-block-image img) { filter: brightness(.92); }
 
 /* Ordinary images keep their natural width. Diagram fences fill the column
@@ -822,6 +859,11 @@
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap tbody tr:hover td { background: color-mix(in srgb, var(--rd-acc) 7%, transparent); }
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap tbody tr:last-child td,
 :is(.md-preview, .cm-markdown-live, .md-code-focus-body) .md-table-wrap thead:last-child tr:last-child th { border-bottom: none; }
+
+/* Keep the row hover tint out of the gaps between selected words. */
+:is(.md-preview, .md-focus-table-body) .md-table-wrap table[data-table-selection] tbody tr:hover td {
+  background: var(--doc-bg);
+}
 
 .cm-markdown-live .md-table-wrap { margin-bottom: 0; white-space: normal; }
 

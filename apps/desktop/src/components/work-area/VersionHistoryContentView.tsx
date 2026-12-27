@@ -139,6 +139,7 @@ export function VersionHistoryContentView() {
           vaultRoot={vaultRoot}
           viewMode={viewMode}
           previewFlex={1}
+          commentsEnabled={false}
         />
       )}
     </>

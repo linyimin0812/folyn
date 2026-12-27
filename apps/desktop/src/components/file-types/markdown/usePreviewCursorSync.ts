@@ -47,6 +47,9 @@ export interface PreviewCursorSyncParams {
   ensureChunkMountedForLine?: (line: number) => boolean;
   /** Bumps when the chunk mount set changes → re-run sync after mounting. */
   chunkMountVersion?: number;
+  /** Bumps on late content size changes (lazy images, fonts) → re-run the
+   *  drift correction without re-asserting the cursor alignment. */
+  contentVersion?: number;
 }
 
 /**
@@ -209,6 +212,7 @@ export function usePreviewCursorSync({
   hasSelection,
   ensureChunkMountedForLine,
   chunkMountVersion,
+  contentVersion,
 }: PreviewCursorSyncParams) {
   // ponytail: editor line height lets headings center on the cursor LINE
   // center, not just its top (coordsAtPos gives the line top). Read from
@@ -685,7 +689,7 @@ export function usePreviewCursorSync({
       targetContentOffset: blockOffset,
       targetScreenY: el.getBoundingClientRect().top,
     };
-  }, [cursorLine, cursorViewportY, editorViewportTop, hasSelection, editorLineHeight, cursorLineFrac, cursorBlockOffsetY, cursorBlockLine, cursorBlockHeight, cursorBlockEndLine, syncTargetLine, syncTargetScreenY, syncTargetMeasuredLine, parsedContent, containerRef, parseRef, ensureChunkMountedForLine, chunkMountVersion]);
+  }, [cursorLine, cursorViewportY, editorViewportTop, hasSelection, editorLineHeight, cursorLineFrac, cursorBlockOffsetY, cursorBlockLine, cursorBlockHeight, cursorBlockEndLine, syncTargetLine, syncTargetScreenY, syncTargetMeasuredLine, parsedContent, containerRef, parseRef, ensureChunkMountedForLine, chunkMountVersion, contentVersion]);
 
   // Clean up the active-block marker on unmount.
   useEffect(() => {

@@ -60,6 +60,28 @@ function scheduleFileTreeRefresh() {
   }, 800);
 }
 
+// External Remove events are not proof of permanent deletion: editors often
+// replace files via write-temp + rename, and some tooling moves files by
+// removing the old path. Wait, then verify against the current vault tree
+// before purging comment files for documents that no longer exist.
+let pendingCommentPurge: ReturnType<typeof setTimeout> | null = null;
+let pendingPurgeEpoch = '';
+
+function scheduleRemovedCommentPurge() {
+  if (pendingCommentPurge) clearTimeout(pendingCommentPurge);
+  pendingPurgeEpoch = currentBasePath;
+  pendingCommentPurge = setTimeout(async () => {
+    pendingCommentPurge = null;
+    if (pendingPurgeEpoch !== currentBasePath) return; // vault switched
+    try {
+      const { purgeOrphanCommentFiles } = await import('@/comments/commentStorage');
+      await purgeOrphanCommentFiles();
+    } catch (err) {
+      console.warn('[FileWatcher] comment cleanup verification failed:', err);
+    }
+  }, 1500);
+}
+
 interface WatcherEvent {
   type: string;
   paths: string[];
@@ -78,6 +100,9 @@ async function handleWatchEvent(event: WatcherEvent) {
 
   if (isStructureEvent(event.type)) {
     scheduleFileTreeRefresh();
+  }
+  if (event.type.includes('Remove')) {
+    scheduleRemovedCommentPurge();
   }
 
   if (!isModifyEvent(event.type)) return;
@@ -264,5 +289,9 @@ export async function stopVaultWatcher(): Promise<void> {
   if (pendingRefresh) {
     clearTimeout(pendingRefresh);
     pendingRefresh = null;
+  }
+  if (pendingCommentPurge) {
+    clearTimeout(pendingCommentPurge);
+    pendingCommentPurge = null;
   }
 }

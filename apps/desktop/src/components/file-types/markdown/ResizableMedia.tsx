@@ -7,6 +7,10 @@ export interface ResizableMediaProps {
   sourceLine: number | undefined;
   contentRef: React.MutableRefObject<string>;
   onChangeRef: React.MutableRefObject<((content: string) => void) | undefined>;
+  /** Natural width of an image child when cached. Reserves the image's
+   *  width (and, with the img's intrinsic ratio, its height) before the
+   *  lazy image decodes, so a chunk re-mount cannot collapse it. */
+  intrinsicWidth?: number;
   // ponytail: optional — createElement(ResizableMedia, {...}, child) injects
   // child as props.children at runtime; making it required trips TS2769.
   children?: React.ReactNode;
@@ -18,11 +22,15 @@ export interface ResizableMediaProps {
  *  Fence kind: click the rendered SVG → DiagramLightbox fullscreen zoom
  *  （和图片一样纯点击弹窗，无悬停图标——用户拍板）；
  *  代码块与表格的专注查看在各自组件里。 */
-export function ResizableMedia({ kind, sourceLine, contentRef, onChangeRef, children }: ResizableMediaProps) {
+export function ResizableMedia({ kind, sourceLine, contentRef, onChangeRef, intrinsicWidth, children }: ResizableMediaProps) {
   // ponytail: lazy init from source so re-mount after writeback doesn't flash
   // through width=null — handle would visibly jump from natural-size position
   // back to the persisted width otherwise.
   const [width, setWidth] = useState<number | null>(() => readSourceWidth(kind, contentRef.current, sourceLine));
+  // A source width marker owns the size. Without one, use the cached natural
+  // width (CSS max-width still caps it) so the lazy img has a box to paint
+  // into instead of collapsing to 0×0 on every chunk re-mount.
+  const laidOutWidth = width ?? (kind === 'img' ? intrinsicWidth ?? null : null);
   const widthRef = useRef<number | null>(null);
   widthRef.current = width;
   const dragRef = useRef<{ startX: number; startW: number; maxW: number; wallRight: number } | null>(null);
@@ -127,7 +135,7 @@ export function ResizableMedia({ kind, sourceLine, contentRef, onChangeRef, chil
       // stamp — same line, the later-in-DOM img wins the selection, harmless.
       data-source-line={sourceLine}
       data-kind={kind}
-      style={width != null ? { width: `${width}px`, height: 'auto' } : undefined}
+      style={laidOutWidth != null ? { width: `${laidOutWidth}px`, height: 'auto' } : undefined}
       onClick={onWrapperClick}
     >
       {children}
