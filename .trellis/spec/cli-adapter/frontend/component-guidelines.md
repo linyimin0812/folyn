@@ -10,56 +10,47 @@ This is a **non-UI library package** — no React components. The guidelines bel
 
 ---
 
-## Adapter Pattern
+## Scope
 
-Every adapter implements `CliAdapter` via the `BaseCliAdapter` abstract class:
+Use the built-in catalog for settings, session selection, capabilities and launch. Pi uses RPC over stdin. The remaining providers launch once per turn.
 
-**Step 1** — Interface contract (defined in `src/types.ts`):
-```ts
-export interface CliAdapter {
-  readonly id: string;
-  readonly displayName: string;
-  readonly description: string;
-  start(config: CliAdapterConfig): Promise<void>;
-  send(prompt: string, options?: CliSendOptions): Promise<void>;
-  stop(): Promise<void>;
-  isRunning(): boolean;
-  onEvent(handler: CliEventHandler): void;
-  offEvent(handler: CliEventHandler): void;
-}
-```
+## Signatures
 
-**Step 2** — Abstract base class handles event management (`src/baseAdapter.ts`):
-```ts
-export abstract class BaseCliAdapter implements CliAdapter {
-  protected handlers: CliEventHandler[] = [];
-  protected config: CliAdapterConfig | null = null;
+- `listAdapters()` returns catalog metadata, including `id`, `executable` and `sidecar`. Use `isAdapterId(id)` when reading strings from persistence.
+- `buildAdapterDetectCommand(ids, platform)` and `detectedExecutables(ids, stdout, platform)` probe a group in one shell.
+- `getAdapterForSession(sessionId, id)` and `releaseAdapter(sessionId)` own desktop instances.
+- `start({ cliPath, workingDir })` sets configuration. `send(prompt, options)` owns one turn. `stop()` revokes the current run.
 
-  abstract start(config: CliAdapterConfig): Promise<void>;
-  abstract send(prompt: string, options?: CliSendOptions): Promise<void>;
-  abstract stop(): Promise<void>;
-  abstract isRunning(): boolean;
+## Contracts
 
-  protected emit(event: CliStreamEvent): void {
-    for (const handler of this.handlers) handler(event);
-  }
-}
-```
+- Settings hold a default `cliAdapter` and per-ID `cliPaths`. Explicit selection or first send binds the session. Store the CLI id on assistant messages. Only resume a `cliSessionId` that belongs to the selected adapter. Direct model chat never acquires a CLI.
+- Release the process on stop, context reset, deletion and vault switch. Ignore late results. Slash discovery uses a separate unspawned instance.
+- Use the configured executable as one argument. Only built-in executable names enter discovery commands.
+- Install listeners before spawning. Frame stdout on LF and parse any remainder on exit. One-shot adapters emit one terminal event per run. Pi registers its pending turn before writing and can reuse its child after settlement.
 
-**Step 3** — Concrete adapter (`src/claudeAdapter.ts`):
-```ts
-export class ClaudeAdapter extends BaseCliAdapter {
-  readonly id = 'claude';
-  readonly displayName = 'Claude Code';
-  readonly description = '...';
-  // Spawns CLI via Tauri Command from @tauri-apps/plugin-shell
-  // Parses NDJSON stream line by line, emits CliStreamEvents
-}
-```
+## Validation and errors
 
-Reference: `packages/cli-adapter/src/baseAdapter.ts`, `packages/cli-adapter/src/claudeAdapter.ts`
+| Condition | Expected behavior |
+| --- | --- |
+| Partial detection or login banner | Keep the first matching absolute path per requested executable |
+| Unknown ID or cached session owner mismatch | Reject launch |
+| Non-zero exit without a protocol error | Emit an error before completion |
+| Pi rejected or handled prompt | Settle without waiting for agent_settled |
+| Cancel before spawn resolves | Discard output and kill the late child |
 
----
+## Cases
+
+- Good — a Codex conversation resumes its own thread after changing the default to Claude.
+- Base — the user types a command name or detects a local path and checks its version.
+- Bad — assigning an unowned thread to the globally selected CLI.
+
+## Required tests
+
+Exercise `process.test.ts`, `probes.test.ts`, provider fixtures, `CliSettings.test.tsx` and `AiPanel.cli.test.tsx`. Check exit races, partial data, cancellation, path selection and thread ownership.
+
+## Common mistakes
+
+Using the adapter ID as a binary would run `qoder-cn`. Resolve the catalog executable `qoderclicn`. For Pi, run the launcher with its bin directory first on PATH. Invoking a sibling Node binary directly breaks shell launchers.
 
 ## Stream Event Model
 

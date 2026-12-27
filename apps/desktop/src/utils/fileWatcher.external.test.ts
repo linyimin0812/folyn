@@ -34,7 +34,7 @@ vi.mock('@/components/file-types/registry', () => ({
   getHandlerById: () => ({ needsFileContent: true }),
 }));
 
-import { syncExternalWatches } from './fileWatcher';
+import { pauseWatcher, resumeWatcher, syncExternalWatches } from './fileWatcher';
 
 const modifyEvent = { type: { modify: { kind: 'any' } }, paths: [] };
 
@@ -67,6 +67,25 @@ describe('syncExternalWatches', () => {
     await watchCalls[0].cb(modifyEvent);
     await new Promise((r) => setTimeout(r));
     expect(setContentExternal).toHaveBeenCalledWith(`ext:${path}`, 'new');
+  });
+
+  it('waits for all concurrent CLI sessions to resume file watching', async () => {
+    const path = '/Users/x/concurrent.md';
+    tabsRef.tabs = [{ id: `ext:${path}`, path, fileType: 'markdown', content: 'old', isDirty: false }];
+    await syncExternalWatches(tabsRef.tabs);
+    fileContents[path] = 'new';
+    pauseWatcher();
+    pauseWatcher();
+    resumeWatcher();
+    try {
+      watchCalls[0].cb(modifyEvent);
+      await new Promise(resolve => setTimeout(resolve));
+      expect(readFile).not.toHaveBeenCalled();
+    } finally {
+      resumeWatcher();
+    }
+    watchCalls[0].cb(modifyEvent);
+    await vi.waitFor(() => expect(setContentExternal).toHaveBeenCalledWith(`ext:${path}`, 'new'));
   });
 
   it('does not overwrite a dirty tab', async () => {

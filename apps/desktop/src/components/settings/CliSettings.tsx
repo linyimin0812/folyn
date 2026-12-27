@@ -1,38 +1,21 @@
-/**
- * CLI 工具 settings tab — one card per CLI adapter (Claude Code / Pi / …),
- * each owning its binary path + detect + test. There is NO "active adapter"
- * selection here: which adapter a chat session runs is chosen inline in the
- * AI Panel / pet Chat (see AdapterSelector). This tab only configures paths.
- */
-
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, Lightbulb, Loader2 } from 'lucide-react';
 import { useAiConfigStore } from '@/store/aiConfigStore';
 import { useNavStore } from '@/store/navStore';
-import { listAdapters, buildAdapterVersionCommand, buildAdapterDetectCommand } from '@folyn/cli-adapter';
+import { listAdapters, buildAdapterVersionCommand, buildAdapterDetectCommand, detectedExecutables, type AdapterId } from '@folyn/cli-adapter';
 import { externalFileProvider } from '@/services/externalFileProvider';
 import { openFile } from '@/services/editorIoService';
 import { buildShellSidecar, isWindowsPlatform } from '@/utils/shellSidecar';
-import claudeIcon from '@/assets/agents/claude_code.svg';
-import codexIcon from '@/assets/agents/codex.svg';
-import geminiIcon from '@/assets/agents/gemini.svg';
-import opencodeIcon from '@/assets/agents/opencode.svg';
-import piIcon from '@/assets/agents/pi.svg';
-import qoderIcon from '@/assets/agents/qoder.svg';
+import { ADAPTER_ICON } from '../ai/adapterIcons';
 
-// ponytail: same ADAPTER_ICON map exists in AdapterSelector.tsx and
-// AgentCliTag.tsx — third copy here. Extract to shared module when a fourth
-// caller shows up.
-const ADAPTER_ICON: Record<string, string> = {
-  claude: claudeIcon,
-  codex: codexIcon,
-  gemini: geminiIcon,
-  opencode: opencodeIcon,
-  pi: piIcon,
-  qoder: qoderIcon,
-  'qoder-cn': qoderIcon,
-};
+const agents = listAdapters();
+
+async function executeProbe(command: string) {
+  const { Command } = await import('@tauri-apps/plugin-shell');
+  const [name, args] = buildShellSidecar(command);
+  return Command.create(name, args, isWindowsPlatform() ? { encoding: 'gbk' } : undefined).execute();
+}
 
 type TestStatus = { testing: boolean; result?: { success: boolean; message: string } };
 type SettingsFileState =
@@ -56,8 +39,48 @@ export function CliSettings() {
   const [testStatus, setTestStatus] = useState<Record<string, TestStatus>>({});
   // Per-adapter "open settings file" state, keyed by adapter id.
   const [settingsFileState, setSettingsFileState] = useState<Record<string, SettingsFileState>>({});
-  // Per-adapter detect-in-flight flag, keyed by adapter id.
-  const [detectingState, setDetectingState] = useState<Record<string, boolean>>({});
+  const defaultId = useAiConfigStore(s => s.cliAdapter);
+  const setDefault = useAiConfigStore(s => s.setCliAdapter);
+  const [detectingIds, setDetectingIds] = useState<AdapterId[]>([]);
+  const missing = agents.filter(a => !cliPaths[a.id]?.trim()).map(a => a.id);
+  const platform = isWindowsPlatform() ? 'win32' : /Mac/i.test(navigator.platform) ? 'darwin' : 'linux';
+
+  function showResult(id: AdapterId, success: boolean, message: string) {
+    setTestStatus(s => ({ ...s, [id]: { testing: false, result: { success, message } } }));
+  }
+
+  async function detect(ids: AdapterId[]) {
+    setDetectingIds(ids);
+    try {
+      const output = await executeProbe(buildAdapterDetectCommand(ids, platform));
+      // which/where can exit nonzero when only some of the agents are installed.
+      const paths = detectedExecutables(ids, output.stdout, platform);
+      for (const id of ids) {
+        if (useAiConfigStore.getState().cliPaths[id] !== cliPaths[id]) continue;
+        const path = paths[id];
+        if (path) setCliPathFor(id, path);
+        showResult(id, !!path, path ? t('settings:cli.cliPath.detected', { path }) : t('settings:cli.cliPath.notInstalled'));
+      }
+    } catch (error) {
+      for (const id of ids) showResult(id, false, t('settings:cli.cliPath.cannotRun', { error: String(error) }));
+    } finally {
+      setDetectingIds([]);
+    }
+  }
+
+  async function testVersion(id: AdapterId, path: string) {
+    setTestStatus(s => ({ ...s, [id]: { testing: true } }));
+    try {
+      const output = await executeProbe(buildAdapterVersionCommand(id, path, platform));
+      if (output.code === 0) {
+        showResult(id, true, output.stdout.trim().split('\n').pop() || t('settings:cli.test.success'));
+      } else {
+        showResult(id, false, output.stderr.trim() || t('settings:cli.test.exitCode', { code: output.code }));
+      }
+    } catch (error) {
+      showResult(id, false, t('settings:cli.test.cannotRun', { error: String(error) }));
+    }
+  }
 
   async function openAdapterSettings(adapterId: string, path: string) {
     const st = settingsFileState[adapterId];
@@ -99,12 +122,24 @@ export function CliSettings() {
       <div className="text-[length:var(--fs-meta)] text-t3 mb-3">
         {t('settings:cli.adapterHint')}
       </div>
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <label className="flex items-center gap-2 text-[length:var(--fs-field)] text-t2">
+          {t('settings:cli.cliAdapter')}
+          <select className="fi2 h-[30px] bg-inp" value={defaultId} onChange={e => setDefault(e.target.value)}>
+            {agents.map(a => <option key={a.id} value={a.id}>{a.displayName}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn btn-g btn-sm ml-auto" onClick={() => detect(missing)}
+          disabled={!missing.length || !!detectingIds.length || missing.some(id => testStatus[id]?.testing)}>
+          {t('settings:cli.detectMissing')}
+        </button>
+      </div>
       <div className="flex flex-col gap-3">
-        {listAdapters().map((a) => {
+        {agents.map((a) => {
           const path = cliPaths[a.id] ?? '';
           const st = testStatus[a.id] ?? { testing: false };
           const sf = settingsFileState[a.id] ?? { kind: 'idle' };
-          const detecting = detectingState[a.id] ?? false;
+          const detecting = detectingIds.includes(a.id);
           return (
             <div
               key={a.id}
@@ -122,61 +157,25 @@ export function CliSettings() {
                 <input
                   className="fi2 w-full flex-1 min-w-0 h-[30px] py-[5px] px-2.5 rounded-l-md border border-r-0 border-brd bg-inp text-t1 text-[length:var(--fs-desc)] outline-none font-ui transition-[border-color] duration-100 focus:border-acc"
                   value={path}
-                  onChange={(e) => setCliPathFor(a.id, e.target.value)}
-                  placeholder={a.id}
+                  aria-label={`${a.displayName} ${t('settings:cli.cliPath.label')}`}
+                  disabled={st.testing}
+                  onChange={(e) => {
+                    setCliPathFor(a.id, e.target.value);
+                    setTestStatus(s => ({ ...s, [a.id]: { testing: false } }));
+                  }}
+                  placeholder={a.executable}
                   autoCapitalize="off"
                 />
                 <button
                   className="shrink-0 h-[30px] px-3 inline-flex items-center rounded-r-md border border-l-0 border-brd bg-accdim hover:bg-hov text-acc text-[length:var(--fs-desc)] font-ui transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   title={t('settings:cli.cliPath.detectTitle')}
-                  disabled={detecting}
-                  onClick={async () => {
-                    setDetectingState((s) => ({ ...s, [a.id]: true }));
-                    try {
-                      const { Command } = await import('@tauri-apps/plugin-shell');
-                      const adapterCmd = a.id === 'claude' ? 'claude' : a.id;
-                      const platform = isWindowsPlatform() ? 'win32' : /Mac/i.test(navigator.platform) ? 'darwin' : 'linux';
-                      const detectCmd = buildAdapterDetectCommand(adapterCmd, platform);
-                      const [sidecarName, sidecarArgs] = buildShellSidecar(detectCmd);
-                      const cmd = Command.create(sidecarName, sidecarArgs, isWindowsPlatform() ? { encoding: 'gbk' } : undefined);
-                      const output = await cmd.execute();
-                      const detected = output.stdout.trim().split('\n')[0];
-                      if (output.code === 0 && detected) {
-                        setCliPathFor(a.id, detected);
-                        setTestStatus((s) => ({ ...s, [a.id]: { testing: false, result: { success: true, message: t('settings:cli.cliPath.detected', { path: detected }) } } }));
-                      } else {
-                        setTestStatus((s) => ({ ...s, [a.id]: { testing: false, result: { success: false, message: t('settings:cli.cliPath.notInstalled') } } }));
-                      }
-                    } catch (err) {
-                      setTestStatus((s) => ({ ...s, [a.id]: { testing: false, result: { success: false, message: t('settings:cli.cliPath.cannotRun', { error: String(err) }) } } }));
-                    } finally {
-                      setDetectingState((s) => ({ ...s, [a.id]: false }));
-                    }
-                  }}
+                  disabled={!!detectingIds.length || st.testing}
+                  onClick={() => detect([a.id])}
                 >{detecting ? <Loader2 size={13} className="animate-spin" /> : t('settings:cli.cliPath.detect')}</button>
                 <button
                   className="shrink-0 h-[30px] px-3 ml-1.5 inline-flex items-center rounded-md border border-brd bg-accdim hover:bg-hov text-acc text-[length:var(--fs-desc)] font-ui transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={st.testing}
-                  onClick={async () => {
-                    setTestStatus((s) => ({ ...s, [a.id]: { testing: true } }));
-                    try {
-                      const { Command } = await import('@tauri-apps/plugin-shell');
-                      const p = useAiConfigStore.getState().cliPaths[a.id] ?? a.id;
-                      const platform = isWindowsPlatform() ? 'win32' : /Mac/i.test(navigator.platform) ? 'darwin' : 'linux';
-                      const versionCmd = buildAdapterVersionCommand(a.id, p, platform);
-                      const [sidecarName, sidecarArgs] = buildShellSidecar(versionCmd);
-                      const cmd = Command.create(sidecarName, sidecarArgs, isWindowsPlatform() ? { encoding: 'gbk' } : undefined);
-                      const output = await cmd.execute();
-                      if (output.code === 0) {
-                        const version = output.stdout.trim().split('\n')[0];
-                        setTestStatus((s) => ({ ...s, [a.id]: { testing: false, result: { success: true, message: version || t('settings:cli.test.success') } } }));
-                      } else {
-                        setTestStatus((s) => ({ ...s, [a.id]: { testing: false, result: { success: false, message: output.stderr.trim() || t('settings:cli.test.exitCode', { code: output.code }) } } }));
-                      }
-                    } catch (err) {
-                      setTestStatus((s) => ({ ...s, [a.id]: { testing: false, result: { success: false, message: t('settings:cli.test.cannotRun', { error: String(err) }) } } }));
-                    }
-                  }}
+                  disabled={st.testing || detecting}
+                  onClick={() => testVersion(a.id, path)}
                 >{st.testing ? t('settings:cli.test.testing') : t('settings:cli.test.label')}</button>
               </div>
               {st.result && (

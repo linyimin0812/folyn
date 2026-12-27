@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { translateCodexEvent, buildCodexArgs, buildCodexShellCommand, CodexAdapter } from './codexAdapter';
-import { quoteShellArg } from './claudeAdapter';
+import { translateCodexEvent, buildCodexArgs, CodexAdapter } from './codexAdapter';
+import { quoteShellArg, buildOneShotCommand } from './shell';
 import type { CliStreamEvent } from './types';
 
 describe('translateCodexEvent (codex JSONL → CliStreamEvent)', () => {
@@ -146,10 +146,10 @@ describe('buildCodexArgs (codex exec arg vector)', () => {
   });
 });
 
-describe('buildCodexShellCommand (cd + exec, stdin closed)', () => {
+describe('buildOneShotCommand (cd + exec, stdin closed)', () => {
   it('absolute cliPath + workingDir: cd <dir> && exec <cliPath> … < /dev/null', () => {
     const args = buildCodexArgs('say hi');
-    const cmd = buildCodexShellCommand('codex', '/vault', args);
+    const cmd = buildOneShotCommand('codex', '/vault', args);
     expect(cmd.startsWith(`cd ${quoteShellArg('/vault')} && exec `)).toBe(true);
     expect(cmd).toContain(quoteShellArg('codex'));
     expect(cmd).toContain(quoteShellArg('say hi'));
@@ -157,7 +157,7 @@ describe('buildCodexShellCommand (cd + exec, stdin closed)', () => {
   });
 
   it('no workingDir: just exec (no cd)', () => {
-    const cmd = buildCodexShellCommand('codex', '', buildCodexArgs('hi'));
+    const cmd = buildOneShotCommand('codex', '', buildCodexArgs('hi'));
     expect(cmd.startsWith('exec ')).toBe(true);
     expect(cmd).not.toContain('cd ');
     expect(cmd.endsWith(' < /dev/null')).toBe(true);
@@ -165,7 +165,7 @@ describe('buildCodexShellCommand (cd + exec, stdin closed)', () => {
 
   it('resumes still get < /dev/null (Codex reads prompt from argv, not stdin)', () => {
     const args = buildCodexArgs('p', { resumeSessionId: 'r-1' });
-    const cmd = buildCodexShellCommand('codex', '/vault', args);
+    const cmd = buildOneShotCommand('codex', '/vault', args);
     expect(cmd).toContain('resume');
     expect(cmd).toContain(quoteShellArg('r-1'));
     expect(cmd.endsWith(' < /dev/null')).toBe(true);

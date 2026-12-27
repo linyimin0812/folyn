@@ -234,14 +234,30 @@
   "cli": {
     "title": "CLI 工具",
     "description": "配置 AI CLI 工具，用于智能编辑文档",
-    "cliAdapter": "CLI 适配器",
-    "adapterHint": "每个 Adapter 独立配置可执行文件路径；会话使用哪个 Adapter 在 AI Panel / 桌宠 Chat 里选，此处仅做配置。",
+    "cliAdapter": "默认 CLI",
+    "detectMissing": "检测未配置的 CLI",
+    "adapterHint": "新会话使用默认 CLI。首次发送前可单独选择，之后会话会继续使用所选工具。",
     "adapters": {
       "claude": {
         "description": "Anthropic 官方 CLI 工具，支持对话式编辑与多工具调用"
       },
       "pi": {
         "description": "pi 代码 Agent（@earendil-works/pi-coding-agent），read/bash/edit/write 工具，rpc 多轮会话"
+      },
+      "codex": {
+        "description": "OpenAI 的编程助手，支持续接会话和查看工具输出。"
+      },
+      "qoder": {
+        "description": "Qoder 国际版，使用 qodercli。"
+      },
+      "qoder-cn": {
+        "description": "Qoder 中国版，使用独立的 qoderclicn 配置。"
+      },
+      "opencode": {
+        "description": "使用 opencode run 执行任务并显示工具调用。"
+      },
+      "gemini": {
+        "description": "通过 Gemini CLI 发送任务并续接会话。"
       }
     },
     "cliPath": {
@@ -262,14 +278,14 @@
     },
     "test": {
       "testing": "测试中…",
-      "label": "测试连接",
-      "success": "连接成功",
+      "label": "检查版本",
+      "success": "已找到可执行文件",
       "exitCode": "退出码 {{code}}",
       "cannotRun": "无法执行 CLI: {{error}}"
     },
     "usage": {
       "title": "使用说明",
-      "description": "AI 工具通过调用本地 CLI（如 Claude Code）来编辑文档。请确保已安装对应的 CLI 工具。修改会以 Diff 形式展示，确认后再应用到文件。"
+      "description": "安装并登录对应的 CLI 后，检测路径或输入命令名。检查版本只验证程序能否启动。请在运行前确认该工具的权限设置。"
     },
     "result": {
       "copy": "复制结果"

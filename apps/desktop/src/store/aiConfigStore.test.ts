@@ -67,7 +67,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   useAiConfigStore.setState({
     cliAdapter: 'claude',
-    cliPath: 'claude',
     cliPaths: {},
     featureCliAdapter: {},
     chatProvider: 'anthropic',
@@ -192,7 +191,6 @@ describe('useAiConfigStore.featureCliAdapter', () => {
   it('getFeatureCliPath resolves per-feature adapter binary path (not global cliPath)', () => {
     useAiConfigStore.setState({
       cliAdapter: 'claude',
-      cliPath: '/usr/local/bin/claude',
       cliPaths: { claude: '/usr/local/bin/claude', pi: '/usr/local/bin/pi' },
       featureCliAdapter: { wiki: 'pi' },
     });
@@ -203,7 +201,6 @@ describe('useAiConfigStore.featureCliAdapter', () => {
   it('getFeatureCliPath falls back to adapter id when cliPaths has no entry', () => {
     useAiConfigStore.setState({
       cliAdapter: 'claude',
-      cliPath: '/usr/local/bin/claude',
       cliPaths: {},
       featureCliAdapter: { wiki: 'pi' },
     });
@@ -225,13 +222,13 @@ describe('useAiConfigStore.hydrate', () => {
   it('applies non-provider fields from the blob', () => {
     useAiConfigStore.getState().hydrate({
       cliAdapter: 'gemini',
-      cliPath: '/usr/local/bin/gemini',
+      cliPaths: { gemini: '/usr/local/bin/gemini' },
       chatProvider: 'openai',
       chatModel: 'gpt-4o',
     });
     const s = useAiConfigStore.getState();
     expect(s.cliAdapter).toBe('gemini');
-    expect(s.cliPath).toBe('/usr/local/bin/gemini');
+    expect(s.cliPaths).toEqual({ gemini: '/usr/local/bin/gemini' });
     expect(s.chatProvider).toBe('openai');
     expect(s.chatModel).toBe('gpt-4o');
   });
@@ -559,52 +556,21 @@ describe('useAiConfigStore loadFromDisk', () => {
   });
 });
 
-describe('per-adapter cliPath', () => {
-  it('setCliPath writes the active cliPath AND cliPaths[active adapter]', () => {
-    useAiConfigStore.getState().setCliPath('/usr/local/bin/claude');
-    const s = useAiConfigStore.getState();
-    expect(s.cliPath).toBe('/usr/local/bin/claude');
-    expect(s.cliPaths.claude).toBe('/usr/local/bin/claude');
-  });
-
-  it('setCliAdapter swaps the active cliPath to the target adapter stored path', () => {
-    useAiConfigStore.getState().setCliAdapter('pi');
-    useAiConfigStore.getState().setCliPath('/Users/x/.nvm/.../bin/pi');
-    expect(useAiConfigStore.getState().cliPath).toBe('/Users/x/.nvm/.../bin/pi');
-    useAiConfigStore.getState().setCliAdapter('claude');
-    expect(useAiConfigStore.getState().cliAdapter).toBe('claude');
-    expect(useAiConfigStore.getState().cliPath).toBe('claude');
-    useAiConfigStore.getState().setCliAdapter('pi');
-    expect(useAiConfigStore.getState().cliPath).toBe('/Users/x/.nvm/.../bin/pi');
-  });
-
-  it('setCliAdapter preserves each adapter independently', () => {
-    useAiConfigStore.getState().setCliAdapter('claude');
-    useAiConfigStore.getState().setCliPath('/claude/bin');
-    useAiConfigStore.getState().setCliAdapter('pi');
-    useAiConfigStore.getState().setCliPath('/pi/bin');
+describe('CLI defaults and executable paths', () => {
+  it('keeps each path independent from the default', () => {
+    const config = useAiConfigStore.getState();
+    config.setCliPathFor('claude', '/claude/bin');
+    config.setCliPathFor('pi', '/pi/bin');
+    config.setCliAdapter('pi');
+    expect(getFeatureCliPath('wiki')).toBe('/pi/bin');
+    config.setCliAdapter('claude');
     expect(useAiConfigStore.getState().cliPaths).toEqual({ claude: '/claude/bin', pi: '/pi/bin' });
-    useAiConfigStore.getState().setCliAdapter('claude');
-    expect(useAiConfigStore.getState().cliPath).toBe('/claude/bin');
-    useAiConfigStore.getState().setCliAdapter('pi');
-    expect(useAiConfigStore.getState().cliPath).toBe('/pi/bin');
+    expect(getFeatureCliPath('wiki')).toBe('/claude/bin');
   });
 
-  it('hydrates a legacy single cliPath blob into cliPaths.claude', () => {
-    useAiConfigStore.getState().hydrate({ cliPath: '/old/claude' });
-    const s = useAiConfigStore.getState();
-    expect(s.cliPath).toBe('/old/claude');
-    expect(s.cliPaths.claude).toBe('/old/claude');
-  });
-
-  it('setCliPathFor writes a specific adapter slot and keeps the active mirror in sync', () => {
-    useAiConfigStore.getState().setCliAdapter('pi');
-    useAiConfigStore.getState().setCliPathFor('pi', '/pi/bin');
-    expect(useAiConfigStore.getState().cliPaths.pi).toBe('/pi/bin');
-    expect(useAiConfigStore.getState().cliPath).toBe('/pi/bin');
-    useAiConfigStore.getState().setCliPathFor('claude', '/claude/bin');
-    expect(useAiConfigStore.getState().cliPaths.claude).toBe('/claude/bin');
-    expect(useAiConfigStore.getState().cliPath).toBe('/pi/bin');
+  it('resolves the actual binary when an override has no custom path', () => {
+    useAiConfigStore.getState().setFeatureCliAdapter('wiki', 'qoder-cn');
+    expect(getFeatureCliPath('wiki')).toBe('qoderclicn');
   });
 });
 
@@ -640,7 +606,7 @@ describe('useAiConfigStore scriptRuntimes', () => {
     useAiConfigStore.getState().setRuntimePath('node', '/usr/local/bin/node');
     const s = useAiConfigStore.getState();
     expect(s.scriptRuntimes.find((r) => r.id === 'node')?.binaryPath).toBe('/usr/local/bin/node');
-    expect(s.scriptRuntimes.find((r) => r.id === 'python')?.binaryPath).toBe('python3');
+    expect(s.scriptRuntimes.find((r) => r.id === 'python')).toMatchObject({ binaryPath: '', defaultBinaryPath: 'python3' });
   });
 
   it('hydrate merges persisted binaryPath overrides onto defaults (drops unknown ids)', () => {
@@ -655,7 +621,7 @@ describe('useAiConfigStore scriptRuntimes', () => {
     expect(s.scriptRuntimes.map((r) => r.id)).toEqual(['shell', 'node', 'python']);
     expect(s.scriptRuntimes.find((r) => r.id === 'node')?.binaryPath).toBe('/nvm/node');
     expect(s.scriptRuntimes.find((r) => r.id === 'python')?.binaryPath).toBe('/pyenv/python3');
-    expect(s.scriptRuntimes.find((r) => r.id === 'shell')?.binaryPath).toBe('/bin/sh');
+    expect(s.scriptRuntimes.find((r) => r.id === 'shell')).toMatchObject({ binaryPath: '', defaultBinaryPath: '/bin/sh' });
   });
 
   it('hydrate falls back to defaults when blob has no scriptRuntimes', () => {

@@ -17,10 +17,12 @@ export type {
 } from './src/types';
 
 export { ClaudeAdapter } from './src/claudeAdapter';
-export { CodexAdapter, translateCodexEvent, buildCodexArgs, buildCodexShellCommand } from './src/codexAdapter';
-export { GeminiAdapter, translateGeminiEvent, buildGeminiArgs, buildGeminiShellCommand, resolveGeminiCliPath } from './src/geminiAdapter';
-export { OpencodeAdapter, translateOpencodeEvent, buildOpencodeArgs, buildOpencodeShellCommand, resolveOpencodeCliPath } from './src/opencodeAdapter';
-export { PiAdapter, translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand, buildPiShellCommand, buildAdapterVersionCommand, buildAdapterDetectCommand, splitJsonlLines } from './src/piAdapter';
-export { QoderAdapter, translateQoderEvent, buildQoderArgs, buildQoderShellCommand, resolveQoderCliPath } from './src/qoderAdapter';
-export type { QoderAdapterOptions } from './src/qoderAdapter';
-export { createAdapter, listAdapters } from './src/registry';
+export { CodexAdapter, translateCodexEvent, buildCodexArgs } from './src/codexAdapter';
+export { GeminiAdapter, translateGeminiEvent, buildGeminiArgs, buildGeminiShellCommand } from './src/geminiAdapter';
+export { OpencodeAdapter, translateOpencodeEvent, buildOpencodeArgs } from './src/opencodeAdapter';
+export { PiAdapter, translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand, buildPiShellCommand } from './src/piAdapter';
+export { QoderAdapter, translateQoderEvent, buildQoderArgs } from './src/qoderAdapter';
+export { createAdapter } from './src/registry';
+export { ADAPTERS, listAdapters, isAdapterId, resolveExecutable, type AdapterId } from './src/catalog';
+export { buildAdapterVersionCommand, buildAdapterDetectCommand, detectedExecutables } from './src/probes';
+export { buildOneShotCommand, splitJsonlLines } from './src/shell';

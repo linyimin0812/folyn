@@ -2,7 +2,8 @@ import type { CliAdapterConfig, CliSendOptions, CommandEntry, CliStreamEvent, Sk
 import { Command } from '@tauri-apps/plugin-shell';
 import { readTextFile } from '@tauri-apps/plugin-fs';
 import { BaseCliAdapter } from './baseAdapter';
-import { quoteShellArg } from './claudeAdapter';
+import { quoteShellArg, splitJsonlLines } from './shell';
+import { ADAPTERS, resolveExecutable } from './catalog';
 import {
   collectCommands,
   collectSkills,
@@ -23,6 +24,16 @@ import {
 export function translatePiEvent(event: unknown): CliStreamEvent[] {
   if (!event || typeof event !== 'object') return [];
   const e = event as Record<string, any>;
+
+  // An extension can handle a prompt without starting an agent run. Neither
+  // this case nor a rejected command will produce agent_settled.
+  if (e.type === 'response' && (e.command === 'prompt' || e.command === 'parse')) {
+    if (e.success === false) {
+      const content = typeof e.error === 'string' ? e.error : 'Pi rejected the prompt';
+      return [{ type: 'error', content }, { type: 'done' }];
+    }
+    if (e.data?.disposition === 'handled') return [{ type: 'done' }];
+  }
 
   if (e.type === 'message_update') {
     const a = e.assistantMessageEvent;
@@ -108,117 +119,6 @@ export function mapClaudeToolsToPi(tools: string[] | undefined | null): string[]
   return out;
 }
 
-/** Build the shell command a settings UI uses to self-test an adapter
- * (e.g. `<cliPath> --version`). For pi with an absolute cliPath, reuse the
- * sibling-node invocation from buildPiShellCommand so the test runs on the
- * same node the spawn will use (not the stale `env node` the GUI app PATH
- * resolves). For claude (standalone binary) / unknown adapters, just
- * `exec <cliPath> --version` on Unix; on Windows cmd.exe has no `exec`
- * builtin and single-quote wrapping doesn't work, so invoke the binary
- * directly with double-quote wrapping (handles paths containing spaces). */
-export function buildAdapterVersionCommand(
-  adapterId: string,
-  cliPath: string,
-  platform: string = process.platform,
-): string {
-  if (platform === 'win32') {
-    // ponytail: cmd.exe has no exec; double-quote wrap is sufficient for
-    // paths with spaces. Pi adapter Windows support is partial — see PR3
-    // notes in 08-12-windows — but the version probe works for any binary.
-    return `"${cliPath}" --version`;
-  }
-  if (adapterId === 'pi') {
-    return buildPiShellCommand(cliPath, '', ['--version']);
-  }
-  if (adapterId === 'gemini') {
-    // ponytail: gemini is a JS script with #!/usr/bin/env node shebang.
-    // /bin/sh -lc (the sidecar) doesn't load nvm (bash login sources
-    // .bash_profile, not .bashrc where nvm lives), so the shebang
-    // resolves to /usr/local/bin/node v14.16.0 — too old for ||= (Node
-    // 16+) → SyntaxError before --version even runs. Same root cause as
-    // buildGeminiShellCommand (commit 369428da), different code path
-    // (settings page test-probe, not the adapter's send()).
-    //
-    // Two fixes, switched by cliPath (mirror the pi case's shape):
-    // - absolute (contains /): use sibling node from the same dir — no
-    //   nvm-loading overhead. Detect button already resolves to absolute
-    //   nvm paths, so this is the common case.
-    // - bare (e.g. "gemini"): wrap with the user's login shell + -ilc
-    //   (mirrors buildAdapterDetectCommand) so .zshrc/.bashrc loads nvm.
-    //   Drop exec — `| tail -1` extracts the version line from under
-    //   the sdkman/nvm banner noise -ilc prints to stdout first; 2>/dev/null
-    //   silences zsh/bash non-TTY job-control warnings.
-    if (cliPath.includes('/')) {
-      const dir = cliPath.slice(0, cliPath.lastIndexOf('/'));
-      return `exec ${quoteShellArg(`${dir}/node`)} ${quoteShellArg(cliPath)} ${quoteShellArg('--version')}`;
-    }
-    const userShell = platform === 'darwin'
-      ? `$(dscl . -read /Users/$(whoami) UserShell | awk '{print $2}')`
-      : platform === 'linux'
-        ? `$(getent passwd $(whoami) | cut -d: -f7)`
-        : '';
-    if (!userShell) {
-      // Unknown platform — fall back to bare exec (matches pre-fix
-      // behavior; user can fix by setting absolute cliPath via detect).
-      return `exec ${quoteShellArg(cliPath)} ${quoteShellArg('--version')}`;
-    }
-    return `"${userShell}" -ilc ${quoteShellArg(`${cliPath} --version`)} 2>/dev/null | tail -1`;
-  }
-  return `exec ${quoteShellArg(cliPath)} ${quoteShellArg('--version')}`;
-}
-
-/** Build the shell command a settings UI uses to detect an adapter's CLI
- * path on the user's real default shell — NOT the Tauri sidecar's `/bin/sh`.
- *
- * Why: Tauri GUI processes inherit launchd's PATH, not the user's interactive
- * shell PATH. `/bin/sh -lc which <cmd>` reads only `/etc/profile` + `~/.profile`,
- * so it picks up shim directories (e.g. cmux-cli-shims under `/var/folders/`)
- * injected via `/etc/paths.d/` — returning a UUID-suffixed temp path that
- * breaks on reboot. Running `which` under the user's actual login shell
- * (`dscl`/`getent`-resolved) gives the same path the user sees in a terminal.
- *
- * Platform branches:
- * - darwin: resolve user shell via `dscl . -read /Users/$(whoami) UserShell`
- * - linux:  resolve user shell via `getent passwd $(whoami) | cut -d: -f7`
- * - win32:  `where <cmd>` (no shell concept; uses Windows system PATH)
- * - other:  plain `which <cmd>` (fallback for unknown platforms)
- *
- * The resolved shell is invoked with `-ilc` (interactive + login). `-l` reads
- * `/etc/zprofile` + `~/.zprofile` (zsh) / `/etc/profile` + `~/.profile` (sh).
- * `-i` additionally sources `~/.zshrc` / `~/.bashrc`, where users typically
- * `export PATH` (e.g. `~/.local/bin`, nvm, sdkman). Without `-i`, PATH set only
- * in those rc files is NOT loaded, and detect returns shim paths (e.g.
- * cmux-cli-shims under `/var/folders/`) injected via `/etc/paths.d/`.
- *
- * `-i` has a cost: rc-file init blocks (SDKMAN's "Using java version...",
- * nvm, etc.) print noise to stdout BEFORE `which` runs. `2>/dev/null` silences
- * stderr (non-TTY `-i` mode may emit warnings; rc-file init may also write to
- * stderr), and `| tail -1` extracts the path — it is always the LAST stdout
- * line because `which` runs after rc-file sourcing.
- *
- * No `exec`: we need a pipe (`| tail -1`), and `exec` replaces the shell
- * process so the pipe cannot attach. The wrapper `/bin/sh -l -c` (the sidecar)
- * hosts the pipeline as a parent, launching the user shell as a child.
- *
- * The command is run via the sidecar with `args`: Unix sidecar uses
- * `['-l', '-c', <cmd>]`, Windows sidecar uses `['/c', <cmd>]`. Caller picks
- * the sidecar name based on `navigator.platform` (browser-safe). */
-export function buildAdapterDetectCommand(
-  adapterCmd: string,
-  platform: string = process.platform,
-): string {
-  switch (platform) {
-    case 'darwin':
-      return `"$(dscl . -read /Users/$(whoami) UserShell | awk '{print $2}')" -ilc "which ${adapterCmd}" 2>/dev/null | tail -1`;
-    case 'linux':
-      return `"$(getent passwd $(whoami) | cut -d: -f7)" -ilc "which ${adapterCmd}" 2>/dev/null | tail -1`;
-    case 'win32':
-      return `where ${adapterCmd}`;
-    default:
-      return `which ${adapterCmd}`;
-  }
-}
-
 /** Build the `pi --mode rpc ...` spawn arg vector from send options.
  *
  * pi's rpc mode is a long-lived process: `system-prompt`/`tools`/`session` are
@@ -239,7 +139,8 @@ export function buildAdapterDetectCommand(
  * - addDir: no pi equivalent (pi reads only cwd + trusted project files);
  *   dropped — see ADR/plan for the addDir gap.
  */
-export function buildPiSpawnArgs(options?: import('./types').CliSendOptions): string[] {  const args = ['--mode', 'rpc'];
+export function buildPiSpawnArgs(options?: CliSendOptions): string[] {
+  const args = ['--mode', 'rpc'];
 
   if (options?.resumeSessionId) {
     args.push('--session-id', options.resumeSessionId);
@@ -271,38 +172,15 @@ export function buildPromptCommand(prompt: string): { type: 'prompt'; message: s
   return { type: 'prompt', message: prompt };
 }
 
-/** Compose the shell command: optionally `cd` into workingDir, then
- * `exec <node> <cliPath> <args>` (or `exec <cliPath> <args>` for a bare
- * cliPath). Each arg is shell-quoted. Unlike claude's one-shot `-p`, pi
- * `--mode rpc` reads prompt commands from stdin, so stdin is NOT
- * redirected to /dev/null.
- *
- * Sibling-node invocation: when `cliPath` looks like an absolute path (a
- * `/`-containing bin, e.g. an nvm install `~/.nvm/versions/node/vX/bin/pi`),
- * invoke pi via `dirname(cliPath)/node` instead of letting pi's
- * `#!/usr/bin/env node` shebang resolve `node` off PATH. A Tauri GUI app's
- * login shell (`/bin/sh -l -c`) does NOT source nvm, so `env node` resolves
- * to a stale system Node (e.g. v14) that can't parse the current pi dist
- * (`??=` SyntaxError). The nvm node sits next to the pi bin, so dirname +
- * `/node` bypasses PATH entirely. Falls back to invoking `cliPath` directly
- * when it has no path separator (bare `pi`). */
+/** Keep stdin open for RPC. Run the executable itself so native binaries,
+ * shell launchers and JS shebangs all work. For nvm, put the executable's
+ * bin directory first so /usr/bin/env node picks that installation. */
 export function buildPiShellCommand(cliPath: string, workingDir: string, args: string[]): string {
-  const useSiblingNode = cliPath.includes('/');
-  const entry = useSiblingNode ? [`${cliPath.slice(0, cliPath.lastIndexOf('/'))}/node`, cliPath] : [cliPath];
-  const cliCmd = [...entry, ...args].map(quoteShellArg).join(' ');
-  return workingDir ? `cd ${quoteShellArg(workingDir)} && exec ${cliCmd}` : `exec ${cliCmd}`;
-}
-
-/** Split a stdout chunk into complete JSONL lines plus a trailing remainder.
- * Splits on `\n` ONLY — not a Unicode-aware reader. rpc.md warns that
- * generic readers (Node `readline`) also split on U+2028 / U+2029, which
- * are valid inside JSON strings; `split('\n')` does not. */
-export function splitJsonlLines(prevBuffer: string, chunk: string): { lines: string[]; buffer: string } {
-  const combined = prevBuffer + chunk;
-  const parts = combined.split('\n');
-  // Last element is the incomplete remainder (may be '').
-  const buffer = parts.pop() ?? '';
-  return { lines: parts, buffer };
+  const dir = cliPath.startsWith('/') ? cliPath.slice(0, cliPath.lastIndexOf('/')) : '';
+  const path = dir ? `PATH=${quoteShellArg(dir)}:"$PATH" ` : '';
+  const command = [cliPath, ...args].map(quoteShellArg).join(' ');
+  const cd = workingDir ? `cd ${quoteShellArg(workingDir)} && ` : '';
+  return `${cd}${path}exec ${command}`;
 }
 
 /** Tauri shell extension message shape (subset we use). */
@@ -329,22 +207,17 @@ interface ShellChild {
  */
 export class PiAdapter extends BaseCliAdapter {
   readonly id = 'pi';
-  readonly displayName = 'Pi';
-  readonly description = 'pi 代码 Agent（@earendil-works/pi-coding-agent），read/bash/edit/write 工具，支持多轮 rpc 会话';
-
-  private running = false;
   private child: ShellChild | null = null;
-  private lineBuffer = '';
-  /** Promises waiting on `agent_settled` to resolve each send(). FIFO: one
-   *  resolver per outstanding send; settled pops the oldest. Sequential sends
-   *  (the AiPanel/pet-chat pattern) keep this at depth ≤1. */
-  private pendingResolvers: Array<() => void> = [];
+  private generation = 0;
+  private pending?: () => void;
 
-  isRunning(): boolean {
-    return this.running;
-  }
+  isRunning() { return !!this.pending; }
 
-  async start(config: CliAdapterConfig): Promise<void> {
+  async start(config: CliAdapterConfig) {
+    if (this.isRunning()) throw new Error('Adapter is busy');
+    if (this.child && (config.workingDir !== this.config?.workingDir || config.cliPath !== this.config?.cliPath)) {
+      await this.stop();
+    }
     this.config = config;
   }
 
@@ -419,87 +292,80 @@ export class PiAdapter extends BaseCliAdapter {
     return prompts ?? [];
   }
 
-  async stop(): Promise<void> {
-    this.running = false;
-    // Spec: stop() clears buffers + nulls refs (no stale partial line on next send).
-    this.lineBuffer = '';
-    if (this.child) {
-      try {
-        await this.child.kill();
-      } catch {
-        // process may already be gone
-      }
-      this.child = null;
-    }
+  private settle(error?: string) {
+    const resolve = this.pending;
+    if (!resolve) return;
+    this.pending = undefined;
+    if (error) this.emit({ type: 'error', content: error });
+    resolve();
+    this.emit({ type: 'done' });
   }
 
-  async send(prompt: string, options?: CliSendOptions): Promise<void> {
+  async stop() {
+    this.generation++;
+    const child = this.child;
+    this.child = null;
+    this.settle();
+    await child?.kill().catch(() => {});
+  }
+
+  async send(prompt: string, options?: CliSendOptions) {
     if (!this.config) throw new Error('Adapter not started');
-    this.running = true;
-
-    const cliPath = this.config.cliPath || 'pi';
-
-    // Spawn the long-lived `pi --mode rpc` child on first send.
-    if (!this.child) {
-      const spawnArgs = buildPiSpawnArgs(options);
-      const shellCmd = buildPiShellCommand(cliPath, this.config.workingDir, spawnArgs);
-      const command = Command.create('pi-cli', ['-l', '-c', shellCmd]);
-      command.stdout.on('data', (chunk: string) => this.handleStdoutChunk(chunk));
-      command.stderr.on('data', (line: string) => {
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        this.emit({ type: 'error', content: trimmed });
-      });
-      command.on('close', () => {
-        this.running = false;
-        this.child = null;
-        // Resolve any still-pending sends as done.
-        while (this.pendingResolvers.length > 0) {
-          this.pendingResolvers.shift()!();
+    if (this.pending) throw new Error('Adapter is busy');
+    const generation = this.generation;
+    // A fast RPC response can arrive before write() returns.
+    const settled = new Promise<void>(resolve => { this.pending = resolve; });
+    try {
+      if (!this.child) {
+        const cliPath = resolveExecutable(this.id, this.config.cliPath);
+        const shell = buildPiShellCommand(cliPath, this.config.workingDir, buildPiSpawnArgs(options));
+        const command = Command.create(ADAPTERS.pi.sidecar, ['-l', '-c', shell]);
+        let buffer = '';
+        command.stdout.on('data', chunk => {
+          if (generation !== this.generation) return;
+          const parts = splitJsonlLines(buffer, chunk);
+          buffer = parts.buffer;
+          for (const line of parts.lines) {
+            if (!this.pending || generation !== this.generation) break;
+            let record: unknown;
+            try { record = JSON.parse(line); } catch { continue; }
+            for (const event of translatePiEvent(record)) {
+              if (event.type === 'done') this.settle();
+              else this.emit(event);
+            }
+          }
+        });
+        command.stderr.on('data', line => {
+          if (generation === this.generation && this.pending && line.trim()) {
+            this.emit({ type: 'error', content: line.trim() });
+          }
+        });
+        const disconnect = (error: string) => {
+          if (generation !== this.generation) return;
+          this.generation++;
+          this.child = null;
+          this.settle(error);
+        };
+        command.on('close', () => disconnect('Pi exited before the turn settled'));
+        command.on('error', error => {
+          if (generation !== this.generation) return;
+          const child = this.child;
+          disconnect(error);
+          void child?.kill().catch(() => {});
+        });
+        const child = await command.spawn();
+        if (generation !== this.generation) {
+          await child.kill().catch(() => {});
+          return;
         }
-        this.emit({ type: 'done' });
-      });
-      command.on('error', (err: string) => {
-        this.running = false;
-        this.child = null;
-        this.emit({ type: 'error', content: err });
-        while (this.pendingResolvers.length > 0) {
-          this.pendingResolvers.shift()!();
-        }
-        this.emit({ type: 'done' });
-      });
-      this.child = await command.spawn();
-    }
-
-    // Write the prompt command to stdin; resolve when this turn settles.
-    await this.child.write(JSON.stringify(buildPromptCommand(prompt)) + '\n');
-
-    await new Promise<void>((resolve) => {
-      this.pendingResolvers.push(resolve);
-    });
-  }
-
-  /** Feed a stdout chunk through \n-only framing and translate complete lines. */
-  private handleStdoutChunk(chunk: string): void {
-    const { lines, buffer } = splitJsonlLines(this.lineBuffer, chunk);
-    this.lineBuffer = buffer;
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        // not JSON — skip
-        continue;
+        this.child = child;
       }
-      const events = translatePiEvent(parsed);
-      for (const ev of events) {
-        if (ev.type === 'done') {
-          // agent_settled → resolve the oldest pending send.
-          this.pendingResolvers.shift()?.();
-        }
-        this.emit(ev);
+      await this.child.write(JSON.stringify(buildPromptCommand(prompt)) + '\n');
+      await settled;
+    } catch (error) {
+      if (generation === this.generation) {
+        this.emit({ type: 'error', content: String(error) });
+        await this.stop();
       }
     }
   }

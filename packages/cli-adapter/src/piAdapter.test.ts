@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand, buildPiShellCommand, splitJsonlLines, PiAdapter, buildAdapterVersionCommand, buildAdapterDetectCommand } from './piAdapter';
+import { translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand, buildPiShellCommand, PiAdapter } from './piAdapter';
+import { splitJsonlLines } from './shell';
 import type { CliStreamEvent } from './types';
 
 describe('translatePiEvent (pi JSONL → CliStreamEvent)', () => {
@@ -131,17 +132,9 @@ describe('buildPromptCommand (stdin JSONL for pi rpc prompt)', () => {
 });
 
 describe('buildPiShellCommand (cd + exec, stdin kept open for rpc)', () => {
-  it('absolute cliPath (nvm install): invokes pi via its sibling node to bypass the #!/usr/bin/env node shebang resolving a stale node under the GUI app PATH', () => {
-    // Regression: /bin/sh -l resolved `node` to a stale Node 14 (nvm not on
-    // the login-shell PATH), so pi's shebang ran on Node 14 and crashed on
-    // `??=`. Invoke the nvm node sitting next to the pi bin instead.
-    const cmd = buildPiShellCommand('/Users/x/.nvm/versions/node/v25.9.0/bin/pi', '/vault', ['--mode', 'rpc']);
-    expect(cmd.startsWith("cd '/vault' && exec ")).toBe(true);
-    // sibling node is dirname(cliPath)/node
-    expect(cmd).toContain("'/Users/x/.nvm/versions/node/v25.9.0/bin/node'");
-    expect(cmd).toContain("'/Users/x/.nvm/versions/node/v25.9.0/bin/pi'");
-    expect(cmd).toContain('--mode');
-    expect(cmd).not.toContain('< /dev/null');
+  it('puts the nvm bin first and respects the installed Pi launcher', () => {
+    const cmd = buildPiShellCommand('/Users/x/.nvm/bin/pi', '/vault', ['--mode', 'rpc']);
+    expect(cmd).toBe(`cd '/vault' && PATH='/Users/x/.nvm/bin':"$PATH" exec '/Users/x/.nvm/bin/pi' '--mode' 'rpc'`);
   });
 
   it('bare cliPath (no path separator, e.g. "pi"): falls back to invoking pi directly (relies on PATH/node shebang)', () => {
@@ -152,109 +145,12 @@ describe('buildPiShellCommand (cd + exec, stdin kept open for rpc)', () => {
     expect(cmd).not.toContain('< /dev/null');
   });
 
-  it('no workingDir: just exec (sibling node for absolute cliPath)', () => {
+  it('no workingDir: keeps shell launchers executable without a sibling node', () => {
     const cmd = buildPiShellCommand('/Users/x/bin/pi', '', ['--mode', 'rpc']);
-    expect(cmd.startsWith('exec ')).toBe(true);
-    expect(cmd).toContain("'/Users/x/bin/node'");
+    expect(cmd).toContain("exec '/Users/x/bin/pi'");
+    expect(cmd).not.toContain('/bin/node');
     expect(cmd).not.toContain('cd ');
     expect(cmd).not.toContain('< /dev/null');
-  });
-});
-
-describe('buildAdapterVersionCommand (settings self-test: --version via sibling node for pi)', () => {
-  it('pi + absolute cliPath: --version via sibling node (same fix as spawn)', () => {
-    const cmd = buildAdapterVersionCommand('pi', '/Users/x/.nvm/versions/node/v25.9.0/bin/pi');
-    expect(cmd).toContain("'/Users/x/.nvm/versions/node/v25.9.0/bin/node'");
-    expect(cmd).toContain("'/Users/x/.nvm/versions/node/v25.9.0/bin/pi'");
-    expect(cmd).toContain('--version');
-  });
-
-  it('pi + bare cliPath "pi": --version invoking pi directly (PATH/shebang)', () => {
-    expect(buildAdapterVersionCommand('pi', 'pi')).toBe("exec 'pi' '--version'");
-  });
-
-  it('claude: --version invoking cliPath directly (standalone binary, no node)', () => {
-    expect(buildAdapterVersionCommand('claude', 'claude')).toBe("exec 'claude' '--version'");
-  });
-
-  it('unknown adapter: falls back to <cliPath> --version', () => {
-    expect(buildAdapterVersionCommand('nope', 'x')).toBe("exec 'x' '--version'");
-  });
-
-  it('gemini + absolute cliPath: --version via sibling node (same dir)', () => {
-    const cmd = buildAdapterVersionCommand('gemini', '/Users/x/.nvm/versions/node/v25.9.0/bin/gemini');
-    expect(cmd).toContain("'/Users/x/.nvm/versions/node/v25.9.0/bin/node'");
-    expect(cmd).toContain("'/Users/x/.nvm/versions/node/v25.9.0/bin/gemini'");
-    expect(cmd).toContain('--version');
-    expect(cmd.startsWith('exec ')).toBe(true);
-  });
-
-  it('gemini + bare cliPath on darwin: wrap with dscl-resolved user shell + -ilc', () => {
-    const cmd = buildAdapterVersionCommand('gemini', 'gemini', 'darwin');
-    // Resolves user shell via dscl, runs with -ilc to load .zshrc → nvm.
-    // Drops exec (need | tail -1 to extract version from under banner).
-    expect(cmd).toContain('$(dscl . -read /Users/$(whoami) UserShell | awk');
-    expect(cmd).toContain("-ilc 'gemini --version'");
-    expect(cmd).toContain('2>/dev/null');
-    expect(cmd).toContain('| tail -1');
-    expect(cmd).not.toContain('exec ');
-  });
-
-  it('gemini + bare cliPath on linux: wrap with getent-resolved user shell + -ilc', () => {
-    const cmd = buildAdapterVersionCommand('gemini', 'gemini', 'linux');
-    expect(cmd).toContain('$(getent passwd $(whoami) | cut -d: -f7)');
-    expect(cmd).toContain("-ilc 'gemini --version'");
-    expect(cmd).toContain('| tail -1');
-  });
-
-  it('gemini + bare cliPath on win32: keeps the Windows "<cli>" --version shape', () => {
-    expect(buildAdapterVersionCommand('gemini', 'gemini', 'win32')).toBe('"gemini" --version');
-  });
-
-  it('gemini + bare cliPath on unknown platform: falls back to bare exec', () => {
-    expect(buildAdapterVersionCommand('gemini', 'gemini', 'aix')).toBe("exec 'gemini' '--version'");
-  });
-});
-
-describe('buildAdapterDetectCommand (settings detect: which via user default shell)', () => {
-  it('darwin: full command shape — -ilc + stderr silenced + tail -1', () => {
-    const cmd = buildAdapterDetectCommand('claude', 'darwin');
-    expect(cmd).toBe(`"$(dscl . -read /Users/$(whoami) UserShell | awk '{print $2}')" -ilc "which claude" 2>/dev/null | tail -1`);
-  });
-
-  it('linux: full command shape', () => {
-    const cmd = buildAdapterDetectCommand('claude', 'linux');
-    expect(cmd).toBe(`"$(getent passwd $(whoami) | cut -d: -f7)" -ilc "which claude" 2>/dev/null | tail -1`);
-  });
-
-  it('darwin: resolves user shell via dscl, no exec prefix (pipeline needs parent shell)', () => {
-    const cmd = buildAdapterDetectCommand('claude', 'darwin');
-    expect(cmd).toContain('dscl . -read /Users/$(whoami) UserShell');
-    expect(cmd).toContain("awk '{print $2}'");
-    expect(cmd).toContain('-ilc "which claude"');
-    expect(cmd).toContain('2>/dev/null | tail -1');
-    expect(cmd).not.toMatch(/^exec /);
-  });
-
-  it('linux: resolves user shell via getent passwd', () => {
-    const cmd = buildAdapterDetectCommand('claude', 'linux');
-    expect(cmd).toContain('getent passwd $(whoami)');
-    expect(cmd).toContain('cut -d: -f7');
-    expect(cmd).toContain('-ilc "which claude"');
-    expect(cmd).toContain('2>/dev/null | tail -1');
-    expect(cmd).not.toMatch(/^exec /);
-  });
-
-  it('win32: uses where (no shell concept)', () => {
-    expect(buildAdapterDetectCommand('claude', 'win32')).toBe('where claude');
-  });
-
-  it('unknown platform: falls back to plain which', () => {
-    expect(buildAdapterDetectCommand('claude', 'aix')).toBe('which claude');
-  });
-
-  it('passes adapterCmd through (e.g. pi)', () => {
-    expect(buildAdapterDetectCommand('pi', 'win32')).toBe('where pi');
   });
 });
 

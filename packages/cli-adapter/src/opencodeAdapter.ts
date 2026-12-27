@@ -1,8 +1,5 @@
-import type { CliAdapterConfig, CliSendOptions, CliStreamEvent } from './types';
-import { Command } from '@tauri-apps/plugin-shell';
-import { BaseCliAdapter } from './baseAdapter';
-import { quoteShellArg } from './claudeAdapter';
-import { splitJsonlLines } from './piAdapter';
+import type { CliSendOptions, CliStreamEvent } from './types';
+import { OneShotAdapter } from './oneShotAdapter';
 
 /** opencode raw NDJSON event shape (subset we parse). Wire format is flat
  *  NDJSON — one event per line — with a top-level `{type, timestamp,
@@ -118,160 +115,11 @@ export function buildOpencodeArgs(prompt: string, options?: CliSendOptions): str
   return [...flags, prompt];
 }
 
-/** Resolve the binary path to exec. The aiConfigStore's `defaultFor = id => id`
- *  fallback only works when adapter id === binary name (claude/codex/pi
- *  satisfy this; qoder/qoder-cn/opencode do not). For opencode the id
- *  (`opencode`) differs from the binary name (`opencode`) only by case-
- *  sensitivity in some stores — but the store may still hand back the
- *  adapter id as the "unset" sentinel. Treat id-equals-cliPath as unset.
- *  ponytail: upgrade path is to plumb `cliPathDefault` through registry →
- *  store, killing the `id => id` heuristic at the source. */
-export function resolveOpencodeCliPath(
-  cliPath: string | undefined,
-  adapterId: string,
-  cliPathDefault: string,
-): string {
-  if (!cliPath || cliPath === adapterId) return cliPathDefault;
-  return cliPath;
-}
-
-/** Compose the full shell command: optionally `cd` into the working dir,
- *  then `exec opencode … < /dev/null`. Mirrors `buildQoderShellCommand`.
- *  `< /dev/null` closes stdin defensively — opencode does not block on
- *  stdin (research §6), but the symmetry is harmless. */
-export function buildOpencodeShellCommand(
-  cliPath: string,
-  workingDir: string,
-  args: string[],
-): string {
-  const cliCmd = [cliPath, ...args].map(quoteShellArg).join(' ') + ' < /dev/null';
-  return workingDir
-    ? `cd ${quoteShellArg(workingDir)} && exec ${cliCmd}`
-    : `exec ${cliCmd}`;
-}
-
-/** Tauri shell extension child shape (subset we use). */
-interface ShellChild {
-  kill(): Promise<void>;
-}
-
-/** opencode CLI adapter.
- *
- * Lifecycle: `start(config)` stores cliPath/workingDir. `send(prompt, opts)`
- * spawns a fresh `opencode run --format json --auto …` (or with `-s <id>`
- * on subsequent sends) per call via `Command.create('opencode-cli', …)`,
- * parses the streamed NDJSON events via `translateOpencodeEvent`, and emits
- * `CliStreamEvent`s. The first `step_start` event persists a `sessionId`
- * for resume on the next send. `stop()` kills the in-flight child.
- *
- * One-shot spawn per send (NOT a long-lived rpc child like pi) — opencode
- * has no stdin-driven long-lived protocol. The spawn cost mirrors
- * codex/qoder's one-shot.
- *
- * `command.on('close')` is the authoritative `done` signal — opencode
- * emits NO terminal `result` event (unlike codex/qoder).
- *
- * listSkills / listCommands inherit `BaseCliAdapter`'s `[]` default —
- * opencode's `extension`/`agent`/`mcp` subcommands exist but are not wired
- * here (Out of Scope, see prd.md). */
-export class OpencodeAdapter extends BaseCliAdapter {
+export class OpencodeAdapter extends OneShotAdapter {
   readonly id = 'opencode';
-  readonly displayName = 'opencode';
-  readonly description = 'opencode CLI（opencode run --format json --auto），一发一进程，NDJSON 事件流，shell + tool 工具';
+  protected buildArgs = buildOpencodeArgs;
 
-  private sessionId: string | null = null;
-  private running = false;
-  private lineBuffer = '';
-  private childProcess: ShellChild | null = null;
-
-  isRunning(): boolean {
-    return this.running;
-  }
-
-  async start(config: CliAdapterConfig): Promise<void> {
-    this.config = config;
-  }
-
-  async stop(): Promise<void> {
-    this.running = false;
-    this.lineBuffer = '';
-    if (this.childProcess) {
-      try {
-        await this.childProcess.kill();
-      } catch {
-        // process may already be gone
-      }
-      this.childProcess = null;
-    }
-  }
-
-  async send(prompt: string, options?: CliSendOptions): Promise<void> {
-    if (!this.config) throw new Error('Adapter not started');
-    this.running = true;
-    this.lineBuffer = '';
-
-    const resumeId = options?.resumeSessionId || this.sessionId || undefined;
-    const cliPath = resolveOpencodeCliPath(this.config.cliPath, this.id, 'opencode');
-    const args = buildOpencodeArgs(prompt, { ...options, resumeSessionId: resumeId });
-    const shellCmd = buildOpencodeShellCommand(cliPath, this.config.workingDir, args);
-
-    try {
-      const command = Command.create('opencode-cli', ['-l', '-c', shellCmd]);
-      command.stdout.on('data', (chunk: string) => this.handleStdoutChunk(chunk));
-      command.stderr.on('data', (line: string) => {
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        this.emit({ type: 'error', content: trimmed });
-      });
-
-      this.childProcess = await command.spawn();
-
-      await new Promise<void>((resolve) => {
-        command.on('close', () => {
-          this.running = false;
-          this.childProcess = null;
-          this.emit({ type: 'done' });
-          resolve();
-        });
-        command.on('error', (err: string) => {
-          this.running = false;
-          this.childProcess = null;
-          this.emit({ type: 'error', content: err });
-          this.emit({ type: 'done' });
-          resolve();
-        });
-      });
-    } catch (err) {
-      this.running = false;
-      this.emit({ type: 'error', content: String(err) });
-      this.emit({ type: 'done' });
-    }
-  }
-
-  /** Feed a stdout chunk through `\n`-only framing and translate complete
-   *  NDJSON lines. Reuses `splitJsonlLines` from piAdapter to avoid the
-   *  U+2028/U+2029 split bug (rpc.md) — generic readline splits on those
-   *  inside JSON strings. */
-  private handleStdoutChunk(chunk: string): void {
-    const { lines, buffer } = splitJsonlLines(this.lineBuffer, chunk);
-    this.lineBuffer = buffer;
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        // not JSON — skip
-        continue;
-      }
-      const events = translateOpencodeEvent(parsed);
-      for (const ev of events) {
-        if (ev.type === 'session_id' && ev.sessionId) {
-          this.sessionId = ev.sessionId;
-        }
-        this.emit(ev);
-      }
-    }
+  protected handleRecord(record: unknown) {
+    for (const event of translateOpencodeEvent(record)) this.emit(event);
   }
 }

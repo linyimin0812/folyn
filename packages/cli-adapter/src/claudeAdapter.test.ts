@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createAdapter, listAdapters } from './registry';
-import { ClaudeAdapter, buildClaudeArgs, buildClaudeShellCommand, quoteShellArg } from './claudeAdapter';
+import { createAdapter } from './registry';
+import { listAdapters } from './catalog';
+import { ClaudeAdapter, buildClaudeArgs } from './claudeAdapter';
+import { quoteShellArg, buildOneShotCommand } from './shell';
 
 describe('cli-adapter registry module functions', () => {
   it('listAdapters includes the "claude" adapter with display metadata', () => {
@@ -261,7 +263,7 @@ describe('buildClaudeArgs (input mode: permissionMode / systemPrompt)', () => {
   });
 });
 
-describe('quoteShellArg / buildClaudeShellCommand', () => {
+describe('quoteShellArg / buildOneShotCommand', () => {
   it('单引号包裹参数，内部单引号转义', () => {
     expect(quoteShellArg('abc')).toBe("'abc'");
     expect(quoteShellArg("a'b")).toBe("'a'\\''b'");
@@ -275,16 +277,16 @@ describe('quoteShellArg / buildClaudeShellCommand', () => {
     expect(JSON.parse(quoted.slice(1, -1)).study.prompt).toBe('hi "quoted"');
   });
 
-  it('buildClaudeShellCommand: 有 workingDir 时 cd + exec，并重定向 stdin', () => {
+  it('buildOneShotCommand: 有 workingDir 时 cd + exec，并重定向 stdin', () => {
     const args = buildClaudeArgs('p', { agent: 'study' });
-    const cmd = buildClaudeShellCommand('claude', '/vault', args);
+    const cmd = buildOneShotCommand('claude', '/vault', args);
     expect(cmd.startsWith("cd '/vault' && exec ")).toBe(true);
     expect(cmd).toContain('--agent');
     expect(cmd.endsWith(' < /dev/null')).toBe(true);
   });
 
-  it('buildClaudeShellCommand: 无 workingDir 时仅 exec', () => {
-    const cmd = buildClaudeShellCommand('claude', '', ['p']);
+  it('buildOneShotCommand: 无 workingDir 时仅 exec', () => {
+    const cmd = buildOneShotCommand('claude', '', ['p']);
     expect(cmd.startsWith('exec ')).toBe(true);
     expect(cmd).not.toContain('cd ');
   });

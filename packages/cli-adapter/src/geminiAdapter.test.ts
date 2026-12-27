@@ -3,11 +3,10 @@ import {
   translateGeminiEvent,
   buildGeminiArgs,
   buildGeminiShellCommand,
-  resolveGeminiCliPath,
   isGeminiStderrNoise,
   GeminiAdapter,
 } from './geminiAdapter';
-import { quoteShellArg } from './claudeAdapter';
+import { quoteShellArg } from './shell';
 import type { CliStreamEvent } from './types';
 
 describe('translateGeminiEvent (gemini NDJSON → CliStreamEvent)', () => {
@@ -360,22 +359,5 @@ describe('GeminiAdapter', () => {
   it('send throws if not started', async () => {
     const a = new GeminiAdapter();
     await expect(a.send('hi')).rejects.toThrow(/not started/i);
-  });
-});
-
-describe('resolveGeminiCliPath (store cliPath → binary name)', () => {
-  it('returns cliPathDefault when cliPath is the adapter id (store "unset" sentinel)', () => {
-    expect(resolveGeminiCliPath('gemini', 'gemini', 'gemini')).toBe('gemini');
-  });
-
-  it('returns cliPathDefault when cliPath is empty/undefined', () => {
-    expect(resolveGeminiCliPath(undefined, 'gemini', 'gemini')).toBe('gemini');
-    expect(resolveGeminiCliPath('', 'gemini', 'gemini')).toBe('gemini');
-  });
-
-  it('returns user-set absolute path unchanged (not treated as sentinel)', () => {
-    expect(resolveGeminiCliPath('/usr/local/bin/gemini', 'gemini', 'gemini')).toBe(
-      '/usr/local/bin/gemini',
-    );
   });
 });

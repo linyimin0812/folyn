@@ -234,14 +234,30 @@
   "cli": {
     "title": "CLI-Werkzeuge",
     "description": "KI-CLI-Werkzeuge für intelligente Dokumentbearbeitung konfigurieren",
-    "cliAdapter": "CLI-Adapter",
-    "adapterHint": "Jeder Adapter hat seinen eigenen Programmpfad; welcher Adapter in einer Chat-Sitzung verwendet wird, wird im KI-Panel / Pet-Chat ausgewählt — dieser Tab konfiguriert nur Pfade.",
+    "cliAdapter": "Standard-CLI",
+    "detectMissing": "Fehlende CLIs suchen",
+    "adapterHint": "Neue Sitzungen verwenden die Standard-CLI. Vor der ersten Nachricht kannst du für diese Sitzung ein anderes Tool auswählen.",
     "adapters": {
       "claude": {
         "description": "Offizieller CLI von Anthropic; unterstützt konversationelle Bearbeitung und Multi-Tool-Aufrufe"
       },
       "pi": {
         "description": "Pi Coding Agent (@earendil-works/pi-coding-agent); Tools read/bash/edit/write, RPC-Multi-Turn-Sessions"
+      },
+      "codex": {
+        "description": "Programmierassistent von OpenAI mit Sitzungsfortsetzung und Werkzeugausgaben."
+      },
+      "qoder": {
+        "description": "Internationale Version mit qodercli."
+      },
+      "qoder-cn": {
+        "description": "Chinesische Version mit eigenen Einstellungen für qoderclicn."
+      },
+      "opencode": {
+        "description": "Führt Aufgaben über opencode run aus und zeigt Werkzeugaufrufe an."
+      },
+      "gemini": {
+        "description": "Sendet Aufgaben an Gemini CLI und setzt Sitzungen fort."
       }
     },
     "cliPath": {
@@ -262,14 +278,14 @@
     },
     "test": {
       "testing": "Testen…",
-      "label": "Verbindung testen",
-      "success": "Verbunden",
+      "label": "Version prüfen",
+      "success": "Programm gefunden",
       "exitCode": "Exit-Code {{code}}",
       "cannotRun": "CLI nicht ausführbar: {{error}}"
     },
     "usage": {
       "title": "Verwendung",
-      "description": "KI-Werkzeuge bearbeiten Dokumente über ein lokales CLI (z. B. Claude Code). Entsprechendes CLI muss installiert sein. Änderungen werden als Diff gezeigt und nach Bestätigung angewendet."
+      "description": "Installiere die CLI, melde dich an und suche den Pfad oder gib den Befehlsnamen ein. Die Versionsprüfung prüft nur den Start. Prüfe die Berechtigungen vor der Nutzung."
     },
     "result": {
       "copy": "Ergebnis kopieren"

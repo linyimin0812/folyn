@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createAdapter, listAdapters } from './registry';
+import { createAdapter } from './registry';
+import { listAdapters } from './catalog';
 import { ClaudeAdapter } from './claudeAdapter';
 import { GeminiAdapter } from './geminiAdapter';
 import { OpencodeAdapter } from './opencodeAdapter';

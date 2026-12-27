@@ -234,14 +234,30 @@
   "cli": {
     "title": "CLI Tools",
     "description": "Configure AI CLI tools for smart document editing",
-    "cliAdapter": "CLI adapter",
-    "adapterHint": "Each adapter has its own executable path; which adapter a chat session uses is selected in the AI Panel / pet Chat — this tab only configures paths.",
+    "cliAdapter": "Default CLI",
+    "detectMissing": "Detect missing CLIs",
+    "adapterHint": "New sessions use the default CLI. Choose a different tool before the first message to use it throughout that session.",
     "adapters": {
       "claude": {
         "description": "Anthropic's official CLI; supports conversational editing and multi-tool calls"
       },
       "pi": {
         "description": "Pi coding agent (@earendil-works/pi-coding-agent); read/bash/edit/write tools, RPC multi-turn sessions"
+      },
+      "codex": {
+        "description": "OpenAI coding agent with thread resume and tool output."
+      },
+      "qoder": {
+        "description": "International edition using qodercli."
+      },
+      "qoder-cn": {
+        "description": "China edition with separate qoderclicn settings."
+      },
+      "opencode": {
+        "description": "Runs tasks through opencode run and shows tool activity."
+      },
+      "gemini": {
+        "description": "Sends tasks to Gemini CLI and resumes sessions."
       }
     },
     "cliPath": {
@@ -262,14 +278,14 @@
     },
     "test": {
       "testing": "Testing…",
-      "label": "Test connection",
-      "success": "Connected",
+      "label": "Check version",
+      "success": "Executable found",
       "exitCode": "Exit code {{code}}",
       "cannotRun": "Cannot run CLI: {{error}}"
     },
     "usage": {
       "title": "Usage",
-      "description": "AI tools edit documents by calling a local CLI (e.g. Claude Code). Make sure the corresponding CLI is installed. Edits are shown as diffs and applied after confirmation."
+      "description": "Install and sign in to the CLI, then detect its path or enter a command name. The version check only verifies startup. Review tool permissions before running it."
     },
     "result": {
       "copy": "Copy result"

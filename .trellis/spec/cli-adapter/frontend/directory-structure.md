@@ -15,37 +15,18 @@ packages/cli-adapter/
     ├── types.ts          # CliAdapter interface, CliMessage, CliStreamEvent,
     │                     #   FileChange, ToolCallInfo, CliAdapterConfig, etc.
     ├── baseAdapter.ts    # BaseCliAdapter abstract class (event handler management)
-    ├── claudeAdapter.ts  # ClaudeAdapter — Claude Code CLI via Tauri shell plugin
-    └── registry.ts       # CliAdapterRegistry singleton + registerBuiltinAdapters()
+    ├── catalog.ts        # Adapter IDs, executables, sidecars, capabilities and settings
+    ├── registry.ts       # Factories keyed by AdapterId
+    ├── shell.ts          # Shell quoting and newline framing
+    ├── probes.ts         # Executable discovery and version checks
+    ├── oneShotAdapter.ts # Process lifecycle for one-shot CLIs
+    └── *Adapter.ts       # Provider-specific arguments, protocol and discovery
 ```
 
----
+## Adding an adapter
 
-## Module Organization
+1. Add an entry in `catalog.ts` and a matching factory in `registry.ts`. Keep both Qoder editions distinct.
+2. Extend `OneShotAdapter` for an NDJSON process or `BaseCliAdapter` for a different transport. Keep shared interfaces in `types.ts` and exports in `index.ts`.
+3. Check the desktop shell capability, icon map and localized settings descriptions. Verify program lookup, arguments, resume and lifecycle with fixtures.
 
-- **Flat structure** — all source files live directly in `src/`, no subdirectories
-- **Types centralized** — all shared interfaces and type definitions in `types.ts`
-- **One concrete adapter per file** — `claudeAdapter.ts` contains the Claude Code implementation
-- **Registry singleton** — `CliAdapterRegistry.getInstance()` pattern, `registerBuiltinAdapters()` registers all built-in adapters at once
-
----
-
-## Naming Conventions
-
-| Type | Pattern | Example |
-|------|---------|---------|
-| Adapter class | `<Name>Adapter` | `ClaudeAdapter` |
-| Base class | `Base<Name>` | `BaseCliAdapter` |
-| Registry | `<Name>Registry` | `CliAdapterRegistry` |
-| Type interfaces | Descriptive nouns | `CliMessage`, `FileChange`, `ToolCallInfo` |
-
----
-
-## Adding a New Adapter
-
-1. Create `src/<name>Adapter.ts` extending `BaseCliAdapter`
-2. Implement `start()`, `send()`, `stop()`, `isRunning()`
-3. Add the adapter to `registerBuiltinAdapters()` in `registry.ts`
-4. Export from `index.ts`
-
-Reference: `packages/cli-adapter/src/claudeAdapter.ts`
+See [Adapter guidelines](./component-guidelines.md).

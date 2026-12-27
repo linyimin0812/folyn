@@ -2,29 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   translateQoderEvent,
   buildQoderArgs,
-  buildQoderShellCommand,
-  resolveQoderCliPath,
   QoderAdapter,
-  type QoderAdapterOptions,
 } from './qoderAdapter';
-import { quoteShellArg } from './claudeAdapter';
+import { quoteShellArg, buildOneShotCommand } from './shell';
 import type { CliStreamEvent } from './types';
-
-const INTL_OPTS: QoderAdapterOptions = {
-  id: 'qoder',
-  displayName: 'Qoder',
-  description: 'Qoder CLI（qodercli -p --output-format stream-json）',
-  sidecarName: 'qoder-cli',
-  cliPathDefault: 'qodercli',
-};
-
-const CN_OPTS: QoderAdapterOptions = {
-  id: 'qoder-cn',
-  displayName: 'Qoder (China)',
-  description: 'Qoder CLI 中国版（qoderclicn -p --output-format stream-json）',
-  sidecarName: 'qoder-cli-cn',
-  cliPathDefault: 'qoderclicn',
-};
 
 describe('translateQoderEvent (qoder JSONL → CliStreamEvent)', () => {
   it('system → session_id (persist for resume)', () => {
@@ -204,10 +185,10 @@ describe('buildQoderArgs (qodercli arg vector)', () => {
   });
 });
 
-describe('buildQoderShellCommand (cd + exec, stdin closed)', () => {
+describe('buildOneShotCommand (cd + exec, stdin closed)', () => {
   it('absolute cliPath + workingDir: cd <dir> && exec <cliPath> … < /dev/null', () => {
     const args = buildQoderArgs('say hi');
-    const cmd = buildQoderShellCommand('qodercli', '/vault', args);
+    const cmd = buildOneShotCommand('qodercli', '/vault', args);
     expect(cmd.startsWith(`cd ${quoteShellArg('/vault')} && exec `)).toBe(true);
     expect(cmd).toContain(quoteShellArg('qodercli'));
     expect(cmd).toContain(quoteShellArg('say hi'));
@@ -215,7 +196,7 @@ describe('buildQoderShellCommand (cd + exec, stdin closed)', () => {
   });
 
   it('no workingDir: just exec (no cd)', () => {
-    const cmd = buildQoderShellCommand('qodercli', '', buildQoderArgs('hi'));
+    const cmd = buildOneShotCommand('qodercli', '', buildQoderArgs('hi'));
     expect(cmd.startsWith('exec ')).toBe(true);
     expect(cmd).not.toContain('cd ');
     expect(cmd.endsWith(' < /dev/null')).toBe(true);
@@ -223,7 +204,7 @@ describe('buildQoderShellCommand (cd + exec, stdin closed)', () => {
 
   it('resumes still get < /dev/null (qodercli reads prompt from argv, not stdin)', () => {
     const args = buildQoderArgs('p', { resumeSessionId: 'r-1' });
-    const cmd = buildQoderShellCommand('qoderclicn', '/vault', args);
+    const cmd = buildOneShotCommand('qoderclicn', '/vault', args);
     expect(cmd).toContain('-r');
     expect(cmd).toContain(quoteShellArg('r-1'));
     expect(cmd.endsWith(' < /dev/null')).toBe(true);
@@ -232,62 +213,42 @@ describe('buildQoderShellCommand (cd + exec, stdin closed)', () => {
 
 describe('QoderAdapter (parameterized for intl + cn)', () => {
   it('intl: id/displayName/sidecar/cliPath set from constructor', () => {
-    const a = new QoderAdapter(INTL_OPTS);
+    const a = new QoderAdapter('qoder');
     expect(a.id).toBe('qoder');
     expect(a.displayName).toBe('Qoder');
     expect(a.description.length).toBeGreaterThan(0);
   });
 
   it('cn: id/displayName/sidecar/cliPath set from constructor', () => {
-    const a = new QoderAdapter(CN_OPTS);
+    const a = new QoderAdapter('qoder-cn');
     expect(a.id).toBe('qoder-cn');
     expect(a.displayName).toBe('Qoder (China)');
   });
 
   it('is not running until send; start sets config without running', async () => {
-    const a = new QoderAdapter(INTL_OPTS);
+    const a = new QoderAdapter('qoder');
     expect(a.isRunning()).toBe(false);
     await a.start({ cliPath: 'qodercli', workingDir: '/tmp' });
     expect(a.isRunning()).toBe(false);
   });
 
   it('stop clears running flag', async () => {
-    const a = new QoderAdapter(INTL_OPTS);
+    const a = new QoderAdapter('qoder');
     await a.start({ cliPath: 'qodercli', workingDir: '/tmp' });
     await a.stop();
     expect(a.isRunning()).toBe(false);
   });
 
   it('send throws if not started', async () => {
-    const a = new QoderAdapter(INTL_OPTS);
+    const a = new QoderAdapter('qoder');
     await expect(a.send('hi')).rejects.toThrow(/not started/i);
   });
 });
 
-describe('resolveQoderCliPath (store cliPath → binary name)', () => {
-  it('returns cliPathDefault when cliPath is the adapter id (store "unset" sentinel)', () => {
-    expect(resolveQoderCliPath('qoder', 'qoder', 'qodercli')).toBe('qodercli');
-    expect(resolveQoderCliPath('qoder-cn', 'qoder-cn', 'qoderclicn')).toBe('qoderclicn');
-  });
-
-  it('returns cliPathDefault when cliPath is empty/undefined', () => {
-    expect(resolveQoderCliPath(undefined, 'qoder', 'qodercli')).toBe('qodercli');
-    expect(resolveQoderCliPath('', 'qoder-cn', 'qoderclicn')).toBe('qoderclicn');
-  });
-
-  it('returns user-set absolute path unchanged (not treated as sentinel)', () => {
-    expect(resolveQoderCliPath('/usr/local/bin/qodercli', 'qoder', 'qodercli'))
-      .toBe('/usr/local/bin/qodercli');
-  });
-
-  it('returns user-set bare binary name unchanged', () => {
-    expect(resolveQoderCliPath('qodercli', 'qoder', 'qodercli')).toBe('qodercli');
-  });
-});
 
 describe('QoderAdapter event bus (inherited from BaseCliAdapter)', () => {
   it('delivers events to registered handlers and removes them on offEvent', () => {
-    const a = new QoderAdapter(INTL_OPTS);
+    const a = new QoderAdapter('qoder');
     const received: string[] = [];
     const handler = (e: { type: string }) => received.push(e.type);
     a.onEvent(handler);

@@ -27,7 +27,7 @@
 
 ## Testing
 
-No test suite currently exists for this package. When adding tests:
+Run focused tests with `node_modules/.bin/vitest run --project cli-adapter`.
 - Mock the Tauri shell plugin `Command` API
 - Test NDJSON parsing with fixture streams
 - Verify event emission order and content

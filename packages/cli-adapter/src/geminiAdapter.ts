@@ -1,8 +1,6 @@
-import type { CliAdapterConfig, CliSendOptions, CliStreamEvent } from './types';
-import { Command } from '@tauri-apps/plugin-shell';
-import { BaseCliAdapter } from './baseAdapter';
-import { quoteShellArg } from './claudeAdapter';
-import { splitJsonlLines } from './piAdapter';
+import type { CliSendOptions, CliStreamEvent } from './types';
+import { OneShotAdapter } from './oneShotAdapter';
+import { buildOneShotCommand, quoteShellArg } from './shell';
 
 /** Gemini CLI raw NDJSON event shape (subset we parse). Wire format is flat
  *  NDJSON — one event per line — with six top-level `type` values: `init`,
@@ -147,54 +145,16 @@ export function buildGeminiArgs(prompt: string, options?: CliSendOptions): strin
   return flags;
 }
 
-/** Resolve the binary path to exec. The aiConfigStore's `defaultFor = id => id`
- *  fallback only works when adapter id === binary name (claude/codex/pi/
- *  opencode/gemini all satisfy this; qoder/qoder-cn do not). The store may
- *  still hand back the adapter id as the "unset" sentinel. Treat
- *  id-equals-cliPath as unset.
- *  ponytail: upgrade path is to plumb `cliPathDefault` through registry →
- *  store, killing the `id => id` heuristic at the source. */
-export function resolveGeminiCliPath(
-  cliPath: string | undefined,
-  adapterId: string,
-  cliPathDefault: string,
-): string {
-  if (!cliPath || cliPath === adapterId) return cliPathDefault;
-  return cliPath;
-}
-
-/** Compose the full shell command: optionally `cd` into the working dir,
- *  then `exec gemini … < /dev/null`.
- *
- *  Unlike qoder/opencode (compiled Mach-O binaries that ignore PATH to
- *  `node`), gemini is a JS script with `#!/usr/bin/env node` shebang. On
- *  this machine `/bin/sh -lc` does NOT load nvm (bash login sources
- *  `.bash_profile`, not `.bashrc` where nvm lives), so the shebang
- *  resolves to the system `/usr/local/bin/node` (v14.16.0) — too old for
- *  `||=` logical assignment (Node 16+), throwing SyntaxError before any
- *  event is emitted.
- *
- *  Fix: invoke the user's `$SHELL` with `-lic` (login + interactive) so
- *  `.zshrc`/`.bashrc` loads nvm → PATH has the v25 node → shebang resolves
- *  correctly. Falls back to `/bin/sh -lc` if `$SHELL` is unset (defensive —
- *  matches the original behavior for environments without `$SHELL`).
- *
- *  `< /dev/null` remains load-bearing for latency — Gemini's 500ms
- *  stdin-wait timer adds a per-send delay otherwise (research §6). */
+/** Load the user's shell environment for Node version managers. */
 export function buildGeminiShellCommand(
   cliPath: string,
   workingDir: string,
   args: string[],
-  shell: string = process.env.SHELL || '',
+  shell?: string,
 ): string {
-  const cliCmd = [cliPath, ...args].map(quoteShellArg).join(' ') + ' < /dev/null';
-  const innerCmd = workingDir
-    ? `cd ${quoteShellArg(workingDir)} && exec ${cliCmd}`
-    : `exec ${cliCmd}`;
-  // ponytail: $SHELL -lic loads nvm; /bin/sh -lc fallback matches the
-  // pre-fix behavior when $SHELL is unset (no nvm, but at least no
-  // regression for non-nvm setups). Upgrade path: plumb an absolute
-  // node+cli path through registry → kill shell-choice entirely.
+  const innerCmd = buildOneShotCommand(cliPath, workingDir, args);
+  // Resolve SHELL in the sidecar. The desktop webview has no Node process.env.
+  if (shell === undefined) return 'exec "${SHELL:-/bin/sh}" -lic ' + quoteShellArg(innerCmd);
   const shellBin = shell || '/bin/sh';
   const shellFlags = shell ? '-lic' : '-lc';
   return `${quoteShellArg(shellBin)} ${shellFlags} ${quoteShellArg(innerCmd)}`;
@@ -219,147 +179,14 @@ export function isGeminiStderrNoise(line: string): boolean {
   return false;
 }
 
-/** Tauri shell extension child shape (subset we use). */
-interface ShellChild {
-  kill(): Promise<void>;
-}
-
-/** Gemini CLI adapter.
- *
- * Lifecycle: `start(config)` stores cliPath/workingDir. `send(prompt, opts)`
- * spawns a fresh `gemini -p <prompt> -o stream-json -y --skip-trust …`
- * (or with `-r <id>` on subsequent sends) per call via
- * `Command.create('gemini-cli', …)`, parses the streamed NDJSON events via
- * `translateGeminiEvent`, and emits `CliStreamEvent`s. The first `init`
- * event persists a `sessionId` for resume on the next send. `stop()` kills
- * the in-flight child.
- *
- * One-shot spawn per send (NOT a long-lived rpc child like pi) — Gemini
- * has no stdin-driven long-lived protocol. The spawn cost mirrors
- * codex/qoder/opencode's one-shot.
- *
- * The `result` event is the authoritative `done` signal (codex-like, not
- * opencode-like). `command.on('close')` remains as a defensive fallback —
- * whichever fires first resolves the send promise; the second is a no-op
- * duplicate guarded by `this.running`.
- *
- * listSkills / listCommands inherit `BaseCliAdapter`'s `[]` default —
- * Gemini's `mcp`/`extensions`/`skills`/`hooks`/`gemma` subcommands exist
- * but are not wired here (Out of Scope, see prd.md). */
-export class GeminiAdapter extends BaseCliAdapter {
+export class GeminiAdapter extends OneShotAdapter {
   readonly id = 'gemini';
-  readonly displayName = 'Gemini';
-  readonly description = 'Gemini CLI（gemini -p -o stream-json -y --skip-trust），一发一进程，NDJSON 事件流，shell + tool 工具';
+  protected buildArgs = buildGeminiArgs;
+  protected shellFlags = ['-c'];
+  protected buildCommand = buildGeminiShellCommand;
+  protected isNoise = isGeminiStderrNoise;
 
-  private sessionId: string | null = null;
-  private running = false;
-  private lineBuffer = '';
-  private childProcess: ShellChild | null = null;
-
-  isRunning(): boolean {
-    return this.running;
-  }
-
-  async start(config: CliAdapterConfig): Promise<void> {
-    this.config = config;
-  }
-
-  async stop(): Promise<void> {
-    this.running = false;
-    this.lineBuffer = '';
-    if (this.childProcess) {
-      try {
-        await this.childProcess.kill();
-      } catch {
-        // process may already be gone
-      }
-      this.childProcess = null;
-    }
-  }
-
-  async send(prompt: string, options?: CliSendOptions): Promise<void> {
-    if (!this.config) throw new Error('Adapter not started');
-    this.running = true;
-    this.lineBuffer = '';
-
-    const resumeId = options?.resumeSessionId || this.sessionId || undefined;
-    const cliPath = resolveGeminiCliPath(this.config.cliPath, this.id, 'gemini');
-    const args = buildGeminiArgs(prompt, { ...options, resumeSessionId: resumeId });
-    const shellCmd = buildGeminiShellCommand(cliPath, this.config.workingDir, args);
-
-    try {
-      const command = Command.create('gemini-cli', ['-c', shellCmd]);
-      command.stdout.on('data', (chunk: string) => this.handleStdoutChunk(chunk));
-      command.stderr.on('data', (line: string) => {
-        if (isGeminiStderrNoise(line)) return;
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        this.emit({ type: 'error', content: trimmed });
-      });
-
-      this.childProcess = await command.spawn();
-
-      await new Promise<void>((resolve) => {
-        command.on('close', () => {
-          if (!this.running) {
-            // `result` event already finalized this send — close is a
-            // late duplicate. No-op.
-            resolve();
-            return;
-          }
-          this.running = false;
-          this.childProcess = null;
-          this.emit({ type: 'done' });
-          resolve();
-        });
-        command.on('error', (err: string) => {
-          this.running = false;
-          this.childProcess = null;
-          this.emit({ type: 'error', content: err });
-          this.emit({ type: 'done' });
-          resolve();
-        });
-      });
-    } catch (err) {
-      this.running = false;
-      this.emit({ type: 'error', content: String(err) });
-      this.emit({ type: 'done' });
-    }
-  }
-
-  /** Feed a stdout chunk through `\n`-only framing and translate complete
-   *  NDJSON lines. Reuses `splitJsonlLines` from piAdapter to avoid the
-   *  U+2028/U+2029 split bug (rpc.md) — generic readline splits on those
-   *  inside JSON strings.
-   *
-   *  `result` events flip `this.running` to false so the subsequent
-   *  `command.on('close')` is a no-op duplicate (the send promise was
-   *  already resolved by the `result`-driven `done` emit). */
-  private handleStdoutChunk(chunk: string): void {
-    const { lines, buffer } = splitJsonlLines(this.lineBuffer, chunk);
-    this.lineBuffer = buffer;
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        // not JSON — skip
-        continue;
-      }
-      const events = translateGeminiEvent(parsed);
-      for (const ev of events) {
-        if (ev.type === 'session_id' && ev.sessionId) {
-          this.sessionId = ev.sessionId;
-        }
-        if (ev.type === 'done') {
-          // ponytail: `result` is authoritative terminal — flip running
-          // false so `command.on('close')` becomes a no-op duplicate.
-          this.running = false;
-        }
-        this.emit(ev);
-      }
-    }
+  protected handleRecord(record: unknown) {
+    for (const event of translateGeminiEvent(record)) this.emit(event);
   }
 }

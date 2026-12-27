@@ -21,8 +21,7 @@ import {
   DEFAULT_ALLOWED_TYPES,
 } from '@/components/chat';
 import { VoiceInputButton } from './VoiceInputButton';
-import { getAdapterForSession } from './adapterManager';
-import type { CommandEntry, SkillEntry } from '@folyn/cli-adapter';
+import { createAdapter, isAdapterId, type CommandEntry, type SkillEntry } from '@folyn/cli-adapter';
 
 // Re-export PendingAttachment so existing AiPanel imports
 // (`import type { PendingAttachment } from './ChatInput'`) keep working
@@ -116,12 +115,6 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashEntries, setSlashEntries] = useState<{ skills: SkillEntry[]; commands: CommandEntry[] }>({ skills: [], commands: [] });
   const [argPrompt, setArgPrompt] = useState<{ entry: { kind: 'skill' | 'command'; name: string }; value: string } | null>(null);
-  // ponytail: per-session slash list cache. Invalidated when sessionId or
-  // cwd changes (cwd = vault basePath). Re-reading the disk every keystroke
-  // would thrash; the cache is rebuilt only on session/vault switch or
-  // manual refresh. The adapter's start() only stores config (no spawn) so
-  // it is safe to call before the first send just to seed the cwd.
-  const slashCacheRef = useRef<{ sessionId: string; cwd: string; skills: SkillEntry[]; commands: CommandEntry[] } | null>(null);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   /** Inline guardrail / save-error message rendered under the input. Cleared
    *  on the next successful add/paste or after a timeout, so attachment
@@ -174,7 +167,10 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   // would re-render on every aiStore change (zustand compares Object.is).
   const sessions = useAiStore((s) => s.sessions);
   const activeSessionId = useAiStore((s) => s.activeSessionId);
-  const activeSessionIdForSlash = activeSessionId ?? '';
+  const selectedId = sessions?.find(x => x.id === activeSessionId)?.cliAdapter;
+  const defaultId = useAiConfigStore(s => s.cliAdapter);
+  const adapterId = selectedId ?? defaultId;
+  const cliPath = useAiConfigStore(s => s.cliPaths[adapterId]?.trim() ?? '');
   const setSessionPair = useAiStore((s) => s.setSessionPair);
   const activeSessionPair = useMemo<Pair | null>(() => {
     const sess = sessions?.find((x) => x.id === activeSessionId);
@@ -318,59 +314,27 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   }, [mentionMenu.visible, mentionMenu.filter, allFiles, activeFilePath]);
 
   // ── `/`-slash trigger (agent mode only) ──
-  // Lists the current CLI adapter's skills + commands. The adapter is the
-  // per-session instance from adapterManager; `start()` only stores config
-  // (no spawn), so calling it here to seed the cwd is safe before the first
-  // real send. Cache is keyed by (sessionId, cwd); a vault/session switch
-  // invalidates it.
-  const currentVault = useVaultStore((s) => s.currentVault);
-  const slashCwd = useMemo(() => currentVault?.basePath ?? '', [currentVault]);
+  // Discover on a separate instance so typing "/" cannot reconfigure a running turn.
+  const slashCwd = useVaultStore(s => s.currentVault?.basePath ?? '');
   const slashEnabled = inputMode === 'agent' && !rigMode;
-
-  const loadSlashEntries = useCallback(async (sessionId: string, cwd: string): Promise<void> => {
-    const cache = slashCacheRef.current;
-    if (cache && cache.sessionId === sessionId && cache.cwd === cwd) {
-      setSlashEntries({ skills: cache.skills, commands: cache.commands });
-      return;
-    }
-    if (!sessionId || !cwd) {
-      setSlashEntries({ skills: [], commands: [] });
-      return;
-    }
-    const aiConfig = useAiConfigStore.getState();
-    const adapter = getAdapterForSession(sessionId);
-    // start() is idempotent (only stores config); safe to call before send.
-    try {
-      await adapter.start({ cliPath: aiConfig.cliPath, workingDir: cwd });
-    } catch {
-      // ignore — listing will just return []
-    }
-    let skills: SkillEntry[] = [];
-    let commands: CommandEntry[] = [];
-    try {
-      skills = await adapter.listSkills();
-    } catch {
-      skills = [];
-    }
-    try {
-      commands = await adapter.listCommands();
-    } catch {
-      commands = [];
-    }
-    slashCacheRef.current = { sessionId, cwd, skills, commands };
-    setSlashEntries({ skills, commands });
-  }, []);
-
-  // Invalidate cache on session/vault switch.
   useEffect(() => {
-    if (!slashMenu.visible) return;
-    const sid = activeSessionIdForSlash;
-    const cwd = slashCwd;
-    const cache = slashCacheRef.current;
-    if (!cache || cache.sessionId !== sid || cache.cwd !== cwd) {
-      loadSlashEntries(sid, cwd);
+    setArgPrompt(null);
+    setSlashIndex(0);
+    setSlashEntries({ skills: [], commands: [] });
+    if (!slashMenu.visible || !slashEnabled || !slashCwd || !isAdapterId(adapterId)) return;
+    let stale = false;
+    const adapter = createAdapter(adapterId);
+    async function loadEntries() {
+      await adapter.start({ cliPath, workingDir: slashCwd });
+      const [skills, commands] = await Promise.all([
+        adapter.listSkills().catch(() => []),
+        adapter.listCommands().catch(() => []),
+      ]);
+      if (!stale) setSlashEntries({ skills, commands });
     }
-  }, [slashMenu.visible, activeSessionIdForSlash, slashCwd, loadSlashEntries]);
+    void loadEntries().catch(() => {});
+    return () => { stale = true; };
+  }, [slashMenu.visible, slashEnabled, activeSessionId, slashCwd, adapterId, cliPath]);
 
   const filteredSlashEntries = useMemo(() => {
     if (!slashMenu.visible) return { skills: [] as SkillEntry[], commands: [] as CommandEntry[] };
@@ -385,7 +349,6 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
     const { anchorPos } = slashMenu;
     const textarea = textareaRef.current;
     const cursorPos = textarea?.selectionStart ?? input.length;
-    const adapterId = getAdapterForSession(activeSessionIdForSlash).id;
     const trigger = buildSlashInsertString(entry, adapterId, args);
     const before = input.slice(0, anchorPos);
     const after = input.slice(cursorPos);
@@ -400,7 +363,7 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
         textarea.focus();
       }
     }, 0);
-  }, [slashMenu, input, activeSessionIdForSlash]);
+  }, [slashMenu, input, adapterId]);
 
   const handleChange = useCallback((value: string) => {
     setInput(value);
@@ -476,13 +439,13 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   }, [mentionMenu, input]);
 
   const handleSendClick = useCallback(() => {
-    if ((!input.trim() && attachments.length === 0) || isStreaming) return;
+    if ((!input.trim() && attachments.length === 0) || isStreaming || disabled) return;
     const userText = input.trim();
     const currentAttachments = [...attachments];
     setInput('');
     setAttachments([]);
     onSend(userText, currentAttachments);
-  }, [input, attachments, isStreaming, onSend]);
+  }, [input, attachments, isStreaming, disabled, onSend]);
 
   // Mention-menu / slash-menu key handling runs BEFORE the base Enter-to-send.
   // Returns true when a key is consumed so ChatInputBox skips its Enter handler.
@@ -820,7 +783,11 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
           onOpenSettings={handleOpenModelSettings}
         />
       ) : (
-        <AdapterSelector disabled={isStreaming || sessionStarted} />
+        <AdapterSelector value={adapterId} disabled={isStreaming || (sessionStarted && !!selectedId)}
+          onChange={id => {
+            const store = useAiStore.getState();
+            store.setSessionAdapter(activeSessionId ?? store.createSession(), id);
+          }} />
       )}
       <button className="w-7 h-7 flex items-center justify-center rounded-md text-t3 cursor-pointer transition-all duration-[120ms] hover:bg-hov hover:text-t1 disabled:opacity-40 disabled:cursor-not-allowed" onClick={handleFileSelect} disabled={isStreaming} title={t('ai:chat.attachFile')}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

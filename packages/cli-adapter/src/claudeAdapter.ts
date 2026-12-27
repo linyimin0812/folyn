@@ -1,7 +1,6 @@
-import type { CliAdapterConfig, CliSendOptions, CommandEntry, FileChange, SkillEntry } from './types';
-import { Command } from '@tauri-apps/plugin-shell';
+import type { CliSendOptions, CommandEntry, FileChange, SkillEntry } from './types';
 import { readTextFile } from '@tauri-apps/plugin-fs';
-import { BaseCliAdapter } from './baseAdapter';
+import { OneShotAdapter } from './oneShotAdapter';
 import {
   collectCommands,
   collectSkills,
@@ -23,26 +22,16 @@ interface ClaudeStreamMessage {
   is_error?: boolean;
 }
 
-export class ClaudeAdapter extends BaseCliAdapter {
+export class ClaudeAdapter extends OneShotAdapter {
   readonly id = 'claude';
-  readonly displayName = 'Claude Code';
-  readonly description = 'Anthropic 官方 CLI 工具，支持对话式编辑与多工具调用';
+  protected buildArgs = buildClaudeArgs;
+  protected isNoise(line: string) {
+    return (line.includes('No such file or directory') && line.includes('profile'))
+      || (line.startsWith('Warning:') && line.includes('stdin'));
+  }
 
-  private sessionId: string | null = null;
-  private running = false;
-  private lineBuffer = '';
-  private pendingFileContents = new Map<string, string>();
-  private pendingWriteTools = new Map<string, { relativePath: string; absolutePath: string }>();
   private runningToolIds: string[] = [];
-  private childProcess: Awaited<ReturnType<ReturnType<typeof Command.create>['spawn']>> | null = null;
-
-  isRunning(): boolean {
-    return this.running;
-  }
-
-  async start(config: CliAdapterConfig): Promise<void> {
-    this.config = config;
-  }
+  private writes = new Set<Promise<void>>();
 
   /** List discoverable Claude Code skills. Reads the on-disk sources from
    *  the research file: user (`~/.claude/skills/`), project
@@ -118,77 +107,17 @@ export class ClaudeAdapter extends BaseCliAdapter {
     return out;
   }
 
-  async stop(): Promise<void> {
-    this.running = false;
-    this.pendingFileContents.clear();
-    this.pendingWriteTools.clear();
+  protected async finishTurn() {
+    await Promise.all(this.writes);
+  }
+
+  protected resetTurn() {
+    this.writes = new Set();
     this.runningToolIds = [];
-    if (this.childProcess) {
-      await this.childProcess.kill();
-      this.childProcess = null;
-    }
   }
 
-  async send(prompt: string, options?: CliSendOptions): Promise<void> {
-    if (!this.config) throw new Error('Adapter not started');
-    this.running = true;
-    this.lineBuffer = '';
-
-    const resumeId = options?.resumeSessionId || this.sessionId || undefined;
-    const cliPath = this.config.cliPath || 'claude';
-    const cliArgs = buildClaudeArgs(prompt, { ...options, resumeSessionId: resumeId });
-    const shellCmd = buildClaudeShellCommand(cliPath, this.config.workingDir, cliArgs);
-
-    try {
-      const command = Command.create('claude-cli', ['-l', '-c', shellCmd]);
-      command.stdout.on('data', (line: string) => this.handleStdoutLine(line));
-      command.stderr.on('data', (line: string) => {
-        const trimmed = line.trim();
-        if (!trimmed) return;
-        if (trimmed.includes('No such file or directory') && trimmed.includes('profile')) return;
-        if (trimmed.startsWith('Warning:') && trimmed.includes('stdin')) return;
-        this.emit({ type: 'error', content: trimmed });
-      });
-
-      this.childProcess = await command.spawn();
-
-      await new Promise<void>((resolve) => {
-        command.on('close', () => {
-          this.running = false;
-          this.childProcess = null;
-          this.emit({ type: 'done' });
-          resolve();
-        });
-        command.on('error', (err: string) => {
-          this.running = false;
-          this.childProcess = null;
-          this.emit({ type: 'error', content: err });
-          this.emit({ type: 'done' });
-          resolve();
-        });
-      });
-    } catch (err) {
-      this.running = false;
-      this.emit({ type: 'error', content: String(err) });
-      this.emit({ type: 'done' });
-    }
-  }
-
-  private handleStdoutLine(data: string): void {
-    this.lineBuffer += data;
-    const lines = this.lineBuffer.split('\n');
-    this.lineBuffer = lines.pop() || '';
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const event = JSON.parse(trimmed) as ClaudeStreamMessage;
-        this.processEvent(event);
-      } catch {
-        // not JSON, skip
-      }
-    }
+  protected handleRecord(record: unknown) {
+    if (record && typeof record === 'object') this.processEvent(record as ClaudeStreamMessage);
   }
 
   private completeRunningTools(output?: string): void {
@@ -200,7 +129,6 @@ export class ClaudeAdapter extends BaseCliAdapter {
 
   private processEvent(event: ClaudeStreamMessage): void {
     if (event.type === 'system' && event.subtype === 'init' && event.session_id) {
-      this.sessionId = event.session_id;
       this.emit({ type: 'session_id', sessionId: event.session_id });
       return;
     }
@@ -221,13 +149,12 @@ export class ClaudeAdapter extends BaseCliAdapter {
             toolInput: block.input,
           });
           this.runningToolIds.push(block.id);
-          this.handleToolUse(block.name, block.id, block.input || {});
+          this.handleToolUse(block.name, block.input || {});
         } else if (block.type === 'tool_result') {
           const toolId = block.tool_use_id || block.id || '';
           const output = block.content || block.text || '';
           this.runningToolIds = this.runningToolIds.filter((id) => id !== toolId);
           this.emit({ type: 'tool_end', toolId, toolOutput: output });
-          this.handleToolComplete(toolId);
         }
       }
     }
@@ -240,7 +167,6 @@ export class ClaudeAdapter extends BaseCliAdapter {
           const output = block.content || '';
           this.runningToolIds = this.runningToolIds.filter((id) => id !== toolId);
           this.emit({ type: 'tool_end', toolId, toolOutput: output });
-          this.handleToolComplete(toolId);
         }
       }
     }
@@ -252,12 +178,10 @@ export class ClaudeAdapter extends BaseCliAdapter {
       if (toolId) {
         this.runningToolIds = this.runningToolIds.filter((id) => id !== toolId);
         this.emit({ type: 'tool_end', toolId, toolOutput: output });
-        this.handleToolComplete(toolId);
       } else if (this.runningToolIds.length > 0) {
         const lastId = this.runningToolIds[this.runningToolIds.length - 1];
         this.runningToolIds.pop();
         this.emit({ type: 'tool_end', toolId: lastId, toolOutput: output });
-        this.handleToolComplete(lastId);
       }
     }
 
@@ -283,7 +207,6 @@ export class ClaudeAdapter extends BaseCliAdapter {
 
   private handleToolUse(
     toolName: string,
-    toolId: string,
     input: Record<string, unknown>,
   ): void {
     const WRITE_TOOL_NAMES = new Set(['write', 'edit', 'write_file', 'edit_file', 'writefile', 'editfile']);
@@ -299,73 +222,23 @@ export class ClaudeAdapter extends BaseCliAdapter {
       ? filePath.slice(workingDir.length).replace(/^\//, '')
       : filePath;
 
-    this.pendingWriteTools.set(toolId, { relativePath, absolutePath: filePath });
-    this.snapshotBeforeWrite(relativePath, filePath, toolId);
+    this.writes.add(this.trackWrite(relativePath, filePath));
   }
 
-  private async handleToolComplete(toolId: string): Promise<void> {
-    const info = this.pendingWriteTools.get(toolId);
-    if (!info) return;
-    this.pendingWriteTools.delete(toolId);
-
-    // ponytail: snapshotBeforeWrite schedules checkFileChange (500ms after the
-    // snapshot read resolves) — that's the canonical emit path with the real
-    // oldContent. The fallback that used to live here read the file AFTER the
-    // write had landed and emitted { oldContent: '', newContent }, which made
-    // every AI edit show up as whole-file-added (all green, no removals).
-    // Snapshot read may still be in flight here; checkFileChange fires once it
-    // resolves. No snapshot registered (e.g. readTextFile hung) → no emit,
-    // which is better than a bogus whole-file-green diff.
-    return;
-  }
-
-  private async snapshotBeforeWrite(
-    relativePath: string,
-    absolutePath: string,
-    toolId: string,
-  ): Promise<void> {
-    try {
-      const oldContent = await readTextFile(absolutePath);
-      this.pendingFileContents.set(relativePath, oldContent);
-    } catch {
-      this.pendingFileContents.set(relativePath, '');
-    }
-
-    setTimeout(() => this.checkFileChange(relativePath, absolutePath, toolId), 500);
-  }
-
-  private async checkFileChange(
-    relativePath: string,
-    absolutePath: string,
-    _toolId: string,
-  ): Promise<void> {
-    const oldContent = this.pendingFileContents.get(relativePath) ?? '';
-    this.pendingFileContents.delete(relativePath);
-
-    try {
-      const newContent = await readTextFile(absolutePath);
-      if (newContent !== oldContent) {
-        const fileChange: FileChange = {
-          path: relativePath,
-          oldContent,
-          newContent,
-          status: 'pending',
-          createdAt: Date.now(),
-        };
-        this.emit({ type: 'file_change', fileChange });
-      }
-    } catch {
-      // file might have been deleted
+  private async trackWrite(path: string, absolutePath: string) {
+    const writes = this.writes;
+    const oldContent = await readTextFile(absolutePath).catch(() => '');
+    await new Promise(resolve => setTimeout(resolve, 500));
+    if (writes !== this.writes) return;
+    const newContent = await readTextFile(absolutePath).catch(() => undefined);
+    if (writes === this.writes && newContent !== undefined && newContent !== oldContent) {
+      const fileChange: FileChange = { path, oldContent, newContent, status: 'pending', createdAt: Date.now() };
+      this.emit({ type: 'file_change', fileChange });
     }
   }
 }
 
 // ── Pure helpers (exported for unit testing) ──
-
-/** Shell-quote a single argument using single-quote wrapping. */
-export function quoteShellArg(s: string): string {
-  return `'${s.replace(/'/g, "'\\''")}'`;
-}
 
 /**
  * Build the raw `claude` CLI argument vector (before shell-quoting).
@@ -427,20 +300,4 @@ export function buildClaudeArgs(prompt: string, options?: CliSendOptions): strin
 
   args.push(prompt);
   return args;
-}
-
-/**
- * Compose the full shell command string: optionally `cd` into the working dir,
- * then `exec claude ... < /dev/null`. Each arg is shell-quoted so values
- * containing JSON / spaces survive intact.
- */
-export function buildClaudeShellCommand(
-  cliPath: string,
-  workingDir: string,
-  args: string[],
-): string {
-  const cliCmd = [cliPath, ...args].map(quoteShellArg).join(' ') + ' < /dev/null';
-  return workingDir
-    ? `cd ${quoteShellArg(workingDir)} && exec ${cliCmd}`
-    : `exec ${cliCmd}`;
 }

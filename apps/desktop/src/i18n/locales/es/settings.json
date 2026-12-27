@@ -234,14 +234,30 @@
   "cli": {
     "title": "Herramientas CLI",
     "description": "Configura herramientas CLI de IA para edición inteligente de documentos",
-    "cliAdapter": "Adaptador CLI",
-    "adapterHint": "Cada adaptador tiene su propia ruta ejecutable; qué adaptador usa una sesión se elige en el panel de IA / chat de mascota — esta pestaña solo configura rutas.",
+    "cliAdapter": "CLI predeterminada",
+    "detectMissing": "Detectar CLI sin configurar",
+    "adapterHint": "Las sesiones nuevas usan la CLI predeterminada. Puedes elegir otra para la sesión antes del primer mensaje.",
     "adapters": {
       "claude": {
         "description": "CLI oficial de Anthropic; soporta edición conversacional y multi-herramienta"
       },
       "pi": {
         "description": "Agente de codificación Pi (@earendil-works/pi-coding-agent); herramientas read/bash/edit/write, sesiones RPC multi-turno"
+      },
+      "codex": {
+        "description": "Agente de programación de OpenAI con reanudación de sesiones y resultados de herramientas."
+      },
+      "qoder": {
+        "description": "Edición internacional con qodercli."
+      },
+      "qoder-cn": {
+        "description": "Edición para China con ajustes independientes de qoderclicn."
+      },
+      "opencode": {
+        "description": "Ejecuta tareas mediante opencode run y muestra el uso de herramientas."
+      },
+      "gemini": {
+        "description": "Envía tareas a Gemini CLI y reanuda sesiones."
       }
     },
     "cliPath": {
@@ -262,14 +278,14 @@
     },
     "test": {
       "testing": "Probando…",
-      "label": "Probar conexión",
-      "success": "Conectado",
+      "label": "Verificar versión",
+      "success": "Ejecutable encontrado",
       "exitCode": "Código de salida {{code}}",
       "cannotRun": "No se puede ejecutar CLI: {{error}}"
     },
     "usage": {
       "title": "Uso",
-      "description": "Las herramientas de IA editan documentos llamando a un CLI local (p. ej. Claude Code). Asegúrate de tener el CLI instalado. Los cambios se muestran como diff y se aplican tras confirmar."
+      "description": "Instala la CLI e inicia sesión. Detecta la ruta o escribe el comando. La comprobación de versión solo verifica el inicio. Revisa los permisos antes de usarla."
     },
     "result": {
       "copy": "Copiar resultado"

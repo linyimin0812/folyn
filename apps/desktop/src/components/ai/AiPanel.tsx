@@ -6,13 +6,13 @@ import { useAiConfigStore, resolvePairForSession } from '@/store/aiConfigStore';
 import { useNavStore } from '@/store/navStore';
 import { isTauri } from '@/utils/platform';
 import { useVaultStore } from '@/store/vaultStore';
-import type { CliMessage, CliStreamEvent, MessageAttachment } from '@folyn/cli-adapter';
+import { isAdapterId, type CliAdapter, type CliMessage, type CliStreamEvent, type MessageAttachment } from '@folyn/cli-adapter';
 import { pauseWatcher, resumeWatcher } from '@/utils/fileWatcher';
 import { flattenFileTree } from '@/utils/treeUtils';
 import { isExternalPath } from '@/utils/isExternalPath';
 import { resolveAbsolutePath } from '@/services/externalFileProvider';
 import { normalizeVaultPath } from './vaultPath';
-import { sessionAdapters, getAdapterForSession } from './adapterManager';
+import { getAdapterForSession, releaseAdapter } from '@/services/cliSessions';
 import { ChatMessageList } from '@/components/chat';
 import { clearPathExistsCache } from '@/components/chat/filePath';
 import { ChatInput } from './ChatInput';
@@ -32,6 +32,7 @@ function defaultSaveName(msg: CliMessage): string {
 }
 import { PairTag } from '@/components/chat/PairTag';
 import { AgentCliTag } from './AgentCliTag';
+import { ADAPTER_ICON } from './adapterIcons';
 import { useTranslation } from 'react-i18next';
 
 interface AiPanelProps {
@@ -101,14 +102,10 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
   // ChatInput).
   const { hasAny: hasPair } = useEnabledPairs();
 
-  // ponytail: Ask/Agent modes go through the CLI adapter and need a configured
-  // cliPath. Treat `!cliPath || cliPath === cliAdapter` as "unconfigured" —
-  // matches the unset sentinel used by every adapter's resolveCliPath. The
-  // banner below mirrors the rig chat pair-config prompt so the user gets a
-  // one-click jump to Settings → CLI instead of a cryptic spawn ENOENT.
-  const cliAdapter = useAiConfigStore((s) => s.cliAdapter);
-  const cliPath = useAiConfigStore((s) => s.cliPath);
-  const cliUnconfigured = !cliPath || cliPath === cliAdapter;
+  const defaultId = useAiConfigStore(s => s.cliAdapter);
+  const cliAdapter = activeSession?.cliAdapter ?? defaultId;
+  const cliPath = useAiConfigStore(s => s.cliPaths[cliAdapter]?.trim());
+  const cliUnconfigured = !isAdapterId(cliAdapter) || !cliPath;
   const needsCli = !isRigMode(currentMode);
 
   const setSettingsTab = useNavStore((s) => s.setSettingsTab);
@@ -325,7 +322,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
     // messages persisted before the mode field existed.
     const modeId = msg.mode ?? 'chat';
     if (!isRigMode(modeId)) {
-      return <AgentCliTag modeId={modeId} />;
+      return <AgentCliTag modeId={modeId} adapterId={msg.cliAdapter} />;
     }
     if (!msg.provider || !msg.model) return null;
     return <PairTag provider={msg.provider} model={msg.model} customerProviders={customerProviders} />;
@@ -391,19 +388,20 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
       type: att.type,
       previewUrl: att.previewUrl,
     }));
-    // ponytail: hoist the pair lookup so the assistant bubble is tagged at
-    // creation time with the same pair the send path will use. Reads fresh
-    // store state (not the render-time activeSession closure) so a pair
-    // switch between the click and handleSend running is reflected.
-    const aiConfig = useAiConfigStore.getState();
-    const targetSession = useAiStore.getState().sessions.find((s) => s.id === sessionId);
-    // ponytail: only Chat (rig) mode needs a (provider, model) pair —
-    // Ask/Agent go through the CLI adapter and don't need one. The prior
-    // unconditional check aborted Ask/Agent sends on first launch before
-    // the assistant bubble existed, so the error had nowhere to land and
-    // the user saw "no response".
-    const sendMode = useAiStore.getState().sessions.find((s) => s.id === sessionId)?.mode ?? useAiStore.getState().inputMode;
+    const store = useAiStore.getState();
+    const targetSession = store.getSession(sessionId);
+    if (!targetSession || targetSession.isStreaming) return;
+    const sendMode = targetSession.mode ?? store.inputMode;
     const isRig = isRigMode(sendMode);
+    const config = useAiConfigStore.getState();
+    const agentId = targetSession.cliAdapter ?? config.cliAdapter;
+    const path = config.cliPaths[agentId]?.trim() ?? '';
+    const resumeSessionId = targetSession.cliAdapter === agentId ? targetSession.cliSessionId ?? undefined : undefined;
+    if (!isRig) {
+      if (!isAdapterId(agentId) || !path) return;
+      store.setSessionAdapter(sessionId, agentId);
+    }
+    if (!targetSession.mode) store.setSessionMode(sessionId, sendMode);
     const resolved = isRig ? resolvePairForSession(sessionId) : null;
     if (isRig && !resolved) {
       appendToLastMessage(t('ai:errors.streamError', { error: 'No provider configured' }), sessionId);
@@ -413,9 +411,15 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
     const sendProvider = resolved?.provider;
     const sendModel = resolved?.model;
     addMessage('user', userText || t('ai:panel.attachmentPlaceholder'), sessionId, previewAttachments.length > 0 ? previewAttachments : undefined, undefined, undefined, sendMode);
-    addMessage('assistant', '', sessionId, undefined, sendProvider, sendModel, sendMode);
+    addMessage('assistant', '', sessionId, undefined, sendProvider, sendModel, sendMode, isRig ? undefined : agentId);
     setSessionStreaming(sessionId, true);
 
+    const sid = sessionId;
+    const messageId = store.getSession(sid)?.messages.at(-1)?.id;
+    const isCurrent = () => {
+      const session = useAiStore.getState().getSession(sid);
+      return session?.isStreaming && session.messages.at(-1)?.id === messageId;
+    };
     const vault = useVaultStore.getState().currentVault;
 
     let workingDir = vault?.basePath ?? '';
@@ -455,6 +459,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
       }
     }
 
+    if (!isCurrent()) return;
     // Persist the real on-disk paths onto the user bubble. The bubble was
     // added with blob-preview URLs, which only live for the current page;
     // the saved paths let the attachment re-render from disk after the
@@ -482,8 +487,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
     // branch below) and are excluded from the prompt via buildRigPrompt.
     // Phase B (@mention resolution) runs AFTER this on the already-wrapped
     // prompt and is vault-coupled (needs `allFiles`), so it stays inline.
-    const isRigSend = isRigMode(sendMode);
-    let prompt = isRigSend
+    let prompt = isRig
       ? buildRigPrompt(userText, saved, t('ai:panel.attachmentPlaceholder'))
       : buildReadInstructions(saved, userText);
 
@@ -508,21 +512,14 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
       return;
     }
 
-    const adapter = getAdapterForSession(sessionId);
-
-    const resumeSessionId = targetSession?.cliSessionId ?? undefined;
-    // ponytail: sendProvider/sendModel are hoisted to before the user/assistant
-    // addMessage calls so the assistant bubble tag and the actual send use the
-    // same pair. The fresh lookup captures any pair switch between the click
-    // and handleSend running.
-
-    const sid = sessionId;
+    let adapter: CliAdapter | undefined;
     // Backend stream errors are surfaced BOTH as a `ChatChunk::Error` event
     // (appended in the handler below) and as a rejected invoke (caught at
     // the bottom). Track whether the event already showed the message so the
     // catch doesn't append a duplicate.
     let errorAlreadyShown = false;
     const eventHandler = (event: CliStreamEvent) => {
+      if (!isCurrent()) return;
       switch (event.type) {
         case 'text':
           if (event.content) appendToLastMessage(event.content, sid);
@@ -552,32 +549,14 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
           }
           break;
         case 'done':
-          setSessionStreaming(sid, false);
-          adapter.offEvent(eventHandler);
-          useVaultStore.getState().refreshFileTree();
-          editorIoService.checkDiskChanges().finally(() => {
-            resumeWatcher();
-          });
+          // The send promise owns cleanup.
           break;
       }
     };
 
-    adapter.onEvent(eventHandler);
-    await editorIoService.flushAutoSaves();
-    pauseWatcher();
-
+    let paused = false;
     try {
-      // ponytail: prefer session's persisted mode; fall back to global for
-      // legacy sessions without a mode field.
-      const inputMode = useAiStore.getState().sessions.find((s) => s.id === sid)?.mode ?? useAiStore.getState().inputMode;
-      if (isRigMode(inputMode)) {
-        // chat: rig direct LLM, no CLI adapter. runRigChat calls eventHandler
-        // directly with the same CliStreamEvent shape; the dormant
-        // adapter.onEvent subscription above is harmless and cleaned up in
-        // finally. workingDir / cliPath are unused (rig has no cwd).
-        // Attached images are converted to multimodal content blocks — rig
-        // has no Read tool, so the file-path instruction from Phase A would
-        // be useless (see buildRigPrompt).
+      if (resolved) {
         const images: RigChatImage[] = [];
         for (const att of currentAttachments) {
           if (att.type === 'image' && att.blob) {
@@ -588,47 +567,62 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
             }
           }
         }
+        if (!isCurrent()) return;
         await runRigChat({
           sessionId: sid,
           prompt,
-          // ponytail: null-guarded at line 380 (isRig && !resolved → return);
-          // non-null assertion is safe inside the rig branch.
-          provider: resolved!.provider,
-          model: resolved!.model,
-          apiKey: resolved!.apiKey,
-          baseUrl: resolved!.baseUrl,
+          provider: resolved.provider,
+          model: resolved.model,
+          apiKey: resolved.apiKey,
+          baseUrl: resolved.baseUrl,
           // T07: forward reasoning budget. rig applies it via per-provider
           // additional_params; non-reasoning models silently ignore.
-          thinkingBudget: resolved!.thinkingBudget,
-          adapterFamily: resolved!.adapterFamily,
+          thinkingBudget: resolved.thinkingBudget,
+          adapterFamily: resolved.adapterFamily,
           onEvent: eventHandler,
           ...(images.length > 0 ? { images } : {}),
         });
       } else {
-        await adapter.start({ cliPath: aiConfig.cliPath, workingDir });
+        adapter = getAdapterForSession(sid, agentId);
+        await editorIoService.flushAutoSaves();
+        if (!isCurrent()) return;
+        pauseWatcher();
+        paused = true;
+        adapter.onEvent(eventHandler);
+        await adapter.start({ cliPath: path, workingDir });
+        if (!isCurrent()) return;
         // 合并当前输入模式（ask/agent/…）的 permissionMode/systemPrompt 等到 send options。
-        const sendOptions = resolveSendOptions(inputMode, { resumeSessionId });
+        const sendOptions = resolveSendOptions(sendMode, { resumeSessionId });
         await adapter.send(prompt, sendOptions);
       }
     } catch (err) {
-      if (!errorAlreadyShown) {
+      if (isCurrent() && !errorAlreadyShown) {
         appendToLastMessage(t('ai:errors.streamError', { error: errorMessage(err) }), sid);
       }
-      setSessionStreaming(sid, false);
-      resumeWatcher();
     } finally {
-      adapter.offEvent(eventHandler);
+      adapter?.offEvent(eventHandler);
+      if (isCurrent()) setSessionStreaming(sid, false);
+      if (paused) {
+        try {
+          if (vault && useVaultStore.getState().currentVault === vault) {
+            await Promise.all([
+              useVaultStore.getState().refreshFileTree(),
+              editorIoService.checkDiskChanges(),
+            ]);
+          }
+        } catch (error) {
+          console.warn('[AiPanel] Failed to refresh files after CLI turn', error);
+        } finally {
+          resumeWatcher();
+        }
+      }
     }
   };
 
   const handleStop = async () => {
     if (!activeSessionId) return;
-    const adapter = sessionAdapters.get(activeSessionId);
-    if (adapter) {
-      await adapter.stop();
-    }
-    resumeWatcher();
     setSessionStreaming(activeSessionId, false);
+    await releaseAdapter(activeSessionId);
   };
 
   const handleNewSession = () => {
@@ -640,8 +634,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
     if (!activeSessionId) return;
     const { confirm } = await import('@tauri-apps/plugin-dialog');
     const yes = await confirm(t('ai:panel.deleteConfirm'), { title: t('ai:panel.deleteConfirmTitle'), kind: 'warning' });
-    if (yes) {
-      sessionAdapters.delete(activeSessionId);
+    if (yes && !useAiStore.getState().getSession(activeSessionId)?.isStreaming) {
       deleteSession(activeSessionId);
       if (sessions.length <= 1) {
         createSession();
@@ -684,6 +677,9 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
                 >
                   <span className="truncate min-w-0 flex-1 flex items-center gap-1.5">
                     {s.isStreaming && <span className="ai-session-streaming" />}
+                    {s.cliAdapter && isAdapterId(s.cliAdapter) && (
+                      <img src={ADAPTER_ICON[s.cliAdapter]} alt={s.cliAdapter} className="w-3.5 h-3.5" />
+                    )}
                     {s.title}
                   </span>
                   <span className="shrink-0 text-[10px] text-t3">{s.messages.filter((m) => m.role === 'user').length} {t('ai:panel.messageCountSuffix')}</span>
@@ -698,7 +694,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
             </svg>
           </button>
-          <button className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-t3 cursor-pointer transition-all duration-[120ms] hover:bg-hov hover:text-red" onClick={handleDeleteSession} title={t('ai:panel.deleteSession')}>
+          <button className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-t3 cursor-pointer transition-all duration-[120ms] hover:bg-hov hover:text-red" disabled={isStreaming} onClick={handleDeleteSession} title={t('ai:panel.deleteSession')}>
             <Trash2 className="w-[14px] h-[14px]" />
           </button>
           {(!embedded || showClose) && (

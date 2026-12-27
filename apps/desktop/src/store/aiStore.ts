@@ -1,3 +1,4 @@
+import { releaseAdapter } from '@/services/cliSessions';
 import { create } from 'zustand';
 import type { CliMessage, FileChange, MessageAttachment } from '@folyn/cli-adapter';
 import type { FileChangeApplier } from '@/services/fileChangeApplier';
@@ -37,6 +38,8 @@ export interface AiSession {
   title: string;
   messages: CliMessage[];
   fileChanges: FileChange[];
+  /** Bound on explicit selection or first CLI send. Only its owner may resume. */
+  cliAdapter?: string;
   cliSessionId: string | null;
   isStreaming: boolean;
   createdAt: number;
@@ -80,6 +83,7 @@ interface AiState {
     provider?: ChatProvider,
     model?: string,
     mode?: string,
+    cliAdapter?: string,
   ) => void;
   appendToLastMessage: (token: string, sessionId?: string) => void;
   appendImageToLastMessage: (image: { data: string; mediaType: string }, sessionId?: string) => void;
@@ -110,6 +114,7 @@ interface AiState {
    *  layer. Falls back to the global inputMode for legacy sessions without
    *  a mode field. */
   setSessionMode: (sessionId: string, mode: string) => void;
+  setSessionAdapter: (sessionId: string, adapterId: string) => void;
 
   /** Patch the attachments of the session's most recent user message.
    *  AiPanel adds the user bubble with blob-preview URLs before the blobs
@@ -197,6 +202,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     const state = get();
     const target = state.sessions.find((s) => s.id === id);
     if (target?.isStreaming) return;
+    void releaseAdapter(id);
     const remaining = state.sessions.filter((s) => s.id !== id);
     let nextActiveId = state.activeSessionId;
     if (state.activeSessionId === id) {
@@ -208,7 +214,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     persistAiState();
   },
 
-  addMessage: (role, content, sessionId?, attachments?, provider?, model?, mode?) => {
+  addMessage: (role, content, sessionId?, attachments?, provider?, model?, mode?, cliAdapter?) => {
     const targetId = sessionId || get().activeSessionId;
     if (!targetId) return;
     // ponytail: tag at creation time — provider/model/mode are spread onto the
@@ -228,6 +234,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       ...(provider ? { provider } : {}),
       ...(model ? { model } : {}),
       ...(mode ? { mode } : {}),
+      ...(cliAdapter ? { cliAdapter } : {}),
     };
     set((state) => ({
       sessions: updateSession(state.sessions, targetId, (s) => {
@@ -423,7 +430,8 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   clearMessages: () => {
     const { activeSessionId } = get();
-    if (!activeSessionId) return;
+    if (!activeSessionId || get().getSession(activeSessionId)?.isStreaming) return;
+    void releaseAdapter(activeSessionId);
     set((state) => ({
       sessions: updateSession(state.sessions, activeSessionId, (s) => ({
         ...s,
@@ -438,7 +446,8 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   clearContext: () => {
     const { activeSessionId } = get();
-    if (!activeSessionId) return;
+    if (!activeSessionId || get().getSession(activeSessionId)?.isStreaming) return;
+    void releaseAdapter(activeSessionId);
     set((state) => ({
       sessions: updateSession(state.sessions, activeSessionId, (s) => ({
         ...s,
@@ -461,6 +470,17 @@ export const useAiStore = create<AiState>((set, get) => ({
       })),
     }));
     persistAiState();
+  },
+
+  setSessionAdapter: (sessionId, cliAdapter) => {
+    const session = get().getSession(sessionId);
+    if (!session || session.isStreaming || session.cliAdapter === cliAdapter) return;
+    if (session.messages.length && session.cliAdapter) return;
+    set(state => ({
+      sessions: updateSession(state.sessions, sessionId, s => ({
+        ...s, cliAdapter, cliSessionId: null, updatedAt: Date.now(),
+      })),
+    }));
   },
 
   setSessionMode: (sessionId, mode) => {
@@ -517,6 +537,11 @@ export const useAiStore = create<AiState>((set, get) => ({
   },
 
   switchVaultSessions: async (newVaultId: string) => {
+    const sessions = get().sessions;
+    for (const session of sessions) {
+      if (session.isStreaming) get().setSessionStreaming(session.id, false);
+    }
+    await Promise.all(sessions.map(session => releaseAdapter(session.id)));
     // Save current vault's sessions
     const currentVaultId = useVaultStore.getState().activeVaultId;
     if (currentVaultId) {
@@ -525,8 +550,11 @@ export const useAiStore = create<AiState>((set, get) => ({
 
     // Suppress auto-persist while loading new vault's sessions
     setSuppressPersist(true);
-    await loadSessionsFromDisk(newVaultId);
-    setSuppressPersist(false);
+    try {
+      await loadSessionsFromDisk(newVaultId);
+    } finally {
+      setSuppressPersist(false);
+    }
   },
 }));
 

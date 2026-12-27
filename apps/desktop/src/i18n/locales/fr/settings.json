@@ -234,14 +234,30 @@
   "cli": {
     "title": "Outils CLI",
     "description": "Configurer les CLI d'IA pour l'édition intelligente des documents",
-    "cliAdapter": "Adaptateur CLI",
-    "adapterHint": "Chaque adaptateur a son propre chemin d'exécutable ; l'adaptateur utilisé par une session est choisi dans le panneau IA / chat du pet — cet onglet ne configure que les chemins.",
+    "cliAdapter": "CLI par défaut",
+    "detectMissing": "Détecter les CLI non configurées",
+    "adapterHint": "Les nouvelles sessions utilisent la CLI par défaut. Vous pouvez en choisir une autre pour la session avant le premier message.",
     "adapters": {
       "claude": {
         "description": "CLI officiel d'Anthropic ; édition conversationnelle et multi-outils"
       },
       "pi": {
         "description": "Agent de code Pi (@earendil-works/pi-coding-agent) ; outils read/bash/edit/write, sessions RPC multi-tours"
+      },
+      "codex": {
+        "description": "Agent de programmation OpenAI avec reprise des sessions et résultats des outils."
+      },
+      "qoder": {
+        "description": "Édition internationale avec qodercli."
+      },
+      "qoder-cn": {
+        "description": "Édition chinoise avec paramètres distincts pour qoderclicn."
+      },
+      "opencode": {
+        "description": "Exécute des tâches via opencode run et affiche les appels aux outils."
+      },
+      "gemini": {
+        "description": "Envoie des tâches à Gemini CLI et reprend les sessions."
       }
     },
     "cliPath": {
@@ -262,14 +278,14 @@
     },
     "test": {
       "testing": "Test en cours…",
-      "label": "Tester la connexion",
-      "success": "Connecté",
+      "label": "Vérifier la version",
+      "success": "Exécutable trouvé",
       "exitCode": "Code de sortie {{code}}",
       "cannotRun": "CLI non exécutable : {{error}}"
     },
     "usage": {
       "title": "Utilisation",
-      "description": "Les outils IA éditent les documents en appelant un CLI local (ex. Claude Code). Assurez-vous que le CLI correspondant est installé. Les modifications sont affichées en diff puis appliquées après confirmation."
+      "description": "Installez la CLI et connectez-vous. Détectez son chemin ou saisissez son nom. La vérification de version confirme uniquement le démarrage. Vérifiez les autorisations avant utilisation."
     },
     "result": {
       "copy": "Copier le résultat"

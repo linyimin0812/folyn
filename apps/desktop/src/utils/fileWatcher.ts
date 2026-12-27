@@ -17,7 +17,8 @@ let currentUnlisten: UnlistenFn | null = null;
 let currentBasePath = '';
 
 const suppressedPaths = new Set<string>();
-let paused = false;
+// Concurrent CLI sessions each own a pause until their disk check finishes.
+let pauseCount = 0;
 
 export function suppressWatcherFor(relativePath: string) {
   suppressedPaths.add(relativePath);
@@ -25,11 +26,11 @@ export function suppressWatcherFor(relativePath: string) {
 }
 
 export function pauseWatcher() {
-  paused = true;
+  pauseCount++;
 }
 
 export function resumeWatcher() {
-  paused = false;
+  pauseCount = Math.max(0, pauseCount - 1);
 }
 
 // ── Vault 变更订阅（非编辑器消费者，如知识库自动收录）──────────────────────────
@@ -73,7 +74,7 @@ function isStructureEvent(type: string): boolean {
 }
 
 async function handleWatchEvent(event: WatcherEvent) {
-  if (paused) return;
+  if (pauseCount) return;
 
   if (isStructureEvent(event.type)) {
     scheduleFileTreeRefresh();
@@ -150,7 +151,7 @@ function isExternalModifyEvent(type: WatchEvent['type']): boolean {
 }
 
 async function refreshExternalTab(path: string): Promise<void> {
-  if (paused) return;
+  if (pauseCount) return;
   if (suppressedPaths.has(path)) return;
 
   const { useEditorStore } = await import('@/store/editorStore');

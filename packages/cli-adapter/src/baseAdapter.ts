@@ -1,3 +1,4 @@
+import { ADAPTERS, type AdapterId } from './catalog';
 import type { CliAdapter, CliAdapterConfig, CliEventHandler, CliStreamEvent, CommandEntry, SkillEntry } from './types';
 
 /**
@@ -9,14 +10,18 @@ import type { CliAdapter, CliAdapterConfig, CliEventHandler, CliStreamEvent, Com
  * directly); `onEvent`/`offEvent`/`emit` live here.
  */
 export abstract class BaseCliAdapter implements CliAdapter {
-  abstract readonly id: string;
-  abstract readonly displayName: string;
-  abstract readonly description: string;
+  abstract readonly id: AdapterId;
+  get displayName() { return ADAPTERS[this.id].displayName; }
+  get description() { return ADAPTERS[this.id].description; }
 
   protected handlers: CliEventHandler[] = [];
   protected config: CliAdapterConfig | null = null;
 
-  abstract start(config: CliAdapterConfig): Promise<void>;
+  async start(config: CliAdapterConfig): Promise<void> {
+    if (this.isRunning()) throw new Error('Adapter is busy');
+    this.config = config;
+  }
+
   abstract send(prompt: string, options?: import('./types').CliSendOptions): Promise<void>;
   abstract stop(): Promise<void>;
   abstract isRunning(): boolean;

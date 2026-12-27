@@ -37,6 +37,7 @@ export interface CliMessage {
   // migration. Persisted with the message (not as a session-global) so the
   // Agent/Ask/Chat tag survives app restart — see AiPanel renderPairTag.
   mode?: string;
+  cliAdapter?: string;
   /** Assistant-turn inline images (image-generation models). Frontend-only;
    *  the desktop store populates this from `'image'` stream events and
    *  persists it via the rig backend's `assistant_images` history field. */

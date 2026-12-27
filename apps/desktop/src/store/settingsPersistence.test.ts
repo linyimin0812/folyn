@@ -43,7 +43,7 @@ function resetAllDefaults() {
     docExtension: '.md', watchFileChanges: true, trashOnDelete: true,
   }, false);
   useAiConfigStore.setState({
-    cliAdapter: 'claude', cliPath: 'claude', chatProvider: 'anthropic',
+    cliAdapter: 'claude', cliPaths: {}, chatProvider: 'anthropic',
     chatModel: 'claude-sonnet-4-6', chatApiKey: '', chatBaseUrl: '',
   }, false);
   usePrefsStore.setState({
@@ -134,7 +134,7 @@ describe('settingsPersistence fan-out from legacy settings:all blob', () => {
       watchFileChanges: false,
       trashOnDelete: false,
       cliAdapter: 'gemini',
-      cliPath: '/bin/gemini',
+      cliPaths: { gemini: '/bin/gemini' },
       chatProvider: 'openai',
       chatModel: 'gpt-4o',
       chatApiKey: 'sk-legacy',

@@ -1,3 +1,4 @@
+import { isAdapterId, resolveExecutable } from '@folyn/cli-adapter';
 import { create } from 'zustand';
 import { registerPersistSlice } from './settingsPersistence';
 import {
@@ -78,7 +79,6 @@ function seedBundledBaseUrl(
 
 export const PERSIST_KEYS_AI_CONFIG = [
   'cliAdapter',
-  'cliPath',
   'cliPaths',
   // ponytail: per-feature adapter overrides. Empty {} → fall back to cliAdapter
   // (global). Feature ids: 'wiki'.
@@ -203,8 +203,7 @@ export function resolvePairForSession(
 
 export interface AiConfigState {
   cliAdapter: string;
-  cliPath: string;
-  /** Per-adapter binary path. `cliPath` mirrors `cliPaths[cliAdapter]`. */
+  /** Explicit executable paths or command names by adapter ID. */
   cliPaths: Record<string, string>;
   /** Per-feature CLI adapter override. Keyed by feature id
    *  ('wiki'). When a feature's
@@ -244,7 +243,6 @@ export interface AiConfigState {
   kbAutoBuild: boolean;
 
   setCliAdapter: (v: string) => void;
-  setCliPath: (v: string) => void;
   /** Set the binary path for a SPECIFIC adapter. */
   setCliPathFor: (adapterId: string, path: string) => void;
   /** Set the CLI adapter for a SPECIFIC feature ('wiki' | ...).
@@ -366,7 +364,6 @@ function flatMirrors(slot: ProviderSettings | undefined) {
 
 export const useAiConfigStore = create<AiConfigState>((set, get) => ({
   cliAdapter: 'claude',
-  cliPath: 'claude',
   cliPaths: {},
   featureCliAdapter: {},
   chatProvider: 'anthropic',
@@ -385,34 +382,13 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
   kbPair: null,
   kbAutoBuild: true,
 
-  setCliAdapter: (v) => {
-    set((s) => {
-      const prev = s.cliAdapter;
-      const prevPath = s.cliPath;
-      const storedNew = s.cliPaths[v];
-      const defaultFor = (id: string) => id;
-      const newPaths = { ...s.cliPaths, [prev]: prevPath };
-      return {
-        cliAdapter: v,
-        cliPaths: newPaths,
-        cliPath: storedNew ?? defaultFor(v),
-      };
-    });
-    persist();
-  },
-  setCliPath: (v) => {
-    set((s) => ({
-      cliPath: v,
-      cliPaths: { ...s.cliPaths, [s.cliAdapter]: v },
-    }));
+  setCliAdapter: (cliAdapter) => {
+    if (!isAdapterId(cliAdapter)) return;
+    set({ cliAdapter });
     persist();
   },
   setCliPathFor: (adapterId, path) => {
-    set((s) => {
-      const cliPaths = { ...s.cliPaths, [adapterId]: path };
-      const cliPath = adapterId === s.cliAdapter ? path : s.cliPath;
-      return { cliPaths, cliPath };
-    });
+    set(s => ({ cliPaths: { ...s.cliPaths, [adapterId]: path } }));
     persist();
   },
   setFeatureCliAdapter: (feature, adapterId) => {
@@ -644,16 +620,12 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
 
   hydrate: (blob) => {
     const patch: Partial<AiConfigState> = {};
-    if (blob.cliAdapter !== undefined) patch.cliAdapter = blob.cliAdapter as string;
-    let cliPaths: Record<string, string> = {};
+    if (typeof blob.cliAdapter === 'string' && isAdapterId(blob.cliAdapter)) patch.cliAdapter = blob.cliAdapter;
+    const cliPaths: Record<string, string> = {};
     if (isRecord(blob.cliPaths)) {
       for (const [k, val] of Object.entries(blob.cliPaths)) {
         if (typeof val === 'string') cliPaths[k] = val;
       }
-    }
-    if (typeof blob.cliPath === 'string') {
-      patch.cliPath = blob.cliPath;
-      if (!cliPaths.claude) cliPaths.claude = blob.cliPath;
     }
     patch.cliPaths = cliPaths;
     // ponytail: featureCliAdapter is a free-form Record<featureId, adapterId>.
@@ -750,19 +722,13 @@ export function getFeatureAdapter(
   return state.featureCliAdapter[feature] || state.cliAdapter;
 }
 
-/** Resolve the CLI binary path for a feature. Mirrors the global resolution
- *  in `setCliAdapter`: `cliPaths[adapterId] ?? adapterId`. When a feature
- *  runs with a DIFFERENT adapter than the global one, the service must NOT
- *  pass the global `cliPath` (configured for the global adapter) — it would
- *  hand e.g. claude's path to pi, or vice versa, and the spawn fails with
- *  "No such file or directory" on a path that doesn't exist for that
- *  adapter. */
 export function getFeatureCliPath(
   feature: string,
   state: AiConfigState = useAiConfigStore.getState(),
 ): string {
   const id = getFeatureAdapter(feature, state);
-  return state.cliPaths[id] ?? id;
+  if (!isAdapterId(id)) throw new Error(`Unknown adapter "${id}"`);
+  return resolveExecutable(id, state.cliPaths[id]);
 }
 
 function mergeScriptRuntimes(persisted: unknown): RuntimeConfig[] {

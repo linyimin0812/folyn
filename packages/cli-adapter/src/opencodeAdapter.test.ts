@@ -2,11 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   translateOpencodeEvent,
   buildOpencodeArgs,
-  buildOpencodeShellCommand,
-  resolveOpencodeCliPath,
   OpencodeAdapter,
 } from './opencodeAdapter';
-import { quoteShellArg } from './claudeAdapter';
+import { quoteShellArg, buildOneShotCommand } from './shell';
 import type { CliStreamEvent } from './types';
 
 describe('translateOpencodeEvent (opencode NDJSON → CliStreamEvent)', () => {
@@ -235,10 +233,10 @@ describe('buildOpencodeArgs (opencode arg vector)', () => {
   });
 });
 
-describe('buildOpencodeShellCommand (cd + exec, stdin closed defensively)', () => {
+describe('buildOneShotCommand (cd + exec, stdin closed defensively)', () => {
   it('absolute cliPath + workingDir: cd <dir> && exec <cliPath> … < /dev/null', () => {
     const args = buildOpencodeArgs('say hi');
-    const cmd = buildOpencodeShellCommand('opencode', '/vault', args);
+    const cmd = buildOneShotCommand('opencode', '/vault', args);
     expect(cmd.startsWith(`cd ${quoteShellArg('/vault')} && exec `)).toBe(true);
     expect(cmd).toContain(quoteShellArg('opencode'));
     expect(cmd).toContain(quoteShellArg('say hi'));
@@ -246,7 +244,7 @@ describe('buildOpencodeShellCommand (cd + exec, stdin closed defensively)', () =
   });
 
   it('no workingDir: just exec (no cd)', () => {
-    const cmd = buildOpencodeShellCommand('opencode', '', buildOpencodeArgs('hi'));
+    const cmd = buildOneShotCommand('opencode', '', buildOpencodeArgs('hi'));
     expect(cmd.startsWith('exec ')).toBe(true);
     expect(cmd).not.toContain('cd ');
     expect(cmd.endsWith(' < /dev/null')).toBe(true);
@@ -254,7 +252,7 @@ describe('buildOpencodeShellCommand (cd + exec, stdin closed defensively)', () =
 
   it('resume still gets < /dev/null (opencode reads prompt from argv, not stdin)', () => {
     const args = buildOpencodeArgs('p', { resumeSessionId: 'ses_r1' });
-    const cmd = buildOpencodeShellCommand('opencode', '/vault', args);
+    const cmd = buildOneShotCommand('opencode', '/vault', args);
     expect(cmd).toContain('-s');
     expect(cmd).toContain(quoteShellArg('ses_r1'));
     expect(cmd.endsWith(' < /dev/null')).toBe(true);
@@ -286,22 +284,5 @@ describe('OpencodeAdapter', () => {
   it('send throws if not started', async () => {
     const a = new OpencodeAdapter();
     await expect(a.send('hi')).rejects.toThrow(/not started/i);
-  });
-});
-
-describe('resolveOpencodeCliPath (store cliPath → binary name)', () => {
-  it('returns cliPathDefault when cliPath is the adapter id (store "unset" sentinel)', () => {
-    expect(resolveOpencodeCliPath('opencode', 'opencode', 'opencode')).toBe('opencode');
-  });
-
-  it('returns cliPathDefault when cliPath is empty/undefined', () => {
-    expect(resolveOpencodeCliPath(undefined, 'opencode', 'opencode')).toBe('opencode');
-    expect(resolveOpencodeCliPath('', 'opencode', 'opencode')).toBe('opencode');
-  });
-
-  it('returns user-set absolute path unchanged (not treated as sentinel)', () => {
-    expect(resolveOpencodeCliPath('/usr/local/bin/opencode', 'opencode', 'opencode')).toBe(
-      '/usr/local/bin/opencode',
-    );
   });
 });

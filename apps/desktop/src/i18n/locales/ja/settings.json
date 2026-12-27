@@ -234,14 +234,30 @@
   "cli": {
     "title": "CLIツール",
     "description": "スマートなドキュメント編集のためのAI CLIツールを設定",
-    "cliAdapter": "CLIアダプタ",
-    "adapterHint": "各アダプタは独自の実行可能パスを持ちます。チャットセッションが使用するアダプタはAIパネル/桌宠チャットで選択します — このタブはパス設定のみ。",
+    "cliAdapter": "既定の CLI",
+    "detectMissing": "未設定の CLI を検出",
+    "adapterHint": "新しいセッションでは既定の CLI を使用します。最初の送信前に別の CLI を選ぶと、そのセッションで引き続き使用されます。",
     "adapters": {
       "claude": {
         "description": "Anthropic公式CLI。会話型編集とマルチツール呼び出しをサポート"
       },
       "pi": {
         "description": "Piコーディングエージェント（@earendil-works/pi-coding-agent）。read/bash/edit/writeツール、RPCマルチターンセッション"
+      },
+      "codex": {
+        "description": "セッション再開とツール出力に対応する OpenAI のコーディングエージェント。"
+      },
+      "qoder": {
+        "description": "qodercli を使用する国際版。"
+      },
+      "qoder-cn": {
+        "description": "独自の qoderclicn 設定を使用する中国版。"
+      },
+      "opencode": {
+        "description": "opencode run でタスクを実行し、ツールの呼び出しを表示します。"
+      },
+      "gemini": {
+        "description": "Gemini CLI へのタスク送信とセッションの再開に対応します。"
       }
     },
     "cliPath": {
@@ -262,14 +278,14 @@
     },
     "test": {
       "testing": "テスト中…",
-      "label": "接続テスト",
-      "success": "接続済み",
+      "label": "バージョンを確認",
+      "success": "実行ファイルを確認しました",
       "exitCode": "終了コード {{code}}",
       "cannotRun": "CLIを実行できません: {{error}}"
     },
     "usage": {
       "title": "使用方法",
-      "description": "AIツールはローカルCLI（例: Claude Code）を呼び出してドキュメントを編集します。該当するCLIがインストールされていることを確認。編集は差分として表示し、確認後に適用。"
+      "description": "CLI をインストールしてログインし、パスを検出するかコマンド名を入力します。バージョン確認では起動のみを確認します。使用前に権限を確認してください。"
     },
     "result": {
       "copy": "結果をコピー"
