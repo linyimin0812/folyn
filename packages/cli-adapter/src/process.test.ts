@@ -100,6 +100,23 @@ it('settles spawn and transport failures once', async () => {
   expect(events.map(e => e.type)).toEqual(['error', 'done', 'error', 'done']);
 });
 
+it('supplies browser credentials only in the allowed invocation environment', async () => {
+  const { adapter } = await setup('claude');
+  const browser = { token: 'fake-token', endpoint: 'http://127.0.0.1:4321/mcp' };
+  const proc = processFixture();
+  const sent = adapter.send('open', { browser });
+  proc.exit();
+  await sent;
+  expect(create.mock.calls[0][2]).toEqual({ env: { FOLYN_BROWSER_TOKEN: browser.token } });
+  expect(create.mock.calls[0][1].join(' ')).not.toContain(browser.token);
+  const next = processFixture();
+  const again = adapter.send('continue');
+  next.exit();
+  await again;
+  expect(create.mock.calls[1][2]).toBeUndefined();
+  await expect((await setup('qoder')).adapter.send('open', { browser })).rejects.toThrow();
+});
+
 it('registers Pi settlement before writing, reuses its child, and cancels outstanding requests', async () => {
   const { adapter, events } = await setup('pi');
   const proc = processFixture();

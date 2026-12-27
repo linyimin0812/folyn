@@ -219,6 +219,15 @@ describe('persisted viewMode normalization', () => {
     expect(mocks.state.viewMode).toBe('split');
   });
 
+  it('restores both web instances and the active one when their URLs match', async () => {
+    const path = 'https://example.org/';
+    const tabs = ['web:one', 'web:two'].map(id => ({ id, path, name: 'example.org', fileType: 'web' }));
+    vi.mocked(loadPersistedOpenTabs).mockResolvedValue({ tabs, activeTabPath: path, activeTabId: 'web:two' });
+    await restoreOpenTabs();
+    expect(mocks.state.tabs.map(t => t.id)).toEqual(['web:one', 'web:two']);
+    expect(mocks.state.activeTabId).toBe('web:two');
+  });
+
   it('a legacy restored markdown tab with NO saved viewMode lands on the handler default', async () => {
     vi.mocked(loadPersistedOpenTabs).mockResolvedValue(session({
       id: 'v1:legacy.md', path: 'legacy.md', name: 'legacy.md', fileType: 'markdown',

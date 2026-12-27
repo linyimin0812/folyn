@@ -265,8 +265,17 @@ export function buildClaudeArgs(prompt: string, options?: CliSendOptions): strin
     '--output-format', 'stream-json',
     '--verbose',
     '--thinking', 'enabled',
-    '--permission-mode', options?.permissionMode ?? 'bypassPermissions',
   ];
+
+  // --mcp-config is variadic. Terminate it with another flag so it never
+  // consumes the user's prompt, including on a fresh Agent conversation.
+  if (options?.browser) {
+    args.push('--mcp-config', JSON.stringify({ mcpServers: { folyn: {
+      type: 'http', url: options.browser.endpoint,
+      headers: { Authorization: 'Bearer ${FOLYN_BROWSER_TOKEN}' },
+    } } }));
+  }
+  args.push('--permission-mode', options?.permissionMode ?? 'bypassPermissions');
 
   // Default: --bare on (isolated). bare === false → omit so cwd agents/CLAUDE.md load.
   if (options?.bare !== false) {

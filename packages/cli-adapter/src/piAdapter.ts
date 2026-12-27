@@ -312,6 +312,7 @@ export class PiAdapter extends BaseCliAdapter {
   async send(prompt: string, options?: CliSendOptions) {
     if (!this.config) throw new Error('Adapter not started');
     if (this.pending) throw new Error('Adapter is busy');
+    if (options?.browser) throw new Error('Browser unsupported');
     const generation = this.generation;
     // A fast RPC response can arrive before write() returns.
     const settled = new Promise<void>(resolve => { this.pending = resolve; });

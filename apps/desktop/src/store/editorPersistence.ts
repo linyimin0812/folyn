@@ -51,6 +51,7 @@ function externalOpenTabsStorageKey(): string {
 const LEGACY_EXTERNAL_OPEN_TABS_KEY = 'editor:externalOpenTabs';
 
 function buildPersistedData(vaultId: string, tabs: FileTab[], activeTabId: string | null) {
+  tabs = tabs.filter((t) => !t.id.startsWith('wv-agent-'));
   const activeTab = tabs.find((t) => t.id === activeTabId);
   const data: PersistedOpenTabs = {
     tabs: tabs.map((t) => ({ id: t.id, path: t.path, name: t.name, fileType: t.fileType, activity: t.activity, pinned: t.pinned, cursorLine: t.cursorLine, cursorCol: t.cursorCol, editorScrollTop: t.editorScrollTop, previewScrollTop: t.previewScrollTop, viewMode: t.viewMode, readingHeading: t.readingHeading })),

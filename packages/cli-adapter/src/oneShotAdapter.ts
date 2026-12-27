@@ -44,6 +44,7 @@ export abstract class OneShotAdapter extends BaseCliAdapter {
     if (!this.config) throw new Error('Adapter not started');
     if (this.run) throw new Error('Adapter is busy');
     const agent = ADAPTERS[this.id];
+    if (options?.browser && !agent.browser) throw new Error('Browser unsupported');
     const path = resolveExecutable(this.id, this.config.cliPath);
     const shell = this.buildCommand(path, this.config.workingDir, this.buildArgs(prompt, options));
     let resolveExit!: () => void;
@@ -78,7 +79,8 @@ export abstract class OneShotAdapter extends BaseCliAdapter {
     };
 
     try {
-      const command = Command.create(agent.sidecar, [...this.shellFlags, shell]);
+      const command = Command.create(agent.sidecar, [...this.shellFlags, shell],
+        options?.browser ? { env: { FOLYN_BROWSER_TOKEN: options.browser.token } } : undefined);
       command.stdout.on('data', read);
       command.stderr.on('data', data => {
         const line = data.trim();

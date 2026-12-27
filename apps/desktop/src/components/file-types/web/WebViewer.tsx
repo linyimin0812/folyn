@@ -4,7 +4,13 @@ import { isTauri } from '@/utils/platform';
 import { AppInvocationError, invoke as invokeApp } from '@/services/tauriInvoke';
 import { useEditorStore } from '@/store/editorStore';
 import { useToastStore } from '@/store/toastStore';
-import { Globe, Copy } from 'lucide-react';
+import { Copy, Hand } from 'lucide-react';
+import { PageMenu } from './PageMenu';
+import { bindDownloads } from './browserDownloads';
+import { useBrowserLibrary } from './browserLibrary';
+import { BrowserAddress, BrowserHome } from './BrowserHome';
+import { BROWSER_HOME_URL, pageIcons } from '@/utils/browserAddress';
+import { endBrowserTurn, useBrowserTurn } from '@/store/browserTurnStore';
 import chromeIcon from '@/assets/chrome.svg';
 import { isMacPlatform } from '@/utils/shellSidecar';
 import { ChromeImportBanner } from './ChromeImportBanner';
@@ -138,16 +144,26 @@ async function closeWebview(tabId: string, label: string): Promise<void> {
  * cached hidden webview would leak. Bound once from App.
  */
 export function bindWebviewLifecycle(): () => void {
-  return useEditorStore.subscribe((state) => {
+  const stopDownloads = bindDownloads();
+  const unsubscribe = useEditorStore.subscribe((state) => {
     if (webviewCache.size === 0) return;
     const live = new Set(state.tabs.map((t) => t.id));
     for (const [tabId, cached] of Array.from(webviewCache)) {
       if (!live.has(tabId)) void closeWebview(tabId, cached.label);
     }
   });
+  return () => { unsubscribe(); stopDownloads(); };
 }
 
-export function WebViewer({ filePath, tabId }: EditorProps) {
+export function WebViewer(props: EditorProps) {
+  if (props.filePath === BROWSER_HOME_URL) return <BrowserHome key={props.tabId} tabId={props.tabId} />;
+  return <WebPage key={props.tabId} {...props} />;
+}
+
+function WebPage({ filePath: initialUrl, tabId }: EditorProps) {
+  // The native view owns subsequent navigation. Updating the saved URL on
+  // load must never recreate it or discard its back/forward history.
+  const [filePath, setFilePath] = useState(initialUrl);
   const webViewerRef = useRef<HTMLDivElement>(null);
   const webviewLabelRef = useRef<string | null>(null);
   // 10 s timeout — if neither webview://load-finished nor
@@ -157,6 +173,7 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
   const loadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Track the label whose load we're waiting for.
   const loadingLabelRef = useRef<string | null>(null);
+  const loadedUrl = useRef<string | null>(null);
   // Load outcome recorded by an event; the create path checks it after
   // `create_webview` resolves so an event that raced the IPC return is not lost.
   const settledRef = useRef<Settled | null>(null);
@@ -164,7 +181,10 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
   const [attempt, setAttempt] = useState(0);
   const { t } = useTranslation();
   const toast = useToastStore((s) => s.push);
-  const canImportChrome = isTauri() && isMacPlatform();
+  const dedicated = tabId.startsWith('wv-agent-');
+  const turn = useBrowserTurn((s) => s.turn?.label === tabId ? s.turn : null);
+  const [currentUrl, setCurrentUrl] = useState(webviewCache.get(tabId)?.url ?? filePath);
+  const canImportChrome = !dedicated && isTauri() && isMacPlatform();
   const promptVisible = useChromeImportStore((s) => s.visible);
   const showPrompt = useChromeImportStore((s) => s.show);
 
@@ -249,6 +269,22 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
     }
   }, []);
 
+  // Icon metadata arrives independently of the load event. Check the live
+  // document, not the initial tab URL (which can change through redirects).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const listener = import('@tauri-apps/api/event').then(({ listen }) =>
+      listen<{ label: string; url: string; icons: unknown[] }>('webview://favicon', ({ payload }) => {
+        if (payload.label !== loadingLabelRef.current || payload.url !== loadedUrl.current || !Array.isArray(payload.icons)) return;
+        const webIcons = pageIcons(payload.url, payload.icons);
+        useEditorStore.setState(state => ({
+          tabs: state.tabs.map(tab => tab.id === tabId ? { ...tab, webIcons } : tab),
+        }));
+      }),
+    ).catch(() => undefined);
+    return () => { void listener.then(unlisten => unlisten?.()); };
+  }, [tabId]);
+
   // Listen for webview://load-finished from Rust's on_page_load hook.
   // When the page finishes, bring the webview back on-screen (it was
   // hidden natively during loading so the spinner was visible) and
@@ -259,6 +295,20 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
     import('@tauri-apps/api/event').then(({ listen }) => {
       listen<{ label: string; url: string }>('webview://load-finished', async (event) => {
         if (event.payload.label !== loadingLabelRef.current) return;
+        if (/^https?:\/\//i.test(event.payload.url)) {
+          const url = event.payload.url;
+          const pageChanged = loadedUrl.current !== url;
+          loadedUrl.current = url;
+          setCurrentUrl(url);
+          if (!dedicated) useBrowserLibrary.getState().visit(url);
+          useEditorStore.getState().setWebTabUrl(tabId, url);
+          if (pageChanged) {
+            const webIcons = pageIcons(url, []);
+            useEditorStore.setState(state => ({
+              tabs: state.tabs.map(tab => tab.id === tabId ? { ...tab, webIcons } : tab),
+            }));
+          }
+        }
         clearLoadTimeout();
         settledRef.current = 'ready';
         // If creation is still in flight, let it publish 'ready' once the
@@ -273,7 +323,7 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
       }).then((fn) => { unlisten = fn; });
     }).catch(() => {});
     return () => { unlisten?.(); };
-  }, [clearLoadTimeout, reveal]);
+  }, [clearLoadTimeout, reveal, tabId, dedicated]);
 
   // Surface real navigation failures (macOS hooks in webview_macos.rs):
   // certificate errors, DNS / connection errors, instead of the generic
@@ -313,7 +363,7 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
 
     // Check if we already have a webview for this tab
     const cached = webviewCache.get(tabId);
-    if (cached && cached.url === filePath) {
+    if (cached) {
       // Reuse existing webview
       webviewLabelRef.current = cached.label;
       loadingLabelRef.current = cached.label;
@@ -333,13 +383,8 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
       };
     }
 
-    // Navigation: the cached webview belongs to a stale URL for this tab.
-    // Close it so it can't linger on screen, then create a fresh one below.
-    if (cached) {
-      void closeWebview(tabId, cached.label);
-    }
-
     loadingLabelRef.current = null;
+    loadedUrl.current = null;
     settledRef.current = null;
     setStatus('loading');
 
@@ -373,7 +418,7 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
         // layout; never create a native page for an inactive viewer.
         if (!webViewerRef.current || useEditorStore.getState().activeTabId !== tabId) return;
 
-        const label = `wv-${Date.now()}`;
+        const label = dedicated ? tabId : `wv-${crypto.randomUUID()}`;
         const userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 
         const overlap = await titlebarOverlap();
@@ -445,19 +490,50 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
         webviewLabelRef.current = null;
       }
     };
-  }, [filePath, tabId, attempt, reveal, startLoadTimeout, clearLoadTimeout]);
+  }, [filePath, tabId, attempt, reveal, startLoadTimeout, clearLoadTimeout, dedicated]);
 
   useEffect(() => {
     const cached = webviewCache.get(tabId);
+    if (turn && !turn.stopping && typeof status === 'object') void endBrowserTurn(tabId);
     if (!cached || cached.label !== webviewLabelRef.current) return;
+    cached.url = currentUrl;
     if (typeof status === 'object') cached.error = status.error;
     if (status === 'ready') delete cached.error;
-  }, [status, tabId]);
+    if (turn && !turn.stopping && isActive && status === 'ready') {
+      void invokeApp('browser_page_ready', { label: tabId }).catch(() => endBrowserTurn(tabId));
+    }
+  }, [status, tabId, currentUrl, turn, isActive]);
 
   const retry = () => {
     const cached = webviewCache.get(tabId);
     if (cached) void closeWebview(tabId, cached.label);
+    setFilePath(currentUrl);
     setAttempt((value) => value + 1);
+  };
+
+  const submitAddress = async (url: string) => {
+    if (turn) return;
+    const label = webviewLabelRef.current;
+    if (!label) {
+      setCurrentUrl(url);
+      setFilePath(url);
+      setAttempt(value => value + 1);
+      useEditorStore.getState().setWebTabUrl(tabId, url);
+      return;
+    }
+    loadedUrl.current = null;
+    settledRef.current = null;
+    setStatus('loading');
+    setCurrentUrl(url);
+    void hideWebviewLabel(label);
+    startLoadTimeout(label);
+    try {
+      await invokeApp('load_url_webview', { label, url });
+    } catch {
+      if (loadingLabelRef.current !== label || settledRef.current !== null) return;
+      clearLoadTimeout();
+      setStatus({ error: { code: 'unknown', detail: t('browser:navigateFailed') } });
+    }
   };
 
   useEffect(() => {
@@ -532,9 +608,6 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
       );
       prompt.dismiss();
       toast(t('browser:syncChromeDone', { count: result.imported }));
-      // Cookies are now in the shared webview store; reload so the current
-      // page picks them up.
-      navigate('reload');
     } catch (err) {
       prompt.fail(err instanceof Error ? err.message : String(err));
     }
@@ -542,23 +615,23 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
 
   const openExternal = () => {
     if (isTauri()) {
-      import('@tauri-apps/plugin-shell').then(({ open }) => { open(filePath); });
+      import('@tauri-apps/plugin-shell').then(({ open }) => { open(currentUrl); });
     } else {
-      window.open(filePath, '_blank', 'noopener,noreferrer');
+      window.open(currentUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
   const [copied, setCopied] = useState(false);
   const copyUrl = useCallback(() => {
-    navigator.clipboard.writeText(filePath).then(() => {
+    navigator.clipboard.writeText(currentUrl).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
-  }, [filePath]);
+  }, [currentUrl]);
 
   return (
     <div className="web-viewer-container flex-1 flex flex-col bg-surf overflow-hidden relative">
-      <div className="web-viewer-bar flex items-center gap-1.5 py-1 px-2 bg-panel border-b border-brd shrink-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="web-viewer-bar flex items-center gap-1.5 py-1 px-2 bg-panel border-b border-brd shrink-0">
         {isTauri() && webviewLabelRef.current && (
           <>
             <button className="web-viewer-nav-btn flex items-center justify-center w-[26px] h-[26px] border-none rounded-[5px] bg-transparent text-t2 cursor-pointer shrink-0 transition-all duration-150 hover:bg-hov hover:text-t1" title="后退" onClick={() => navigate('back')}>
@@ -590,16 +663,7 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
             )}
           </>
         )}
-        <div className="flex-1 min-w-[140px] flex items-center shrink-0">
-          <div className="flex-1 min-w-0 flex items-center gap-1.5 h-[26px] px-2.5 rounded-[6px] bg-bg border border-brd transition-colors duration-150 focus-within:border-acc">
-            <Globe size={12} className="text-t3 shrink-0" />
-            <input
-              className="flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-t2 font-mono"
-              value={filePath}
-              readOnly
-            />
-          </div>
-        </div>
+        <BrowserAddress url={currentUrl} readOnly={!!turn || status === 'loading'} onNavigate={submitAddress} />
         <button
           className="flex items-center justify-center w-7 h-[26px] border-none rounded-[5px] bg-transparent text-t2 cursor-pointer shrink-0 transition-all duration-150 hover:bg-hov hover:text-t1"
           title={copied ? '已复制' : '复制链接'}
@@ -620,8 +684,24 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
             <line x1="14" y1="2" x2="7" y2="9" />
           </svg>
         </button>
+        {!dedicated && (
+          <PageMenu tabId={tabId} titlebarOverlap={titlebarOverlap} url={status === 'ready' ? currentUrl : undefined} onNavigate={submitAddress}
+            onImportChrome={canImportChrome ? showPrompt : undefined} />
+        )}
       </div>
 
+      {dedicated && (
+        <div role="status" className="flex shrink-0 items-center gap-2 px-3 py-1.5 border-b border-brd bg-panel text-xs text-t2">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${turn ? 'bg-acc' : 'bg-t3'}`} />
+          <span className="min-w-0 flex-1 truncate">{t(turn ? 'browser:controlling' : 'browser:manual')}</span>
+          {turn && (
+            <button type="button" disabled={turn.stopping} onClick={() => void endBrowserTurn(tabId)}
+              className="inline-flex items-center gap-1.5 shrink-0 rounded-md bg-acc px-3 py-1.5 text-white font-medium hover:opacity-90 disabled:opacity-50">
+              <Hand size={14} />{t('browser:takeOver')}
+            </button>
+          )}
+        </div>
+      )}
       {canImportChrome && promptVisible && (
         <ChromeImportBanner ready={status === 'ready' && !!webviewLabelRef.current} onImport={syncChrome} />
       )}
@@ -655,7 +735,7 @@ export function WebViewer({ filePath, tabId }: EditorProps) {
               {detail && detail !== info.desc && (
                 <p className="text-xs text-t3 m-0 text-center max-w-[340px] break-words">{detail}</p>
               )}
-              <div className="text-[11px] font-mono text-t3 bg-bg border border-brd rounded-[5px] py-[3px] px-2.5 max-w-[340px] overflow-hidden text-ellipsis whitespace-nowrap mt-0.5">{filePath}</div>
+              <div className="text-[11px] font-mono text-t3 bg-bg border border-brd rounded-[5px] py-[3px] px-2.5 max-w-[340px] overflow-hidden text-ellipsis whitespace-nowrap mt-0.5">{currentUrl}</div>
               {code !== 'invalid_url' && (
                 <button type="button" className="mt-2 rounded-[7px] border border-brd bg-panel px-5 py-2 text-[13px] text-t1 hover:bg-hov" onClick={retry}>
                   {t('common:common.retry')}

@@ -88,7 +88,7 @@ describe('Chrome import prompt', () => {
     expect(invoke).not.toHaveBeenCalledWith('sync_chrome_cookies', { label });
   });
 
-  it('leaves the prompt open on failure and reloads after a successful retry', async () => {
+  it('leaves the prompt open on failure and keeps the current page after a successful retry', async () => {
     let attempts = 0;
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command !== 'sync_chrome_cookies') return;
@@ -105,10 +105,10 @@ describe('Chrome import prompt', () => {
     expect(screen.getByRole('alert').textContent).toContain('denied');
     expect(invoke).not.toHaveBeenCalledWith('navigate_webview', { label, action: 'reload' });
     fireEvent.click(retry);
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('navigate_webview', { label, action: 'reload' }));
+    await waitFor(() => expect(screen.queryByText('从 Chrome 导入数据')).toBeNull());
+    expect(invoke).not.toHaveBeenCalledWith('navigate_webview', { label, action: 'reload' });
     expect(attempts).toBe(2);
     expect(useToastStore.getState().queue[0]?.message).toBe('已从 Chrome 导入 3 个 Cookie');
-    expect(screen.queryByText('从 Chrome 导入数据')).toBeNull();
   });
 
   it('hides both import controls outside macOS', () => {

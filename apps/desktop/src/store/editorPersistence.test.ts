@@ -173,3 +173,13 @@ describe('空数据', () => {
     expect(loaded?.tabs).toEqual([]);
   });
 });
+
+it('omits agent browser tabs and their active URL from session restoration', () => {
+  const normal = makeTab({ id: 'web:https://public.example', path: 'https://public.example', name: 'Public', fileType: 'web' });
+  const agent = makeTab({ id: 'wv-agent-test', path: 'https://private.example', name: 'Private', fileType: 'web' });
+  flushPersistOpenTabs('vault-1', [normal, agent], agent.id);
+  const data = store.get('editor:session:main:tabs:vault-1') as PersistedOpenTabs;
+  expect(data.tabs.map(t => t.id)).toEqual([normal.id]);
+  expect(data.activeTabPath).toBeNull();
+  expect(data.activeTabId).toBeNull();
+});

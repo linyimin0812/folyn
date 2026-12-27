@@ -116,7 +116,8 @@ pub async fn create_webview(
     "#;
 
     let load_label = label.clone();
-    let load_url = url.clone();
+    let agent_page = label.starts_with("wv-agent-");
+    let origin = parsed_url.origin();
     let load_app = app.clone();
     // Wry starts navigation during add_child. Defer the first network
     // request until the child has a registered failure listener on macOS.
@@ -126,6 +127,39 @@ pub async fn create_webview(
     let initial_url = parsed_url;
     let builder = WebviewBuilder::new(&label, tauri::WebviewUrl::External(initial_url))
         .user_agent(&user_agent)
+        .incognito(agent_page)
+        .on_download(move |view, event| {
+            use tauri::webview::DownloadEvent;
+            if agent_page {
+                return false;
+            }
+            // WebKit only supplies the filename at request time, not on completion.
+            let data = match event {
+                DownloadEvent::Requested { url, destination } => {
+                    let Ok(dir) = view.app_handle().path().download_dir() else { return false };
+                    if destination.parent() != Some(dir.as_path()) || destination.exists() {
+                        return false;
+                    }
+                    let Some(name) = destination.file_name().and_then(|n| n.to_str()) else {
+                        return false;
+                    };
+                    serde_json::json!({ "label": view.label(), "url": url.as_str(), "name": name })
+                }
+                DownloadEvent::Finished { url, success, .. } => {
+                    serde_json::json!({ "label": view.label(), "url": url.as_str(), "success": success })
+                }
+                _ => return false,
+            };
+            let _ = view.emit_to("main", "webview://download", data);
+            true
+        })
+        .on_navigation(move |url| {
+            if !agent_page || url.as_str() == "about:blank" {
+                return true;
+            }
+            matches!(url.scheme(), "http" | "https")
+                && !matches!(url.host_str(), Some("tauri.localhost" | "asset.localhost"))
+        })
         // No auto_resize: that flag resizes the webview to the WINDOW's
         // content size on window events, which fights our manual
         // set_webview_position / set_size driven by the body div's rect
@@ -138,15 +172,41 @@ pub async fn create_webview(
         // The frontend arms its own 10 s timeout at creation time; if
         // load-finished never arrives, the timeout fires and shows an
         // error page.
-        .on_page_load(move |_wv, payload| {
+        .on_page_load(move |wv, payload| {
             if payload.url().as_str() == "about:blank" {
                 return;
             }
+            // WKWebView's navigation policy also runs for subframes. Revoke
+            // on a top-level origin change, not an embedded third-party frame.
+            if agent_page && payload.url().origin() != origin {
+                super::agent_browser::revoke(&load_label);
+            }
             if let tauri::webview::PageLoadEvent::Finished = payload.event() {
-                let _ = load_app.emit(
-                    "webview://load-finished",
-                    serde_json::json!({ "label": &load_label, "url": &load_url }),
-                );
+                let data = serde_json::json!({ "label": &load_label, "url": payload.url().as_str() });
+                if agent_page {
+                    let _ = load_app.emit_to("main", "webview://load-finished", data);
+                } else {
+                    let _ = load_app.emit("webview://load-finished", data);
+                }
+
+                // Never hold up the page reveal for metadata. A second navigation
+                // may have already replaced this document by the time JS runs.
+                let app = load_app.clone();
+                let label = load_label.clone();
+                let url = payload.url().to_string();
+                let _ = wv.eval_with_callback(include_str!("page_favicon.js"), move |result| {
+                    if result.len() > 150_000 {
+                        return;
+                    }
+                    let Ok(meta) = serde_json::from_str::<serde_json::Value>(&result) else {
+                        return;
+                    };
+                    if meta["url"].as_str() == Some(url.as_str()) && meta["icons"].is_array() {
+                        let _ = app.emit_to("main", "webview://favicon", serde_json::json!({
+                            "label": label, "url": url, "icons": meta["icons"],
+                        }));
+                    }
+                });
             }
         });
 
@@ -218,6 +278,7 @@ pub async fn check_webview_content(app: tauri::AppHandle, label: String) -> Resu
 /// Close an embedded webview by label.
 #[tauri::command]
 pub async fn close_webview(app: tauri::AppHandle, label: String) -> Result<(), AppError> {
+    super::agent_browser::revoke(&label);
     #[cfg(target_os = "macos")]
     super::webview_macos::remove_hooks(&label);
     if let Some(wv) = app.get_webview(&label) {

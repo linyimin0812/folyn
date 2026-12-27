@@ -26,9 +26,8 @@ import { snapshot as snapshotVersion } from '@/services/versionHistory';
 import { commitActiveEditorEdit, runAfterActiveEditorEdit } from '@/services/editorHandleRegistry';
 import { resolveBasePath } from '@/utils/pathResolver';
 import { isTauri } from '@/utils/platform';
-
-/** Default URL for a freshly created browser tab. */
-export const BROWSER_HOME_URL = 'https://www.google.com';
+import { BROWSER_HOME_URL } from '@/utils/browserAddress';
+import i18n from '@/i18n';
 
 /**
  * Editor file-IO service — the file read/write/persist/disk-sync operations
@@ -265,12 +264,9 @@ export async function openFile(
     if (options) throw err;
     // Path-typed / dropped external files must never be silent no-ops
     // (PRD 11-28-open-external-path): callers that don't opt into error
-    // handling get a user-visible toast. Toast + i18n are dynamically
-    // imported so this module stays loadable in store tests that mock
-    // neither.
+    // handling get a user-visible toast.
     try {
       const { useToastStore } = await import('@/store/toastStore');
-      const { default: i18n } = await import('@/i18n');
       useToastStore.getState().push(i18n.t('editor:filePaste.openFailed', { name }));
     } catch {
       // Non-fatal — the console.error above already recorded the failure.
@@ -281,12 +277,8 @@ export async function openFile(
 }
 
 /** Open a new browser tab (web tab in the files work area) and surface it. */
-export function openBrowserTab(url: string = BROWSER_HOME_URL): void {
-  const { activeTabId } = useEditorStore.getState();
-  runAfterActiveEditorEdit(activeTabId, () => {
-    useEditorStore.getState().openWebTab(url);
-    useEditorStore.setState({ activePanel: 'files' });
-  });
+export function openBrowserTab(): void {
+  useEditorStore.getState().openWebTab(BROWSER_HOME_URL, i18n.t('browser:newTab'));
 }
 
 const pendingFileSaves = new Map<string, Promise<void>>();
@@ -296,7 +288,7 @@ export async function saveFile(tabId: string, options?: { commitPendingEdit?: bo
   const committed = options?.commitPendingEdit === false || commitActiveEditorEdit(tabId);
   if (committed !== true && !(await committed)) return;
   const tab = useEditorStore.getState().tabs.find((t) => t.id === tabId);
-  if (!tab) return;
+  if (!tab || tab.fileType === 'web') return;
   const external = isExternalPath(tab.path);
   const vaultId = useVaultStore.getState().activeVaultId;
   const key = JSON.stringify([external ? null : vaultId, tab.path]);
@@ -430,8 +422,8 @@ export async function restoreOpenTabs(): Promise<void> {
       || tabInfo.path.startsWith('http://') || tabInfo.path.startsWith('https://');
 
     if (isWebTab) {
-      // Restore web tab — use openWebTab logic
-      const webTabId = `web:${tabInfo.path}`;
+      // Multiple browser instances can show the same URL, including blank tabs.
+      const webTabId = tabInfo.id ?? `web:${tabInfo.path}`;
       const alreadyOpen = get().tabs.find((t) => t.id === webTabId);
       if (alreadyOpen) continue;
       const restoredActivity = detectActivity(tabInfo.path, 'web');
@@ -442,6 +434,7 @@ export async function restoreOpenTabs(): Promise<void> {
         content: '',
         isDirty: false,
         fileType: 'web',
+        pinned: tabInfo.pinned,
         activity: restoredActivity,
         viewMode: normalizeRestoredViewMode(tabInfo.viewMode, 'web'),
       };
@@ -681,7 +674,6 @@ export async function openExternalPaths(
           .getState()
           .folders.some((f) => f.path === p);
         const { useToastStore } = await import('@/store/toastStore');
-        const { default: i18n } = await import('@/i18n');
         useToastStore.getState().push(
           duplicate
             ? i18n.t('editor:filePaste.folderAlreadyAdded')

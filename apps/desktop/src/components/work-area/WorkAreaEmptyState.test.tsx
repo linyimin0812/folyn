@@ -6,10 +6,12 @@ import i18n from '@/i18n';
 // The component calls the two shared entry points directly — mock both so
 // the test renders without the editor-store module graph and can assert the
 // click routing.
+const openBrowserTabMock = vi.fn();
 const openExternalFileMock = vi.fn(async () => 0);
 vi.mock('@/services/editorIoService', () => ({
   openExternalFile: (...args: unknown[]) => openExternalFileMock(...(args as [])),
   openExternalPaths: vi.fn(),
+  openBrowserTab: () => openBrowserTabMock(),
 }));
 
 const openExampleDocMock = vi.fn(async () => undefined);
@@ -54,4 +56,10 @@ describe('WorkAreaEmptyState', () => {
     expect(openExampleDocMock).toHaveBeenCalledTimes(1);
     expect(openExternalFileMock).not.toHaveBeenCalled();
   });
+});
+
+it('opens a browser tab without an existing file', () => {
+  render(<WorkAreaEmptyState />);
+  fireEvent.click(screen.getByRole('button', { name: '新建浏览器标签页' }));
+  expect(openBrowserTabMock).toHaveBeenCalledOnce();
 });

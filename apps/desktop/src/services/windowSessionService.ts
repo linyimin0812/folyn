@@ -291,7 +291,7 @@ interface ActivitySnapshot {
 
 function snapshotFromEditorStore(): ActivitySnapshot {
   const { tabs, activeTabId } = useEditorStore.getState();
-  const active = tabs.find((t) => t.id === activeTabId) ?? null;
+  const active = tabs.find((t) => t.id === activeTabId && !t.id.startsWith('wv-agent-')) ?? null;
   return {
     tabCount: tabs.length,
     lastDocName: active?.name ?? null,
@@ -403,7 +403,7 @@ async function seedSessionWithActiveDoc(sessionId: string): Promise<void> {
     const { storageClient } = await import('@/utils/storageClient');
     const { tabs, activeTabId } = useEditorStore.getState();
     const active = tabs.find((t) => t.id === activeTabId);
-    if (!active) return;
+    if (!active || active.id.startsWith('wv-agent-')) return;
     const tabInfo = {
       id: active.id,
       path: active.path,

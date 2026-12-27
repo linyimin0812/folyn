@@ -6,10 +6,12 @@ import type { FileTab } from '@/store/editorStore';
 import { FileIcon } from '@/components/icons/FileIcon';
 import { hideWebviewsForOverlay } from '@/components/file-types/web/WebViewer';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, X, SquareArrowOutUpRight, Pin, PinOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, X, SquareArrowOutUpRight, Pin, PinOff } from 'lucide-react';
+import { openBrowserTab } from '@/services/editorIoService';
 import { isExternalPath } from '@/utils/isExternalPath';
 
 interface TabBarProps {
+  previewActionsRef?: React.Ref<HTMLDivElement>;
   tabs: FileTab[];
   /** Most recently used first (spec 6.2 — drives the switch list order). */
   mruOrder: string[];
@@ -77,7 +79,7 @@ function TabHistory({ activeTabId }: Pick<TabBarProps, 'activeTabId'>) {
   );
 }
 
-export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, onCloseOthers, onTogglePin }: TabBarProps) {
+export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, onCloseOthers, onTogglePin, previewActionsRef }: TabBarProps) {
   const { t } = useTranslation();
   const [tabListOpen, setTabListOpen] = useState(false);
   const [listQuery, setListQuery] = useState('');
@@ -85,6 +87,17 @@ export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, o
   const tabListRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!activeTabId?.startsWith('web:')) return;
+    const strip = stripRef.current;
+    const tab = strip?.querySelector<HTMLElement>(`[data-tab-id="${cssEscape(activeTabId)}"]`);
+    if (!strip || !tab) return;
+    const edge = tab.getBoundingClientRect().right - strip.getBoundingClientRect().right + 34;
+    if (edge > 0) strip.scrollLeft += edge;
+    else tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabId]);
 
   useEffect(() => {
     if (!tabListOpen) return;
@@ -169,7 +182,7 @@ export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, o
   return (
     <div className="flex items-stretch h-[34px] shrink-0 border-b border-brd bg-panel">
       <TabHistory activeTabId={activeTabId} />
-      <div className="flex items-stretch flex-1 min-w-0 overflow-x-auto overflow-y-hidden gap-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={stripRef} className="flex items-stretch flex-1 min-w-0 overflow-x-auto overflow-y-hidden gap-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {tabs.map((tab) => {
           const inst = instanceLabel(tabs, tab);
           return (
@@ -185,7 +198,7 @@ export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, o
               title={`${tab.name}${tab.readingHeading ? ` · ${tab.readingHeading.text}` : ''}`}
             >
               {tab.pinned && <Pin size={10} className="shrink-0 text-acc pointer-events-none" />}
-              <span className="shrink-0 flex items-center"><FileIcon filename={tab.name} fileType={tab.fileType} /></span>
+              <span className="shrink-0 flex items-center"><FileIcon filename={tab.name} fileType={tab.fileType} webIcons={tab.webIcons} privatePage={tab.id.startsWith('wv-agent-')} /></span>
               <span className="max-w-[110px] overflow-hidden text-ellipsis">{tab.name}</span>
               {inst && <span className="text-t4 text-[10px] shrink-0">{inst}</span>}
               {isExternalPath(tab.path) && (
@@ -231,6 +244,13 @@ export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, o
             </div>
           );
         })}
+        <div className="sticky right-0 flex shrink-0 items-center bg-panel px-1">
+          <button type="button" onClick={openBrowserTab} title={t('browser:newBrowserTab')}
+            aria-label={t('browser:newBrowserTab')}
+            className="flex size-[26px] items-center justify-center rounded-md text-t3 hover:bg-hov hover:text-t1">
+            <Plus size={16} />
+          </button>
+        </div>
       </div>
 
       {menuFor && (
@@ -284,6 +304,7 @@ export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, o
         </div>
       )}
 
+      <div ref={previewActionsRef} className="flex shrink-0 items-center empty:hidden" />
       <div className="relative flex items-center shrink-0 border-l border-brd" ref={tabListRef}>
         <button
           className="w-7 h-full flex items-center justify-center text-t3 cursor-pointer transition-[background] duration-150 hover:bg-hov hover:text-t2"
@@ -377,7 +398,7 @@ export function TabBar({ tabs, mruOrder, activeTabId, onSelectTab, onCloseTab, o
                     >
                       <span className="shrink-0 flex items-center w-[10px] justify-center text-t4 text-[10px]">{i + 1}</span>
                       <span className="shrink-0 flex items-center">
-                        <FileIcon filename={tab.name} fileType={tab.fileType} />
+                        <FileIcon filename={tab.name} fileType={tab.fileType} webIcons={tab.webIcons} privatePage={tab.id.startsWith('wv-agent-')} />
                       </span>
                       <span className="flex-1 min-w-0 overflow-hidden text-ellipsis">
                         {tab.name}

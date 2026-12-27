@@ -340,6 +340,13 @@ pub fn run() {
             startup_log("[hook] on_menu_event registered");
             |app, event| {
             let id = event.id().as_ref();
+            #[cfg(target_os = "macos")]
+            if let Some(action) = id.strip_prefix("browser-") {
+                if app.get_webview("main").is_some_and(|wv| wv.window().is_focused().unwrap_or(false)) {
+                    let _ = app.emit_to("main", "webview://shortcut", action);
+                }
+                return;
+            }
             // Manual fullscreen toggle for the focused extension tool window
             // (Window menu → "插件弹窗全屏", ⌘⇧F). Tool windows are pinned
             // (alwaysOnTop), which macOS blocks from entering NATIVE
@@ -833,8 +840,17 @@ pub fn run() {
             commands::set_webview_position,
             commands::hide_all_webviews,
             commands::load_url_webview,
+            #[cfg(target_os = "macos")]
+            commands::set_browser_menu,
+            commands::start_browser_turn,
+            commands::stop_browser_turn,
+            commands::browser_page_ready,
             commands::check_webview_content,
             commands::sync_chrome_cookies,
+            #[cfg(target_os = "macos")]
+            commands::import_chrome_profile_cookies,
+            commands::list_chrome_profiles,
+            commands::read_chrome_bookmarks,
             commands::terminal_create,
             commands::terminal_write,
             commands::terminal_resize,

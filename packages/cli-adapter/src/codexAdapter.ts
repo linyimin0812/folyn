@@ -97,6 +97,10 @@ export function translateCodexEvent(event: unknown): CliStreamEvent[] {
  * roots, temp probe dirs) are not always git repos. */
 export function buildCodexArgs(prompt: string, options?: CliSendOptions): string[] {
   const flags = ['--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox'];
+  if (options?.browser) {
+    flags.push('-c', `mcp_servers.folyn.url=${JSON.stringify(options.browser.endpoint)}`,
+      '-c', 'mcp_servers.folyn.bearer_token_env_var="FOLYN_BROWSER_TOKEN"');
+  }
   if (options?.resumeSessionId) {
     return ['exec', 'resume', options.resumeSessionId, prompt, ...flags];
   }

@@ -21,6 +21,16 @@ export function useGlobalShortcuts() {
   // ── Global Ctrl+S / Cmd+S and Cmd+Shift+F ──
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Keep tab creation and restore reachable after the last browser tab closes.
+      if (!e.defaultPrevented && !e.isComposing && (e.ctrlKey || e.metaKey) && !e.altKey
+        && e.key.toLowerCase() === 't' && useNavStore.getState().currentPage === 'editor') {
+        const editor = useEditorStore.getState();
+        if (e.shiftKey && !editor.closedWebTabs.length) return;
+        e.preventDefault();
+        if (e.shiftKey) editor.reopenWebTab();
+        else editorIoService.openBrowserTab();
+        return;
+      }
       const saveKey = e.key.toLowerCase() === 's' || (e.isComposing && e.key === 'Process' && e.code === 'KeyS');
       if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && saveKey) {
         e.preventDefault();

@@ -18,6 +18,7 @@ Folyn's "backend" is the Tauri Rust layer at `apps/desktop/src-tauri/src/`. It p
 | [Error Handling](./error-handling.md) | Result&lt;T, String&gt;, structured responses, frontend catch | Filled |
 | [Quality Guidelines](./quality-guidelines.md) | Async commands, plugins, menu, forbidden patterns | Filled |
 | [Logging Guidelines](./logging-guidelines.md) | Minimal logging, frontend console conventions | Filled |
+| [Agent Browser](./agent-browser.md) | Single-turn MCP access, isolated webview, takeover and revocation | Filled |
 | [Database Guidelines](./database-guidelines.md) | N/A — local-first, no database | Filled |
 
 ---

@@ -1,13 +1,10 @@
 import { useTranslation } from 'react-i18next';
-import { Sparkles, SquareArrowOutUpRight } from 'lucide-react';
-import { openExternalFile } from '@/services/editorIoService';
+import { Globe, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
+import { openBrowserTab, openExternalFile } from '@/services/editorIoService';
 import { openExampleDoc } from './exampleDoc';
 
 /** Empty state for the Files work area (PRD 11-28-editor-empty-open-and-demo).
- *  Centered logo + title + the two entry points the canvas is otherwise
- *  wasting: the OS open picker (files AND folders — same service the Files
- *  panel button and the command palette route through) and the Mermaid demo
- *  example (generated at `~/.folyn/examples/`, opened in split mode).
+ *  The browser button stays available here when the tab strip is absent.
  *
  *  Purely presentational: no store subscriptions, no props — the buttons call
  *  the shared services directly. Only mounted for `activePanel === 'files'`;
@@ -32,13 +29,20 @@ export function WorkAreaEmptyState() {
         <div className="text-[13px] text-t3 mb-[26px]">
           {t('shell:workArea.empty.subtitle')}
         </div>
-        <div className="flex items-center gap-3 mb-[22px]">
+        <div className="flex flex-wrap items-center justify-center gap-3 mb-[22px]">
           <button
             className="flex items-center gap-[7px] py-1.5 px-4 rounded-md text-[13px] font-medium cursor-pointer border border-acc font-ui transition-all duration-[140ms] bg-acc text-white hover:opacity-90"
             onClick={() => void openExternalFile()}
           >
             <SquareArrowOutUpRight size={14} />
             {t('shell:workArea.empty.openExternal')}
+          </button>
+          <button
+            className="flex items-center gap-[7px] py-1.5 px-4 rounded-md text-[13px] font-medium cursor-pointer border border-brd bg-panel text-t2 font-ui hover:bg-hov hover:text-t1"
+            onClick={openBrowserTab}
+          >
+            <Globe size={14} />
+            {t('browser:newBrowserTab')}
           </button>
           <button
             className="flex items-center gap-[7px] py-1.5 px-4 rounded-md text-[13px] font-medium cursor-pointer border border-brd bg-panel text-t2 font-ui transition-all duration-[140ms] hover:bg-hov hover:text-t1"

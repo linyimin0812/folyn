@@ -1,6 +1,5 @@
 import React from 'react';
 import { ThemeIcon, hasIcon } from './ThemeIcon';
-import chromeIcon from '@/assets/chrome.svg';
 import { getHandlerByExtension, getHandlerById } from '@/components/file-types/registry';
 import { isBinaryExtension } from '@/components/file-types/binaryExtensions';
 import { isDeclaredByInstalledExtension } from '@/components/file-types/declaredByExtension';
@@ -10,6 +9,8 @@ interface FileIconProps {
   isDir?: boolean;
   /** File-type id (e.g. 'web') to pick a type-specific icon. */
   fileType?: string;
+  webIcons?: string[];
+  privatePage?: boolean;
 }
 
 const S = 16;
@@ -101,14 +102,26 @@ function WebIcon() {
   );
 }
 
-export function FileIcon({ filename, isDir, fileType }: FileIconProps) {
+function PageIcon({ icons, privatePage }: { icons: string[]; privatePage?: boolean }) {
+  const [index, setIndex] = React.useState(0);
+  const src = icons[index];
+  if (!src) return <WebIcon />;
+  return (
+    <img key={src} src={src} alt="" draggable={false} width={S} height={S}
+      referrerPolicy="no-referrer" crossOrigin={privatePage ? 'anonymous' : undefined}
+      className="size-4 shrink-0 object-contain" onError={() => setIndex(index + 1)} />
+  );
+}
+
+export function FileIcon({ filename, isDir, fileType, webIcons, privatePage }: FileIconProps) {
   if (isDir) {
     return <ThemeIcon name="folder" />;
   }
 
-  // Browser/web tabs share the Chrome icon in the open-files tab bar.
   if (fileType === 'web') {
-    return <img src={chromeIcon} alt="" width={S} height={S} className="shrink-0" />;
+    return webIcons?.length
+      ? <PageIcon key={webIcons.join('\n')} icons={webIcons} privatePage={privatePage} />
+      : <WebIcon />;
   }
 
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';

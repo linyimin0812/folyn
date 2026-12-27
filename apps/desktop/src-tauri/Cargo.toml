@@ -133,6 +133,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tempfile = "3"
 cocoa = "0.25"
 objc = "0.2"
 # Voice input (PR2): objc2/block2 for SFSpeechRecognizer FFI. cpal /

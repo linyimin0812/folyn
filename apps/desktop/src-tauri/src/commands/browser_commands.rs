@@ -6,6 +6,19 @@ pub struct ChromeCookieSyncResult {
     pub imported: usize,
     pub applied: usize,
     pub skipped: usize,
+    pub unchanged: usize,
+}
+
+pub(super) fn page_url(raw: &str) -> Result<tauri::Url, String> {
+    let url = tauri::Url::parse(raw).map_err(|_| "Invalid URL")?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || matches!(url.host_str(), Some("tauri.localhost" | "asset.localhost"))
+    {
+        return Err("Only HTTP(S) pages without credentials are supported".into());
+    }
+    Ok(url)
 }
 
 /// Navigate an embedded webview to a new URL (address-bar navigation).
@@ -15,23 +28,64 @@ pub async fn load_url_webview(
     label: String,
     url: String,
 ) -> Result<(), String> {
+    if !label.starts_with("wv-") {
+        return Err("Expected a browser tab".into());
+    }
+    let parsed = page_url(&url)?;
     let wv = app
         .get_webview(&label)
         .ok_or_else(|| "webview not found".to_string())?;
-    let parsed = tauri::Url::parse(&url).map_err(|e| format!("invalid url: {e}"))?;
     wv.navigate(parsed)
         .map_err(|e| format!("failed to load url: {e}"))
 }
 
-/// Re-import Chrome's cookies and overwrite the cookie store of `label` with
-/// them. The caller reloads the page afterwards.
+/// A focused WKWebView consumes key events before the host document receives
+/// them. Install accelerators only while a regular native page is visible.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn set_browser_menu(
+    webview: tauri::Webview,
+    labels: Option<[String; 5]>,
+) -> Result<(), String> {
+    use tauri::menu::{MenuItem, Submenu};
+    if webview.label() != "main" {
+        return Err("Expected the main webview".into());
+    }
+    let app = webview.app_handle();
+    let Some(menu) = app.menu() else { return Ok(()) };
+    if let Some(old) = menu.get("browser-menu") {
+        menu.remove(&old).map_err(|e| e.to_string())?;
+    }
+    let Some([title, new, reopen, history, downloads]) = labels else { return Ok(()) };
+    let browser = Submenu::with_id(app, "browser-menu", title, true).map_err(|e| e.to_string())?;
+    for (id, text, key) in [
+        ("browser-new", new, "Cmd+T"),
+        ("browser-reopen", reopen, "Cmd+Shift+T"),
+        ("browser-history", history, "Cmd+Y"),
+        ("browser-downloads", downloads, "Cmd+Alt+L"),
+    ] {
+        let item = MenuItem::with_id(app, id, text, true, Some(key)).map_err(|e| e.to_string())?;
+        browser.append(&item).map_err(|e| e.to_string())?;
+    }
+    menu.append(&browser).map_err(|e| e.to_string())
+}
+
+/// Re-import Chrome's cookies into the regular cookie store used by `label`.
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub async fn sync_chrome_cookies(
-    app: tauri::AppHandle,
+    webview: tauri::Webview,
     label: String,
 ) -> Result<ChromeCookieSyncResult, String> {
-    chrome_cookies::sync_now(app, label).await
+    super::chrome_bookmarks::require_app_view(&webview)?;
+    if !label.starts_with("wv-") || label.starts_with("wv-agent-") {
+        return Err("Expected a regular browser tab".into());
+    }
+    let tab = webview
+        .app_handle()
+        .get_webview(&label)
+        .ok_or("Browser tab is unavailable")?;
+    chrome_cookies::sync_now(tab, None).await
 }
 
 /// Chrome cookie decryption is only implemented for macOS's Keychain-backed
@@ -46,9 +100,21 @@ pub async fn sync_chrome_cookies(
 }
 
 #[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn import_chrome_profile_cookies(
+    webview: tauri::Webview,
+    profile_id: String,
+) -> Result<ChromeCookieSyncResult, String> {
+    super::chrome_bookmarks::require_app_view(&webview)?;
+    // The workspace and ordinary tabs use the same default WKWebsiteDataStore.
+    chrome_cookies::sync_now(webview, Some(profile_id)).await
+}
+
+#[cfg(target_os = "macos")]
 mod chrome_cookies {
     use std::collections::HashMap;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::sync::{LazyLock, Mutex};
 
@@ -60,8 +126,8 @@ mod chrome_cookies {
     use rusqlite::{Connection, OpenFlags};
     use sha1::Sha1;
     use sha2::{Digest, Sha256};
-    use tauri::Manager;
 
+    use super::super::chrome_bookmarks::{chrome_data_dir, profile_cookie_database};
     use super::ChromeCookieSyncResult;
 
     /// Keychain item Chrome uses to protect its cookie/password stores.
@@ -195,35 +261,28 @@ mod chrome_cookies {
         }
     }
 
-    /// Profile directories that contain a Cookies DB. `Default` comes first so
+    /// Profile databases for the existing toolbar sync. `Default` comes first so
     /// duplicate cookies across profiles prefer the default profile.
-    fn chrome_profile_dirs() -> Vec<PathBuf> {
-        let Some(home) = dirs::home_dir() else {
-            return Vec::new();
-        };
-        let base = home.join("Library/Application Support/Google/Chrome");
-        let mut dirs = Vec::new();
-        let default = base.join("Default");
-        if default.join("Cookies").is_file() {
-            dirs.push(default);
-        }
-        let mut others = Vec::new();
-        if let Ok(entries) = fs::read_dir(&base) {
+    fn toolbar_databases(root: &Path) -> Vec<PathBuf> {
+        let mut profiles = vec!["Default".to_owned()];
+        if let Ok(entries) = fs::read_dir(root) {
             for entry in entries.flatten() {
-                let path = entry.path();
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name.starts_with("Profile ") && path.join("Cookies").is_file() {
-                    others.push(path);
+                if let Ok(id) = entry.file_name().into_string() {
+                    if id.starts_with("Profile ") {
+                        profiles.push(id);
+                    }
                 }
             }
         }
-        others.sort();
-        dirs.extend(others);
-        dirs
+        profiles.sort();
+        profiles
+            .iter()
+            .filter_map(|id| profile_cookie_database(root, id).ok())
+            .collect()
     }
 
     /// Copy a Chromium SQLite DB plus its sidecars into a per-profile scratch
-    /// dir so we read a consistent snapshot even while Chrome holds the file.
+    /// directory so opening the copy cannot modify Chrome's files.
     fn copy_db_snapshot(src: &Path, scratch: &Path) -> Result<PathBuf, String> {
         fs::create_dir_all(scratch).map_err(|e| format!("cannot create scratch dir: {e}"))?;
         let file_name = src
@@ -235,35 +294,37 @@ mod chrome_cookies {
         fs::copy(src, &dst).map_err(|e| format!("cannot copy {}: {e}", src.display()))?;
         for suffix in ["-wal", "-shm", "-journal"] {
             let side = PathBuf::from(format!("{}{suffix}", src.display()));
-            if side.is_file() {
-                let _ = fs::copy(&side, scratch.join(format!("{file_name}{suffix}")));
+            if fs::symlink_metadata(&side).is_ok_and(|metadata| metadata.is_file()) {
+                fs::copy(&side, scratch.join(format!("{file_name}{suffix}")))
+                    .map_err(|e| format!("cannot copy SQLite sidecar: {e}"))?;
             }
         }
         Ok(dst)
     }
 
-    fn import_chrome_cookies(force_key_retry: bool) -> Result<ChromeCookieImport, String> {
-        let profile_dirs = chrome_profile_dirs();
-        if profile_dirs.is_empty() {
+    fn import_chrome_cookies(databases: &[PathBuf]) -> Result<ChromeCookieImport, String> {
+        if databases.is_empty() {
             return Err(
                 "Chrome cookie database not found (no Chrome profile has a Cookies file)"
                     .to_string(),
             );
         }
-        let key = chrome_key(force_key_retry)?;
+        let key = chrome_key(true)?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        let scratch = std::env::temp_dir().join(format!("folyn-chrome-cookies-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&scratch);
+        let scratch = tempfile::Builder::new()
+            .prefix("folyn-chrome-cookies-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .map_err(|e| format!("cannot create scratch dir: {e}"))?;
 
         let mut unique: HashMap<(String, String, String), ImportedCookie> = HashMap::new();
         let mut skipped = 0usize;
         let mut readable = 0usize;
         let mut last_err: Option<String> = None;
 
-        for (index, dir) in profile_dirs.iter().enumerate() {
-            let db = dir.join("Cookies");
-            let profile_scratch = scratch.join(index.to_string());
-            let snapshot = match copy_db_snapshot(&db, &profile_scratch) {
+        for (index, db) in databases.iter().enumerate() {
+            let profile_scratch = scratch.path().join(index.to_string());
+            let snapshot = match copy_db_snapshot(db, &profile_scratch) {
                 Ok(path) => path,
                 Err(e) => {
                     last_err = Some(e);
@@ -384,8 +445,6 @@ mod chrome_cookies {
             }
         }
 
-        let _ = fs::remove_dir_all(&scratch);
-
         if unique.is_empty() {
             if let Some(err) = last_err {
                 return Err(err);
@@ -436,20 +495,13 @@ mod chrome_cookies {
             .any(|c| c.is_whitespace() || c == '/' || c == ':')
     }
 
-    /// Push imported cookies into a webview's (shared) data store. With
-    /// `overwrite == false` only missing or expired cookies are written.
-    fn apply_to_label(
-        app: &tauri::AppHandle,
-        label: &str,
+    /// Push imported cookies into the regular webview data store.
+    fn apply_to_webview(
+        webview: &tauri::Webview,
         cookies: &[ImportedCookie],
-        overwrite: bool,
-    ) -> Result<usize, String> {
-        let wv = app
-            .get_webview(label)
-            .ok_or_else(|| format!("Webview '{label}' not found"))?;
-        let mut existing: HashMap<(String, String, String), (String, Option<i64>)> =
-            HashMap::new();
-        if let Ok(stored) = wv.cookies() {
+    ) -> ChromeCookieSyncResult {
+        let mut existing: HashMap<(String, String, String), (String, Option<i64>)> = HashMap::new();
+        if let Ok(stored) = webview.cookies() {
             for cookie in stored {
                 existing.insert(
                     cookie_key(cookie.name(), cookie.domain(), cookie.path()),
@@ -462,54 +514,65 @@ mod chrome_cookies {
         }
 
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        let mut applied = 0usize;
+        let mut result = ChromeCookieSyncResult {
+            imported: cookies.len(),
+            applied: 0,
+            skipped: 0,
+            unchanged: 0,
+        };
         for cookie in cookies {
             if cookie.expires.is_some_and(|exp| exp <= now) || !is_settable(cookie) {
+                result.skipped += 1;
                 continue;
             }
             let key = cookie_key(&cookie.name, Some(&cookie.domain), Some(&cookie.path));
-            if let Some((value, expires)) = existing.get(&key) {
-                if !overwrite {
-                    let expired = expires.is_some_and(|exp| exp <= now);
-                    if !expired && !value.is_empty() {
-                        continue;
-                    }
-                } else if value == &cookie.value && *expires == cookie.expires {
-                    continue;
-                }
+            if existing.get(&key).is_some_and(|(value, expires)| {
+                value == &cookie.value && *expires == cookie.expires
+            }) {
+                result.unchanged += 1;
+                continue;
             }
-            let mut builder = tauri::webview::Cookie::build((
-                cookie.name.clone(),
-                cookie.value.clone(),
-            ))
-            .domain(cookie.domain.clone())
-            .path(cookie.path.clone())
-            .secure(cookie.secure)
-            .http_only(cookie.http_only);
+            let mut builder =
+                tauri::webview::Cookie::build((cookie.name.clone(), cookie.value.clone()))
+                    .domain(cookie.domain.clone())
+                    .path(cookie.path.clone())
+                    .secure(cookie.secure)
+                    .http_only(cookie.http_only);
             if let Some(exp) = cookie.expires {
                 if let Ok(dt) = time::OffsetDateTime::from_unix_timestamp(exp) {
                     builder = builder.expires(dt);
                 }
             }
-            if wv.set_cookie(builder.build()).is_ok() {
-                applied += 1;
+            if webview.set_cookie(builder.build()).is_ok() {
+                result.applied += 1;
+            } else {
+                result.skipped += 1;
             }
         }
-        Ok(applied)
+        result
     }
 
     pub(super) async fn sync_now(
-        app: tauri::AppHandle,
-        label: String,
+        webview: tauri::Webview,
+        profile_id: Option<String>,
     ) -> Result<ChromeCookieSyncResult, String> {
-        let imported = tauri::async_runtime::spawn_blocking(|| import_chrome_cookies(true))
-            .await
-            .map_err(|e| format!("Chrome cookie import task failed: {e}"))??;
-        let applied = apply_to_label(&app, &label, &imported.cookies, true)?;
-        Ok(ChromeCookieSyncResult {
-            imported: imported.cookies.len(),
-            applied,
-            skipped: imported.skipped,
+        static IMPORT_LOCK: Mutex<()> = Mutex::new(());
+        tauri::async_runtime::spawn_blocking(move || {
+            let _guard = IMPORT_LOCK
+                .lock()
+                .map_err(|_| "Chrome cookie import lock failed")?;
+            let root = chrome_data_dir().ok_or("Chrome profile directory is unavailable")?;
+            let databases = if let Some(id) = profile_id {
+                vec![profile_cookie_database(&root, &id)?]
+            } else {
+                toolbar_databases(&root)
+            };
+            let imported = import_chrome_cookies(&databases)?;
+            let mut result = apply_to_webview(&webview, &imported.cookies);
+            result.skipped += imported.skipped;
+            Ok(result)
         })
+        .await
+        .map_err(|e| format!("Chrome cookie import task failed: {e}"))?
     }
 }

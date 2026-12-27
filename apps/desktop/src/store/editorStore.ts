@@ -9,6 +9,8 @@ import { scheduleAutoSave } from './editorAutoSave';
 import { saveFile as saveFileIo } from '@/services/editorIoService';
 import { runAfterActiveEditorEdit } from '@/services/editorHandleRegistry';
 import { useEditorPrefsStore } from './editorPrefsStore';
+import { BROWSER_HOME_URL } from '@/utils/browserAddress';
+import { isHttpUrl } from '@/utils/urlUtils';
 import type { ActivityPanel } from '@/components/shell/ActivityBar';
 import type { ViewMode } from '@/components/file-types/types';
 export type { ViewMode };
@@ -42,6 +44,8 @@ export interface FileTab {
   content: string;
   isDirty: boolean;
   fileType: FileType;
+  /** Resolved icons for this document only. Never persisted with the session. */
+  webIcons?: string[];
   /** Which activity panel this tab belongs to */
   activity: ActivityPanel;
   /** Pinned tabs (refactor spec Phase 6.2): rendered as a stable leading
@@ -83,6 +87,14 @@ export function detectActivity(_filePath: string, _fileType: FileType): Activity
   return 'files';
 }
 
+type ClosedWebTab = Pick<FileTab, 'path' | 'name'>;
+
+function rememberClosedWebTabs(previous: ClosedWebTab[], closed: FileTab[]): ClosedWebTab[] {
+  const pages = closed.filter(t => t.fileType === 'web' && t.id.startsWith('web:'))
+    .map(({ path, name }) => ({ path, name }));
+  return pages.length ? [...previous, ...pages].slice(-25) : previous;
+}
+
 interface EditorState {
   /** Currently active view mode */
   viewMode: ViewMode;
@@ -90,6 +102,8 @@ interface EditorState {
   activePanel: ActivityPanel;
   /** List of open file tabs */
   tabs: FileTab[];
+  closedWebTabs: ClosedWebTab[];
+  reopenWebTab: () => void;
   /** ID of the currently active tab */
   activeTabId: string | null;
   /** Last active tab per activity panel. Switching panels clears activeTabId
@@ -121,6 +135,7 @@ interface EditorState {
 
   /** Open a web URL in a new tab */
   openWebTab: (url: string, title?: string) => void;
+  setWebTabUrl: (tabId: string, url: string) => void;
   /** Rewrite open tab paths after a directory rename (e.g. legacy prefix → managed prefix) */
   rewriteTabPrefixes: (mapping: { from: string; to: string }[]) => void;
 }
@@ -130,6 +145,7 @@ export const useEditorStore = create<EditorState>()(
       viewMode: 'split',
       activePanel: 'files' as ActivityPanel,
       tabs: [],
+      closedWebTabs: [],
       activeTabId: null,
       lastActiveTabByPanel: {},
       isFileLoading: false,
@@ -236,6 +252,7 @@ export const useEditorStore = create<EditorState>()(
           }
           return {
             tabs: newTabs,
+            closedWebTabs: rememberClosedWebTabs(state.closedWebTabs, closedTab ? [closedTab] : []),
             activeTabId: newActiveId,
             viewMode: newViewMode,
             mruOrder: state.mruOrder.filter((id) => id !== tabId),
@@ -259,6 +276,7 @@ export const useEditorStore = create<EditorState>()(
           const keptIds = new Set(kept.map((t) => t.id));
           return {
             tabs: kept,
+            closedWebTabs: rememberClosedWebTabs(state.closedWebTabs, state.tabs.filter(t => !keptIds.has(t.id))),
             mruOrder: state.mruOrder.filter((id) => keptIds.has(id)),
             activeTabId: keptIds.has(state.activeTabId ?? '') ? state.activeTabId : keepTabId,
           };
@@ -335,12 +353,16 @@ export const useEditorStore = create<EditorState>()(
         })),
 
       openWebTab: (url, title) => runAfterActiveEditorEdit(get().activeTabId, () => {
-        const tabId = `web:${url}`;
-        const existing = get().tabs.find((t) => t.id === tabId);
+        const blank = url === BROWSER_HOME_URL;
+        const destination = isHttpUrl(url) ? new URL(url).href : url;
+        const existing = !blank && get().tabs.find((t) =>
+          t.fileType === 'web' && t.id.startsWith('web:') && (t.path === url || t.path === destination));
         if (existing) {
           set({ activeTabId: existing.id, mruOrder: [existing.id, ...get().mruOrder.filter((id) => id !== existing.id)] });
           return;
         }
+        const tabId = blank || get().tabs.some(t => t.id === `web:${url}`)
+          ? `web:${crypto.randomUUID()}` : `web:${url}`;
         const displayName = title || (() => { try { return new URL(url).hostname; } catch { return url; } })();
         const newTab: FileTab = {
           id: tabId,
@@ -352,11 +374,35 @@ export const useEditorStore = create<EditorState>()(
           activity: 'files',
         };
         get().addTab(newTab);
+        if (blank) set({ activePanel: 'files' });
         // Persist web tabs so they reappear in the open-files tab bar on the
         // next launch (same path as file tabs).
         const vaultId = useVaultStore.getState().activeVaultId;
         if (vaultId) persistOpenTabs(vaultId, get().tabs, newTab.id);
       }),
+
+      reopenWebTab: () => runAfterActiveEditorEdit(get().activeTabId, () => {
+        const { closedWebTabs } = get();
+        const page = closedWebTabs.at(-1);
+        if (!page) return;
+        const id = `web:${crypto.randomUUID()}`;
+        set({ closedWebTabs: closedWebTabs.slice(0, -1), activePanel: 'files' });
+        get().addTab({ ...page, id, content: '', isDirty: false, fileType: 'web', activity: 'files' });
+        const vaultId = useVaultStore.getState().activeVaultId;
+        if (vaultId) persistOpenTabs(vaultId, get().tabs, id);
+      }),
+
+      setWebTabUrl: (tabId, url) => {
+        const tab = get().tabs.find(t => t.id === tabId);
+        if (!tab || tab.fileType !== 'web' || !tab.id.startsWith('web:') || tab.path === url || !isHttpUrl(url)) return;
+        const page = new URL(url);
+        if (page.username || page.password) return;
+        const name = isHttpUrl(tab.path) && new URL(tab.path).host === page.host
+          ? tab.name : page.host;
+        set(state => ({ tabs: state.tabs.map(t => t.id === tabId ? { ...t, path: url, name, webIcons: undefined } : t) }));
+        const vaultId = useVaultStore.getState().activeVaultId;
+        if (vaultId) persistOpenTabs(vaultId, get().tabs, get().activeTabId);
+      },
 
       rewriteTabPrefixes: (mapping) => {
         if (mapping.length === 0) return;

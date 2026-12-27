@@ -23,7 +23,10 @@ import { resolveSendOptions, isRigMode } from './inputModes';
 import { saveBlobs, buildReadInstructions, buildRigPrompt, blobToRigImage } from '@/components/chat';
 import type { SavedAttachment } from '@/components/chat';
 import { runRigChat, type RigChatImage } from '@/services/rigChat';
-import { Trash2 } from 'lucide-react';
+import { Globe, Hand, Trash2 } from 'lucide-react';
+import { startBrowserTurn, supportsAgentBrowser } from '@/services/agentBrowser';
+import { endBrowserTurn, useBrowserTurn } from '@/store/browserTurnStore';
+import { isMainWindow } from '@/services/windowSessionService';
 
 function defaultSaveName(msg: CliMessage): string {
   const ts = msg.timestamp ? new Date(msg.timestamp) : new Date();
@@ -156,6 +159,12 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
   const fileTree = useVaultStore((s) => s.fileTree);
   const allFiles = useMemo(() => flattenFileTree(fileTree), [fileTree]);
   const activeVaultId = useVaultStore((s) => s.activeVaultId);
+  const [browserEnabled, setBrowserEnabled] = useState(false);
+  const browserTurn = useBrowserTurn((s) => s.turn);
+  const canUseBrowser = supportsAgentBrowser(currentMode, cliAdapter) && isTauri() && isMainWindow();
+  useEffect(() => {
+    setBrowserEnabled(false);
+  }, [currentMode, cliAdapter, activeSessionId, activeVaultId]);
   const currentVault = useVaultStore((s) => s.currentVault);
 
   // ponytail: path-exists cache is keyed by raw path string, but existence
@@ -375,6 +384,8 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
 
   const handleSend = async (userText: string, currentAttachments: PendingAttachment[]) => {
     if ((!userText && currentAttachments.length === 0) || isStreaming) return;
+    const useBrowser = browserEnabled && canUseBrowser;
+    setBrowserEnabled(false);
 
     let sessionId = activeSessionId;
     if (!sessionId) {
@@ -549,7 +560,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
           }
           break;
         case 'done':
-          // The send promise owns cleanup.
+          // The send promise owns cleanup, including browser revocation.
           break;
       }
     };
@@ -593,7 +604,21 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
         if (!isCurrent()) return;
         // 合并当前输入模式（ask/agent/…）的 permissionMode/systemPrompt 等到 send options。
         const sendOptions = resolveSendOptions(sendMode, { resumeSessionId });
-        await adapter.send(prompt, sendOptions);
+        if (useBrowser) {
+          if (!supportsAgentBrowser(sendMode, adapter.id) || adapter.id !== cliAdapter) {
+            throw new Error(t('browser:startFailed'));
+          }
+          const turn = await startBrowserTurn(sid, activeVaultId);
+          try {
+            if (!isCurrent()) return;
+            const instruction = 'For this turn use the folyn MCP browser tool to open and interact with the requested page in Folyn. If unavailable or taken over, stop browser work. Never substitute another browser.';
+            await adapter.send(`${instruction}\n\n${prompt}`, { ...sendOptions, browser: turn.browser });
+          } finally {
+            await turn.stop();
+          }
+        } else {
+          await adapter.send(prompt, sendOptions);
+        }
       }
     } catch (err) {
       if (isCurrent() && !errorAlreadyShown) {
@@ -621,6 +646,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
 
   const handleStop = async () => {
     if (!activeSessionId) return;
+    if (browserTurn?.sessionId === activeSessionId) void endBrowserTurn(browserTurn.label);
     setSessionStreaming(activeSessionId, false);
     await releaseAdapter(activeSessionId);
   };
@@ -749,6 +775,24 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
             onClick={openCliSettings}
           >
             {t('ai:cliPath.openSettings')}
+          </button>
+        </div>
+      )}
+
+      {canUseBrowser && !isStreaming && (
+        <label className="mx-3 flex items-center gap-2 py-1 text-xs text-t2 cursor-pointer">
+          <input type="checkbox" checked={browserEnabled} disabled={cliUnconfigured || !!browserTurn}
+            onChange={(event) => setBrowserEnabled(event.target.checked)} className="accent-acc" />
+          <Globe size={13} aria-hidden="true" />
+          {t('browser:allowTurn')}
+        </label>
+      )}
+      {browserTurn && browserTurn.sessionId === activeSessionId && (
+        <div className="mx-3 flex items-center justify-between gap-2 py-1 text-xs text-acc">
+          <span className="flex items-center gap-1.5"><Globe size={13} />{t('browser:turnActive')}</span>
+          <button type="button" disabled={browserTurn.stopping} onClick={() => void endBrowserTurn(browserTurn.label)}
+            className="flex items-center gap-1 px-2 py-1 rounded-md border border-brd bg-panel text-t1 hover:bg-hov">
+            <Hand size={13} />{t('browser:takeOver')}
           </button>
         </div>
       )}

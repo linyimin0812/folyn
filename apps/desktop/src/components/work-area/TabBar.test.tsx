@@ -69,6 +69,18 @@ describe('TabBar extension navigation', () => {
     };
   });
 
+  it('creates a separate blank browser tab for each plus click', () => {
+    useNavStore.getState().setCurrentPage('editor');
+    renderHistoryTabs();
+    const add = screen.getByRole('button', { name: '新建浏览器标签页' });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    const { tabs, activeTabId } = useEditorStore.getState();
+    expect(tabs.map(t => t.fileType)).toEqual(['web', 'web']);
+    expect(tabs[0].id).not.toBe(tabs[1].id);
+    expect(activeTabId).toBe(tabs[1].id);
+  });
+
   it('names the extension on Back and returns to it without closing the web tab', () => {
     openLinkByMode(url, 'Article');
     renderHistoryTabs();
@@ -114,6 +126,26 @@ describe('TabBar extension navigation', () => {
 });
 
 describe('TabBar tab list panel', () => {
+  it('shows the page icon in the strip and the list, with a globe after failed images', () => {
+    const url = 'https://example.org/';
+    const tabId = 'web:site';
+    const icon = url + 'logo.svg';
+    const fallback = url + 'favicon.ico';
+    const { container } = render(
+      <TabBar tabs={[tab(tabId, 'example.org', { fileType: 'web', path: url, webIcons: [icon, fallback] })]}
+        activeTabId={tabId} mruOrder={[]} onSelectTab={vi.fn()} onCloseTab={vi.fn()}
+        onCloseOthers={vi.fn()} onTogglePin={vi.fn()} />,
+    );
+    const strip = container.querySelector(`[data-tab-id="${tabId}"]`)!;
+    expect(strip.querySelector('img')?.src).toBe(icon);
+    expect(openPanel().querySelector('img')?.src).toBe(icon);
+    fireEvent.error(strip.querySelector('img')!);
+    expect(strip.querySelector('img')?.src).toBe(fallback);
+    fireEvent.error(strip.querySelector('img')!);
+    expect(strip.querySelector('img')).toBeNull();
+    expect(strip.querySelector('ellipse')).toBeTruthy();
+  });
+
   it('opens the in-editor panel from the dropdown icon', () => {
     render(
       <TabBar

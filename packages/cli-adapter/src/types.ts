@@ -131,6 +131,8 @@ export interface CliAgentDefinition {
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions';
 
 export interface CliSendOptions {
+  /** Ephemeral MCP credentials, valid for this invocation only. */
+  browser?: { endpoint: string; token: string };
   resumeSessionId?: string;
   /** Run with a named agent (`--agent <name>`). Requires `agents` to inline the
    * agent definition when the agent is not already discoverable on disk. */

@@ -16,7 +16,7 @@ Use the built-in catalog for settings, session selection, capabilities and launc
 
 ## Signatures
 
-- `listAdapters()` returns catalog metadata, including `id`, `executable` and `sidecar`. Use `isAdapterId(id)` when reading strings from persistence.
+- `listAdapters()` returns catalog metadata, including `id`, `executable`, `sidecar` and `browser`. Use `isAdapterId(id)` when reading strings from persistence.
 - `buildAdapterDetectCommand(ids, platform)` and `detectedExecutables(ids, stdout, platform)` probe a group in one shell.
 - `getAdapterForSession(sessionId, id)` and `releaseAdapter(sessionId)` own desktop instances.
 - `start({ cliPath, workingDir })` sets configuration. `send(prompt, options)` owns one turn. `stop()` revokes the current run.
@@ -25,7 +25,7 @@ Use the built-in catalog for settings, session selection, capabilities and launc
 
 - Settings hold a default `cliAdapter` and per-ID `cliPaths`. Explicit selection or first send binds the session. Store the CLI id on assistant messages. Only resume a `cliSessionId` that belongs to the selected adapter. Direct model chat never acquires a CLI.
 - Release the process on stop, context reset, deletion and vault switch. Ignore late results. Slash discovery uses a separate unspawned instance.
-- Use the configured executable as one argument. Only built-in executable names enter discovery commands.
+- Use the configured executable as one argument. Only built-in executable names enter discovery commands. Use `FOLYN_BROWSER_TOKEN` only in the child environment of an authorized browser turn.
 - Install listeners before spawning. Frame stdout on LF and parse any remainder on exit. One-shot adapters emit one terminal event per run. Pi registers its pending turn before writing and can reuse its child after settlement.
 
 ## Validation and errors
@@ -46,7 +46,7 @@ Use the built-in catalog for settings, session selection, capabilities and launc
 
 ## Required tests
 
-Exercise `process.test.ts`, `probes.test.ts`, provider fixtures, `CliSettings.test.tsx` and `AiPanel.cli.test.tsx`. Check exit races, partial data, cancellation, path selection and thread ownership.
+Exercise `process.test.ts`, `probes.test.ts`, provider fixtures, `CliSettings.test.tsx` and `AiPanel.cli.test.tsx`. Check exit races, partial data, cancellation, credential isolation and path selection.
 
 ## Common mistakes
 
