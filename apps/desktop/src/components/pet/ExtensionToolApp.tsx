@@ -98,6 +98,7 @@ import { PERSIST_KEYS_TRANSLATION, useTranslationStore } from '@/store/translati
 import { isTauri } from '@/utils/platform';
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
 import { useTheme } from '@/hooks/useTheme';
+import { useProviderMirror } from '@/hooks/useProviderMirror';
 import { extensionAssetUrl } from '@/services/extension-host/extensionUrl';
 import { TranslationToolHost } from '@/components/translation/TranslationToolHost';
 import { InboxToolHost } from './InboxToolHost';
@@ -173,6 +174,19 @@ export function ExtensionToolApp() {
   // the sandboxed extension iframe. See the header comment for why this must
   // not live in the builtin hosts.
   useTheme();
+
+  // ── Cross-window provider config sync ──
+  // Provider config (`~/.folyn/providers/`) is loaded by the MAIN window and
+  // is NOT part of any persisted settings slice, so `hydrateAllStores` below
+  // cannot restore `aiConfigStore.providerSettings` / `customerProviders` in
+  // this realm — they would stay empty. Everything that enumerates models
+  // reads them: the builtin translation panel's PairSelector AND the host
+  // `ai.pairs()` capability that trusted extension pages call. Without this
+  // mirror the full-page extension popup (数据库) reports
+  // 「尚未配置可用模型」 even though the main window has providers working.
+  // Owned by the SHELL (like `useTheme` and the settings sync) so all three
+  // branches share one mirror — the page branch mounts no builtin host.
+  useProviderMirror();
 
   // ── Cross-window settings sync ──
   // This window is a separate JS realm with its own store instances, so

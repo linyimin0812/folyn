@@ -5,6 +5,9 @@ import { listen, emit, __internals as eventInternals } from '@tauri-apps/api/eve
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
 import { useTranslationStore } from '@/store/translationStore';
 import { useAppearanceStore } from '@/store/appearanceStore';
+import { useAiConfigStore } from '@/store/aiConfigStore';
+import { useModelRegistryStore } from '@/store/modelRegistryStore';
+import { __resetProviderSnapshotForTesting } from '@/services/extension-host/providerSnapshot';
 import { useTheme } from '@/hooks/useTheme';
 
 const closeNativeWindow = vi.hoisted(() => vi.fn(async () => {}));
@@ -101,6 +104,13 @@ beforeEach(() => {
   // below are meaningful.
   useAppearanceStore.setState({ theme: 'light' });
   document.documentElement.dataset.theme = 'light';
+  // The provider mirror writes into this realm's ai stores; reset them so a
+  // snapshot from one test cannot satisfy another.
+  useAiConfigStore.setState({ providerSettings: {}, customerProviders: {}, extensionPair: null });
+  useModelRegistryStore.setState({ modelsByProvider: {} });
+  // The mirror registers once per REALM (module state); reset it so each test
+  // gets a fresh registration, matching a freshly-opened popup webview.
+  __resetProviderSnapshotForTesting();
   vi.mocked(hydrateAllStores).mockClear();
   vi.mocked(markSettingsHydrated).mockClear();
   vi.mocked(useTheme).mockClear();
@@ -138,6 +148,101 @@ describe('ExtensionToolApp', () => {
       title: 'Carousel',
     });
   }
+
+  // ── Provider config mirror (full-page extension popup) ──
+  // Provider config is loaded by the MAIN window from ~/.folyn/providers/ and
+  // is not part of any persisted settings slice, so `hydrateAllStores` cannot
+  // restore it here. Without the shell-owned mirror, this realm's
+  // `aiConfigStore.providerSettings` stays empty and the host `ai.pairs()`
+  // capability returns [] — the 数据库 page then reports 「尚未配置可用模型」
+  // while the main window has providers working.
+  async function pushProviderSnapshot(payload: Record<string, unknown>) {
+    await waitFor(() =>
+      expect(eventInternals.getListeners('pet://providers-updated')).toBeDefined(),
+    );
+    const call = listen.mock.calls.find(
+      (c: unknown[]) => c[0] === 'pet://providers-updated',
+    );
+    const handler = call![1] as (e: { payload: Record<string, unknown> }) => void;
+    await act(async () => {
+      handler({ payload });
+    });
+  }
+
+  it('requests the provider snapshot after mounting', async () => {
+    seedThirdParty();
+    render(<ExtensionToolApp />);
+    // The main window's initial broadcast fires before this popup mounts, so
+    // the shell re-requests the current snapshot after registering.
+    await waitFor(() =>
+      expect(emit).toHaveBeenCalledWith('pet://providers-request', {}),
+    );
+  });
+
+  it('mirrors provider settings into this realm on the page branch', async () => {
+    // The page branch mounts no builtin host, so only a SHELL-owned mirror can
+    // feed it — this is the regression that made the database page report a
+    // missing model.
+    useAiConfigStore.setState({ providerSettings: {}, customerProviders: {} });
+    seedToolPayload({
+      kind: 'page',
+      extensionId: 'folyn-database',
+      pageId: 'ext:folyn-database.database',
+      title: '数据库',
+    });
+    const { container } = render(<ExtensionToolApp />);
+    expect(container.querySelector('.extension-page-host')).toBeTruthy();
+
+    const providerSettings = {
+      openai: {
+        id: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: 'sk-test',
+        selectedModelIds: ['gpt-4o'],
+        enabled: true,
+        extra: {},
+      },
+    };
+    const model = {
+      id: 'gpt-4o',
+      providerId: 'openai',
+      capabilities: [],
+      inputModalities: ['text'],
+    };
+    await pushProviderSnapshot({
+      providerSettings,
+      customerProviders: {},
+      modelsByProvider: { openai: [model] },
+      extensionPair: { provider: 'openai', model: 'gpt-4o' },
+    });
+
+    expect(useAiConfigStore.getState().providerSettings).toEqual(providerSettings);
+    expect(useAiConfigStore.getState().extensionPair).toEqual({
+      provider: 'openai',
+      model: 'gpt-4o',
+    });
+    expect(useModelRegistryStore.getState().modelsByProvider).toEqual({
+      openai: [model],
+    });
+  });
+
+  it('ignores an empty provider payload without clobbering the mirror', async () => {
+    const providerSettings = {
+      openai: {
+        id: 'openai',
+        baseUrl: '',
+        apiKey: 'sk-test',
+        selectedModelIds: ['gpt-4o'],
+        enabled: true,
+        extra: {},
+      },
+    };
+    useAiConfigStore.setState({ providerSettings });
+    seedThirdParty();
+    render(<ExtensionToolApp />);
+    await pushProviderSnapshot({});
+    expect(useAiConfigStore.getState().providerSettings).toEqual(providerSettings);
+  });
 
   // ── Theme + settings ownership (PRD 12-11 R12) ──
   // The popup's chrome styles resolve `var(--panel)` / `var(--brd)` from

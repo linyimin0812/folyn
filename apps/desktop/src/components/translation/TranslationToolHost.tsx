@@ -18,9 +18,9 @@
  *  - `installExternalLinkInterceptor` — same realm argument for external
  *    links in the markdown-rendered translation result;
  *  - `useTheme` — owned by the shell (ExtensionToolApp), not here;
- *  - providers mirror — `pet://providers-updated` listen +
- *    `pet://providers-request` emit (the model selector + `extensionPair`
- *    need providerSettings + modelsByProvider from ~/.folyn/providers/);
+ *  - providers mirror — owned by the shell (ExtensionToolApp's
+ *    `useProviderMirror`), NOT here; it must also feed the third-party
+ *    iframe and full-page extension branches, which mount no builtin host;
  *  - settings hydration — `pet://settings-updated` listen →
  *    `hydrateAllStores` + `markSettingsHydrated`, plus a `pet://settings-request`
  *    emit on mount (the main window's usePetHostBridge answers with the current
@@ -44,17 +44,10 @@
 import { useEffect } from 'react';
 import { isTauri } from '@/utils/platform';
 import { hydrateAllStores, markSettingsHydrated } from '@/store/settingsPersistence';
-import { useAiConfigStore } from '@/store/aiConfigStore';
-import { useModelRegistryStore } from '@/store/modelRegistryStore';
 import { useDisableAutoCapitalize } from '@/hooks/useDisableAutoCapitalize';
 import { installExternalLinkInterceptor } from '@/services/externalLinks';
 import { TranslationPanel } from '@/components/translation/TranslationPanel';
 import type { Locale } from '@/i18n';
-import type {
-  CustomProviderDef,
-  ProviderSettings,
-} from '@/services/providers/providerConfigStorage';
-import type { Model } from '@/services/modelRegistry/types';
 
 export function TranslationToolHost() {
   // The popup is a separate Tauri window (separate JS realm) — the main
@@ -72,76 +65,11 @@ export function TranslationToolHost() {
   // and iframe branches (PRD 12-11 R12). A second call would inject a second
   // code-theme `<style>` for the same document.
 
-  // ── Provider config sync ──
-  // The TranslationPanel model selector (PairSelector) reads
-  // `aiConfigStore.providerSettings` + `customerProviders` +
-  // `modelRegistryStore.modelsByProvider`, which live in
-  // ~/.folyn/providers/ and are loaded by the MAIN window. The main window
-  // broadcasts them on `pet://providers-updated` (startProvidersBroadcast in
-  // App.tsx); without this the popup would show "configure a model" even
-  // though providers are configured, and translation would fail with the
-  // noPair error. Mirrors the pet-panel listener.
-  //
-  // Request-response: the main window's initial emit fires at App.tsx mount
-  // time, BEFORE this popup's webview mounts (the popup opens on user
-  // action, long after startup). If the provider config is already loaded
-  // and stable, no aiConfigStore change fires to push it again — so we emit
-  // `pet://providers-request` after registering, and the main window
-  // re-emits the current snapshot.
-  //
-  // Unmount race: unlike PetPanelApp (which never unmounts), this host
-  // unmounts whenever the tool payload switches to a third-party tool — if
-  // that lands before the awaited `listen()` resolves, the unlisten closure
-  // would be lost and the listener would leak. The `disposed` flag
-  // (ExtensionToolApp's blur-listener pattern) un-registers immediately in
-  // that window instead; the other two listener effects below share it.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    (async () => {
-      try {
-        const { listen, emit } = await import('@tauri-apps/api/event');
-        const un = await listen<{
-          providerSettings?: Record<string, ProviderSettings>;
-          customerProviders?: Record<string, CustomProviderDef>;
-          modelsByProvider?: Record<string, Model[]>;
-          extensionPair?: { provider: string; model: string } | null;
-        }>('pet://providers-updated', (event) => {
-          const p = event.payload ?? {};
-          if (p.providerSettings) {
-            useAiConfigStore.setState({
-              providerSettings: p.providerSettings,
-            });
-          }
-          if (p.customerProviders) {
-            useAiConfigStore.setState({
-              customerProviders: p.customerProviders,
-            });
-          }
-          if (p.modelsByProvider) {
-            useModelRegistryStore.setState({
-              modelsByProvider: p.modelsByProvider,
-            });
-          }
-          if (p.extensionPair !== undefined) {
-            useAiConfigStore.setState({ extensionPair: p.extensionPair });
-          }
-        });
-        if (disposed) un();
-        else unlisten = un;
-        // Request the current snapshot (the initial emit was missed) —
-        // skip it if the host already unmounted.
-        if (!disposed) await emit('pet://providers-request', {});
-      } catch (err) {
-        console.warn('[translation-tool] providers-updated listener failed:', err);
-      }
-    })();
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
+  // NOTE: the provider-config mirror (`pet://providers-updated` listen +
+  // `pet://providers-request`) is NOT started here — ExtensionToolApp (the
+  // shell of this window) owns `useProviderMirror()` for every branch, the
+  // same way it owns `useTheme()` and the settings sync (PRD 12-11 R12). A
+  // second registration here would double-mirror the same snapshot.
 
   // ── Cross-window settings hydration ──
   // The popup holds its own store instances (separate JS realm); without

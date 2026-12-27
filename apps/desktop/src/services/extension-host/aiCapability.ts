@@ -23,6 +23,7 @@ import type {
 } from '@folyn/extension-host';
 import type { CliStreamEvent } from '@folyn/cli-adapter';
 import { runRigChat } from '@/services/rigChat';
+import { ensureProviderConfig } from './providerSnapshot';
 
 function assertChatPermission(manifest: ExtensionManifest): void {
   if (!manifest.permissions?.ai?.chat) {
@@ -152,6 +153,14 @@ export function buildExtensionAi(manifest: ExtensionManifest): ExtensionAiCapabi
 
     async pairs(): Promise<ExtensionAiPair[]> {
       assertChatPermission(manifest);
+      // A full-page extension popup (the database page) calls this as soon as
+      // its AI panel opens. Provider config lives in ~/.folyn/providers/ and is
+      // loaded only by the MAIN window, so in a secondary realm the stores this
+      // enumeration reads can still be empty on the first call — which would
+      // report "no models configured" while the main window works. Wait for
+      // the cross-realm mirror (a no-op in the main window). Bounded and
+      // non-throwing: on timeout we report what the realm actually has.
+      await ensureProviderConfig();
       const [
         { useAiConfigStore },
         { allProviders, providerDisplayName },
