@@ -21,7 +21,7 @@ import { CollaborationBar } from './CollaborationBar';
 import type { PendingAttachment } from './ChatInput';
 import { SaveMessageDialog } from './SaveMessageDialog';
 import { useEnabledPairs } from './PairSelector';
-import { resolveSendOptions, isRigMode } from './inputModes';
+import { isRigMode } from './inputModes';
 import { saveBlobs, buildReadInstructions, buildRigPrompt, blobToRigImage } from '@/components/chat';
 import type { SavedAttachment } from '@/components/chat';
 import { runRigChat, type RigChatImage } from '@/services/rigChat';

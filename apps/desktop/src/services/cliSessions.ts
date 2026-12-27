@@ -3,7 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import i18n from '@/i18n';
 import { findAgent } from './agentCatalog';
 import { useAiConfigStore } from '@/store/aiConfigStore';
-import { AcpAdapter, createAdapter, isAdapterId, supportsCollab, type CliAdapter } from '@folyn/cli-adapter';
+import { AcpAdapter, createAdapter, supportsCollab, type CliAdapter } from '@folyn/cli-adapter';
 
 // One protocol connection per participant. Native thread ids belong to the store.
 const adapters = new Map<string, CliAdapter>();
