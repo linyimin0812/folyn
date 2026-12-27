@@ -42,7 +42,7 @@
       "system": "システムに従う"
     },
     "fontSize": {
-      "label": "UIフォントサイズ",
+      "label": "UI と本文のフォントサイズ",
       "presets": {
         "compact": "コンパクト",
         "default": "標準",
@@ -51,8 +51,8 @@
       "custom": "カスタムサイズ（px）"
     },
     "fontFamily": {
-      "label": "UIフォント",
-      "description": "インターフェースに使用するフォント。中国語文字はシステムフォントにフォールバックします。",
+      "label": "UI と本文のフォント",
+      "description": "インターフェースと Markdown の閲覧に使用するフォント。中国語文字はシステムフォントにフォールバックします。",
       "system": "システム標準",
       "options": {
         "notoSansSC": "Noto Sans SC",
@@ -687,13 +687,13 @@
     },
     "icon": {
       "title": "アイコン",
-      "desc": "組み込みのFolynアイコンを使用、またはカスタム画像をアップロード",
+      "desc": "組み込みのFolynアイコンを使用、またはカスタム画像・HTML・Reactコンポーネントをアップロード",
       "builtin": "組み込み",
       "custom": "カスタム",
       "uploading": "アップロード中…",
       "upload": "アイコンをアップロード…",
       "reset": "デフォルトに戻す",
-      "hint": "png / jpg / webp / svg対応、10MB以下",
+      "hint": "png / jpg / webp / svg / gif、HTML、TSX / JSXコンポーネント対応、10MB以下",
       "alt": "カスタムアイコン",
       "select": "このアイコンを選択",
       "delete": "このアイコンを削除",
@@ -701,7 +701,7 @@
     },
     "errors": {
       "desktopOnly": "デスクトップ機能。Tauri環境で使用してください",
-      "unsupportedFormat": "png / jpg / webp / svg形式のみサポート",
+      "unsupportedFormat": "png / jpg / webp / svg / gif、HTML、TSX / JSX形式のみサポート",
       "fileTooLarge": "ファイルは10MB以下である必要があります（現在{{kb}} KB）",
       "uploadFailed": "アップロード失敗",
       "resetFailed": "リセット失敗"

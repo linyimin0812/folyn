@@ -42,7 +42,7 @@
       "system": "Follow system"
     },
     "fontSize": {
-      "label": "UI font size",
+      "label": "Interface and reading font size",
       "presets": {
         "compact": "Compact",
         "default": "Default",
@@ -51,8 +51,8 @@
       "custom": "Custom size (px)"
     },
     "fontFamily": {
-      "label": "UI font",
-      "description": "Font used for the interface. Chinese characters fall back to the system font.",
+      "label": "Interface and reading font",
+      "description": "Font used for the interface and Markdown reading. Chinese characters fall back to the system font.",
       "system": "System default",
       "options": {
         "notoSansSC": "Noto Sans SC",
@@ -687,13 +687,13 @@
     },
     "icon": {
       "title": "Icon",
-      "desc": "Use the built-in Folyn icon, or upload a custom image",
+      "desc": "Use the built-in Folyn icon, or upload a custom image, HTML page, or React component",
       "builtin": "Built-in",
       "custom": "Custom",
       "uploading": "Uploading…",
       "upload": "Upload icon…",
       "reset": "Reset to default",
-      "hint": "Supports png / jpg / webp / svg, ≤ 10MB",
+      "hint": "Supports png / jpg / webp / svg / gif, HTML, and TSX / JSX components, ≤ 10MB",
       "alt": "Custom icon",
       "select": "Select this icon",
       "delete": "Delete this icon",
@@ -701,7 +701,7 @@
     },
     "errors": {
       "desktopOnly": "Desktop feature; please use in a Tauri environment",
-      "unsupportedFormat": "Only png / jpg / webp / svg formats are supported",
+      "unsupportedFormat": "Only png / jpg / webp / svg / gif, HTML, and TSX / JSX formats are supported",
       "fileTooLarge": "File must be ≤ 10MB (currently {{kb}} KB)",
       "uploadFailed": "Upload failed",
       "resetFailed": "Reset failed"

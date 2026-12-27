@@ -233,6 +233,9 @@ importers:
       remark-rehype:
         specifier: ^11.1.1
         version: 11.1.2
+      sucrase:
+        specifier: 3.35.1
+        version: 3.35.1
       unified:
         specifier: ^11.0.5
         version: 11.0.5

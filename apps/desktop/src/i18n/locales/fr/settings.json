@@ -42,7 +42,7 @@
       "system": "Suivre le système"
     },
     "fontSize": {
-      "label": "Taille de police UI",
+      "label": "Taille de police de l'interface et de lecture",
       "presets": {
         "compact": "Compact",
         "default": "Standard",
@@ -51,8 +51,8 @@
       "custom": "Taille personnalisée (px)"
     },
     "fontFamily": {
-      "label": "Police d'interface",
-      "description": "Police utilisée pour l'interface. Les caractères chinois utilisent la police système en repli.",
+      "label": "Police de l'interface et de lecture",
+      "description": "Police utilisée pour l'interface et la lecture Markdown. Les caractères chinois utilisent la police système en repli.",
       "system": "Système par défaut",
       "options": {
         "notoSansSC": "Noto Sans SC",
@@ -687,13 +687,13 @@
     },
     "icon": {
       "title": "Icône",
-      "desc": "Utiliser l'icône intégrée de Folyn, ou téléverser une image personnalisée",
+      "desc": "Utiliser l'icône intégrée de Folyn ou téléverser une image, une page HTML ou un composant React personnalisé",
       "builtin": "Intégré",
       "custom": "Personnalisé",
       "uploading": "Téléversement…",
       "upload": "Téléverser une icône…",
       "reset": "Réinitialiser",
-      "hint": "Prend png / jpg / webp / svg, ≤ 10 Mo",
+      "hint": "Prend en charge png / jpg / webp / svg / gif, HTML et les composants TSX / JSX, ≤ 10 Mo",
       "alt": "Icône personnalisée",
       "select": "Sélectionner cette icône",
       "delete": "Supprimer cette icône",
@@ -701,7 +701,7 @@
     },
     "errors": {
       "desktopOnly": "Fonction desktop ; utiliser dans un environnement Tauri",
-      "unsupportedFormat": "Seuls png / jpg / webp / svg sont pris en charge",
+      "unsupportedFormat": "Seuls les formats png / jpg / webp / svg / gif, HTML et TSX / JSX sont pris en charge",
       "fileTooLarge": "Fichier ≤ 10 Mo (actuellement {{kb}} Ko)",
       "uploadFailed": "Téléversement échoué",
       "resetFailed": "Réinitialisation échouée"

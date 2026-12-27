@@ -42,7 +42,7 @@
       "system": "Seguir sistema"
     },
     "fontSize": {
-      "label": "Tamaño de fuente de UI",
+      "label": "Tamaño de fuente de interfaz y lectura",
       "presets": {
         "compact": "Compacto",
         "default": "Estándar",
@@ -51,8 +51,8 @@
       "custom": "Tamaño personalizado (px)"
     },
     "fontFamily": {
-      "label": "Fuente de UI",
-      "description": "Fuente usada en la interfaz. Los caracteres chinos usan la fuente del sistema como respaldo.",
+      "label": "Fuente de interfaz y lectura",
+      "description": "Fuente usada en la interfaz y en la lectura de Markdown. Los caracteres chinos usan la fuente del sistema como respaldo.",
       "system": "Predeterminado del sistema",
       "options": {
         "notoSansSC": "Noto Sans SC",
@@ -687,13 +687,13 @@
     },
     "icon": {
       "title": "Icono",
-      "desc": "Usa el icono integrado de Folyn, o sube una imagen personalizada",
+      "desc": "Usa el icono integrado de Folyn o sube una imagen, página HTML o componente React personalizado",
       "builtin": "Integrado",
       "custom": "Personalizado",
       "uploading": "Subiendo…",
       "upload": "Subir icono…",
       "reset": "Restablecer",
-      "hint": "Soporta png / jpg / webp / svg, ≤ 10MB",
+      "hint": "Admite png / jpg / webp / svg / gif, HTML y componentes TSX / JSX, ≤ 10 MB",
       "alt": "Icono personalizado",
       "select": "Seleccionar este icono",
       "delete": "Eliminar este icono",
@@ -701,7 +701,7 @@
     },
     "errors": {
       "desktopOnly": "Función de escritorio; úsala en entorno Tauri",
-      "unsupportedFormat": "Solo se admiten formatos png / jpg / webp / svg",
+      "unsupportedFormat": "Solo se admiten formatos png / jpg / webp / svg / gif, HTML y TSX / JSX",
       "fileTooLarge": "El archivo debe ser ≤ 10MB (actualmente {{kb}} KB)",
       "uploadFailed": "Subida fallida",
       "resetFailed": "Restablecimiento fallido"

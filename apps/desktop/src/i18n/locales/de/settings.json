@@ -42,7 +42,7 @@
       "system": "System folgen"
     },
     "fontSize": {
-      "label": "UI-Schriftgröße",
+      "label": "Schriftgröße für Oberfläche und Lesen",
       "presets": {
         "compact": "Kompakt",
         "default": "Standard",
@@ -51,8 +51,8 @@
       "custom": "Eigene Größe (px)"
     },
     "fontFamily": {
-      "label": "UI-Schriftart",
-      "description": "Schriftart der Benutzeroberfläche. Chinesische Zeichen nutzen den Systemfont als Fallback.",
+      "label": "Schriftart für Oberfläche und Lesen",
+      "description": "Schriftart der Benutzeroberfläche und der Markdown-Leseansicht. Chinesische Zeichen nutzen den Systemfont als Fallback.",
       "system": "Systemstandard",
       "options": {
         "notoSansSC": "Noto Sans SC",
@@ -687,13 +687,13 @@
     },
     "icon": {
       "title": "Icon",
-      "desc": "Eingebautes Folyn-Icon verwenden oder eigenes Bild hochladen",
+      "desc": "Eingebautes Folyn-Icon verwenden oder eigenes Bild, HTML-Seite oder React-Komponente hochladen",
       "builtin": "Eingebaut",
       "custom": "Benutzerdefiniert",
       "uploading": "Lade hoch…",
       "upload": "Icon hochladen…",
       "reset": "Auf Standard zurücksetzen",
-      "hint": "Unterstützt png / jpg / webp / svg, ≤ 10MB",
+      "hint": "Unterstützt png / jpg / webp / svg / gif, HTML sowie TSX-/JSX-Komponenten, ≤ 10 MB",
       "alt": "Benutzerdefiniertes Icon",
       "select": "Dieses Icon auswählen",
       "delete": "Dieses Icon löschen",
@@ -701,7 +701,7 @@
     },
     "errors": {
       "desktopOnly": "Desktop-Funktion; in Tauri-Umgebung verwenden",
-      "unsupportedFormat": "Nur png / jpg / webp / svg werden unterstützt",
+      "unsupportedFormat": "Nur png / jpg / webp / svg / gif, HTML sowie TSX / JSX werden unterstützt",
       "fileTooLarge": "Datei muss ≤ 10MB sein (aktuell {{kb}} KB)",
       "uploadFailed": "Upload fehlgeschlagen",
       "resetFailed": "Zurücksetzen fehlgeschlagen"

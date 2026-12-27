@@ -1310,10 +1310,10 @@ describe('compact launcher tile grid', () => {
   it('「全部扩展 ›」 sets the query to `/` (the existing extension browse mode)', () => {
     usePetStore.setState({ recentExtensionIds: [], pinnedExtensionIds: [] });
     useVaultStore.setState({ fileTree: [] });
-    useExtensionStore.setState({ rows: [extRow('carousel', 'Carousel')] });
+    useExtensionStore.setState({ rows: [{ ...extRow('carousel', 'Carousel'), openMode: 'popup' }] });
     const { container } = render(<PetPanelApp />);
     fireEvent.click(container.querySelector('.pet-panel-section-more')!);
-    // The search box drives the body: a bare `/` lists every extension and the
+    // The search box drives the body: a bare `/` lists launchable extensions and the
     // tile grid is gone.
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('/');
     expect(container.querySelector('.pet-panel-compact')).toBeNull();
@@ -1449,7 +1449,7 @@ describe('compact launcher tile grid', () => {
 });
 
 // ── `/` extension browse mode (PRD: 09-19-pet-search-recents follow-up) ──
-// A bare `/` lists EVERY extension (fixing the partial match) while files /
+// A bare `/` lists launchable extensions while files /
 // commands keep their normal whole-query substring matching — a bare `/`
 // still matches every file inside a directory (its path contains `/`), so
 // the scrollable mixed extensions+files list stays (user-confirmed behavior).
@@ -1470,6 +1470,7 @@ describe('search `/` extension browse mode', () => {
       enabled: true,
     },
     state: 'active' as const,
+    openMode: 'popup' as const,
     description,
   });
 
@@ -1479,7 +1480,43 @@ describe('search `/` extension browse mode', () => {
     useAppearanceStore.getState().setEnableTranslationPanel(true);
   });
 
-  it('bare `/` lists every extension AND directory files (mixed list)', () => {
+  it('prioritizes extensions over Folyn and installed apps for display and Enter', async () => {
+    emitMock.mockClear();
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'pet_list_apps') return [{ name: 'Folder', path: '/Applications/Folder.app' }];
+    });
+    useExtensionStore.setState({ rows: [extRow('fold', 'Fold'), extRow('follow', 'Follow')] });
+    render(<PetPanelApp />);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'fol' } });
+    expect(screen.getByRole('option', { selected: true }).textContent).toContain('Fold');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    await screen.findByRole('option', { name: 'Folder' });
+    const options = screen.getAllByRole('option');
+    expect(options.slice(0, 4).map((row) => row.querySelector('.pet-panel-search-item-title')?.textContent))
+      .toEqual(['Fold', 'Follow', 'Folyn', 'Folder']);
+    expect(options[1].getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('pet://menu-action', {
+      action: 'open-extension-tool', extensionId: 'follow', target: 'popup',
+    }));
+  });
+
+  it.each(['github', '/github', '/'])('hides extensions without a page or popup for "%s"', (value) => {
+    useExtensionStore.setState({
+      rows: [
+        { ...extRow('github-collector', 'GitHub Collector'), openMode: undefined },
+        extRow('github-viewer', 'GitHub Viewer'),
+      ],
+    });
+    const { container } = render(<PetPanelApp />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+    const rows = container.querySelectorAll('.pet-extension-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('GitHub Viewer');
+  });
+
+  it('bare `/` lists launchable extensions and directory files (mixed list)', () => {
     useVaultStore.setState({
       fileTree: [
         { path: 'assets', name: 'assets', type: 'dir', children: [

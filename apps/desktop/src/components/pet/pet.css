@@ -144,6 +144,17 @@ html.is-pet-menu-window #root {
   pointer-events: none;
 }
 
+/* HTML / React-component custom icon: sandboxed iframe. It shares the
+ * `.pet-mascot` state classes (breathing + hover/drag/click transforms) with
+ * the image mascot. pointer-events:none keeps the sprite layer in charge of
+ * the pet's click/drag handling — the icon document must never swallow it. */
+.pet-mascot.is-frame {
+  display: block;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
 .pet-mascot:hover { transform: scale(1.04); }
 .pet-mascot:active { cursor: pointer; }
 

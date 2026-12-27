@@ -83,7 +83,7 @@ export interface PetPanelSearchResultsHandle {
   completeSelection?(): void;
 }
 
-/** One flattened search hit, in render order (apps → extensions → commands → files
+/** One flattened search hit, in render order (extensions → apps → commands → files
  *  → external files). index maps 1:1 onto the DOM buttons
  *  (`data-search-index`), so ArrowUp/ArrowDown/Enter can drive the UI. */
 type SearchItem =
@@ -158,7 +158,7 @@ export const PetPanelSearchResults = forwardRef<
 
   const q = query.trim();
   // `/` prefix = extension browse mode for the EXTENSIONS group only (user
-  // convention 2026-09-19): a bare `/` lists EVERY extension; `/xyz`
+  // convention 2026-09-19): a bare `/` lists launchable extensions; `/xyz`
   // filters extensions by `xyz`. Files / commands keep their NORMAL
   // whole-query substring matching (a bare `/` still matches every file in
   // a directory — its path contains `/` — so the scrollable mixed
@@ -192,11 +192,9 @@ export const PetPanelSearchResults = forwardRef<
   const extensionHits = q
     ? rows
         .filter((r) => {
-          // Disabled third-party extensions must not surface: their
-          // `extension.openTool.*` commands are unregistered while inactive,
-          // so picking the hit would open nothing (the "searchable but
-          // unopenable" bug). Built-ins are gated by appearance flags instead.
-          if (!r.builtin && !r.entry.enabled) {
+          // Background extensions such as collectors can be enabled without
+          // offering a page or popup. Built-ins use appearance flags below.
+          if (!r.builtin && (!r.entry.enabled || !r.openMode)) {
             return false;
           }
           // The builtin:translation row is gated on the appearance flag
@@ -255,13 +253,13 @@ export const PetPanelSearchResults = forwardRef<
   const total =
     appHits.length + fileHits.length + commandHits.length + extensionHits.length + externalFileHits.length;
 
-  // Flattened hit list in render order (apps → extensions → commands → files →
+  // Flattened hit list in render order (extensions → apps → commands → files →
   // external files): index maps 1:1 onto the DOM buttons (`data-search-index`),
   // so ArrowUp/ArrowDown/Enter can drive the UI.
   const items = useMemo<SearchItem[]>(
     () => [
-      ...appHits,
       ...extensionHits.map((row): SearchItem => ({ kind: 'extension', row })),
+      ...appHits,
       ...commandHits.map((c): SearchItem => ({ kind: 'command', commandId: c.id })),
       ...fileHits.map((f): SearchItem => ({ kind: 'file', path: f.path })),
       ...externalFileHits.map((f): SearchItem => ({ kind: 'external-file', path: f.path })),
@@ -275,14 +273,15 @@ export const PetPanelSearchResults = forwardRef<
     setActiveIndex(0);
   }, [query]);
 
-  // Installed apps arrive after the host and before all other groups.
+  // Installed apps appear after extensions and the optional Folyn host.
+  const installedStart = extensionHits.length + Number(showHost);
   const previousApps = useRef(installedHits.length);
   useEffect(() => {
     if (navigated.current && previousApps.current === 0 && installedHits.length) {
-      setActiveIndex((index) => showHost && index === 0 ? index : index + installedHits.length);
+      setActiveIndex((index) => index < installedStart ? index : index + installedHits.length);
     }
     previousApps.current = installedHits.length;
-  }, [installedHits.length, showHost]);
+  }, [installedHits.length, installedStart]);
 
   // Keep the highlight in range if the hit list shrinks (e.g. extensions load
   // asynchronously and the mount snapshot is incomplete).
@@ -360,31 +359,6 @@ export const PetPanelSearchResults = forwardRef<
   return (
     <div className="pet-panel-search-results" role="listbox">
       {appError && <div className="pet-panel-search-status" role="alert">{appError}</div>}
-      {appHits.length > 0 && (
-        <section className="pet-panel-search-group">
-          <div className="pet-panel-search-group-label">{t('pet:search.applications')}</div>
-          {appHits.map((app, index) => (
-            <button
-              key={app.kind === 'host' ? app.kind : app.path}
-              type="button"
-              {...rowEvents(index)}
-              data-search-index={index}
-              className={`pet-panel-search-item is-with-icon${index === activeIndex ? ' is-active' : ''}`}
-              role="option"
-              aria-selected={index === activeIndex}
-              title={app.kind === 'host' ? t('pet:menu.showMain') : app.path}
-              onClick={() => void activateItem(app)}
-            >
-              {app.kind === 'host' ? (
-                <img src={`${import.meta.env.BASE_URL}folyn.svg`} alt="" draggable={false} width={24} height={24} />
-              ) : (
-                <ApplicationIcon path={app.path} />
-              )}
-              <span className="pet-panel-search-item-title">{app.name}</span>
-            </button>
-          ))}
-        </section>
-      )}
       {total === 0 && (
         <div className="pet-panel-search-empty">
           {t('pet:search.noResults')}
@@ -395,8 +369,7 @@ export const PetPanelSearchResults = forwardRef<
           <div className="pet-panel-search-group-label">
             {t('pet:search.extensions')}
           </div>
-          {extensionHits.map((row, i) => {
-            const index = appHits.length + i;
+          {extensionHits.map((row, index) => {
             const id = row.entry.id;
             const mode = extensionMode(id, row);
             const active = index === activeIndex;
@@ -451,13 +424,41 @@ export const PetPanelSearchResults = forwardRef<
           })}
         </section>
       )}
+      {appHits.length > 0 && (
+        <section className="pet-panel-search-group">
+          <div className="pet-panel-search-group-label">{t('pet:search.applications')}</div>
+          {appHits.map((app, i) => {
+            const index = extensionHits.length + i;
+            return (
+              <button
+                key={app.kind === 'host' ? app.kind : app.path}
+                type="button"
+                {...rowEvents(index)}
+                data-search-index={index}
+                className={`pet-panel-search-item is-with-icon${index === activeIndex ? ' is-active' : ''}`}
+                role="option"
+                aria-selected={index === activeIndex}
+                title={app.kind === 'host' ? t('pet:menu.showMain') : app.path}
+                onClick={() => void activateItem(app)}
+              >
+                {app.kind === 'host' ? (
+                  <img src={`${import.meta.env.BASE_URL}folyn.svg`} alt="" draggable={false} width={24} height={24} />
+                ) : (
+                  <ApplicationIcon path={app.path} />
+                )}
+                <span className="pet-panel-search-item-title">{app.name}</span>
+              </button>
+            );
+          })}
+        </section>
+      )}
       {commandHits.length > 0 && (
         <section className="pet-panel-search-group">
           <div className="pet-panel-search-group-label">
             {t('pet:search.commands')}
           </div>
           {commandHits.map((c, i) => {
-            const index = appHits.length + extensionHits.length + i;
+            const index = extensionHits.length + appHits.length + i;
             return (
             <button
               key={c.id}
@@ -484,7 +485,7 @@ export const PetPanelSearchResults = forwardRef<
             {t('pet:search.files')}
           </div>
           {fileHits.map((f, i) => {
-            const index = appHits.length + extensionHits.length + commandHits.length + i;
+            const index = extensionHits.length + appHits.length + commandHits.length + i;
             return (
             <button
               key={f.path}
@@ -516,7 +517,7 @@ export const PetPanelSearchResults = forwardRef<
           </div>
           {externalFileHits.map((f, i) => {
             const index =
-              appHits.length + extensionHits.length + commandHits.length + fileHits.length + i;
+              extensionHits.length + appHits.length + commandHits.length + fileHits.length + i;
             return (
             <button
               key={f.path}

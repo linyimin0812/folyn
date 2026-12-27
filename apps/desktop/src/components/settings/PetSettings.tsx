@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { usePetStore, type PetOpacity } from '@/store/petStore';
 import { isTauri } from '@/utils/platform';
 import { Toggle } from '@/components/settings/primitives';
-import builtinPetGif from '@/assets/pet.gif';
+import { PetIconDocument } from '@/components/pet/PetIconDocument';
+import { BuiltinPetIcon } from '@/components/pet/BuiltinPetIcon';
+import { PET_ICON_EXTENSIONS, petIconKindForPath } from '@/components/pet/petIconKind';
 
 /**
  * Pet settings tab (PRD: settings-pet-tab-and-custom-icon). Surfaces:
@@ -13,14 +15,16 @@ import builtinPetGif from '@/assets/pet.gif';
  *  - Icon source radio: 默认 (inline SVG) vs. 自定义 (`<img>` from
  *    `petIconPath`). 自定义 with no path yet triggers the upload picker.
  *  - "上传图标…" button: native file picker (png/jpg/jpeg/webp/svg/gif,
- *    ≤10MB) → copy file to `~/.folyn/pet-icon/pet-icon-<ts>.<ext>` → `setPetIcon('custom', path)`.
+ *    html/htm, tsx/jsx components; ≤10MB) → copy file to
+ *    `~/.folyn/pet-icon/pet-icon-<ts>.<ext>` → `setPetIcon('custom', path)`.
  *    Files >10MB or non-image extensions are rejected with a local error
  *    message (no toast system reused — the existing settings sections use
  *    local `errorMsg` state, so we follow that pattern).
  *  - "恢复默认" button: deletes any `pet-icon*` file in `~/.folyn/pet-icon/` +
  *    `setPetIcon('builtin')`.
- *  - Preview thumbnail of the current icon (builtin folyn.svg or the
- *    custom image via `convertFileSrc`).
+ *  - Preview thumbnail of the current icon (the bundled HTML robot, or the
+ *    custom image via `convertFileSrc` / HTML or TSX component via the
+ *    sandboxed icon frame).
  *
  * ACL: the main window's capability file (`capabilities/default.json`)
  * already grants `fs:allow-exists`, `fs:allow-remove`, `fs:allow-read-dir`,
@@ -46,8 +50,9 @@ export function PetSettings() {
   const [errorMsg, setErrorMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
-  /** Accepted image extensions for the custom icon (png/jpg/webp/svg + gif). */
-  const VALID_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'];
+  /** Accepted custom-icon extensions: png / jpg / jpeg / webp / svg / gif,
+   *  plus HTML documents and single-file TSX / JSX React components. */
+  const VALID_EXTS = PET_ICON_EXTENSIONS;
   /** File-size cap: 10MB. Rejected oversized files instead of resizing. */
   const MAX_ICON_BYTES = 10 * 1024 * 1024;
 
@@ -88,7 +93,7 @@ export function PetSettings() {
       const { homeDir, join } = await import('@tauri-apps/api/path');
 
       const picked = await open({
-        filters: [{ name: 'Image', extensions: VALID_EXTS }],
+        filters: [{ name: 'Pet icon', extensions: VALID_EXTS }],
         multiple: false,
       });
       // `open()` returns `string | null | string[]`; with `multiple: false`
@@ -282,13 +287,6 @@ export function PetSettings() {
     }
   }, [setPetClickThrough]);
 
-  // Preview thumbnail: builtin pet.gif (bundled asset) or the custom image
-  // via `convertFileSrc` (resolved in `CustomIconPreview` so the Tauri-only
-  // module is only imported when actually rendering a custom preview). The
-  // asset protocol scope in tauri.conf.json allows `$HOME/**` so
-  // ~/.folyn/pet-icon/ paths resolve.
-  const builtinPreviewSrc = builtinPetGif;
-
   return (
     <div className="mb-8">
       <div className="pb-3 mb-5 border-b border-brd2 flex items-baseline gap-2">
@@ -339,9 +337,9 @@ export function PetSettings() {
               void emitIconChanged();
             }} />
           ) : (
-            // The builtin asset is 150×80, not square: contain it instead of
-            // stretching to the box, or the pet looks squashed.
-            <img src={builtinPreviewSrc} alt="Folyn" className="h-full w-full object-contain p-1" />
+            // Builtin: the bundled HTML robot, rendered through the same
+            // sandboxed frame as a custom HTML icon.
+            <BuiltinPetIcon title="Folyn" className="h-full w-full" />
           )}
         </div>
         <div className="flex flex-col gap-2">
@@ -441,11 +439,9 @@ export function PetSettings() {
 }
 
 /**
- * Preview `<img>` for a custom pet icon. Resolves `convertFileSrc` lazily
- * (Tauri-only module) and falls back to the builtin folyn.svg if the
- * conversion or load fails. Kept as a separate component so the lazy import
- * only runs when actually rendering a custom preview (the common case —
- * builtin — never touches Tauri).
+ * Preview for a custom pet icon. Image icons use `<img>` with a lazy
+ * `convertFileSrc` lookup; HTML / React-component icons render through the
+ * same sandboxed `PetIconDocument` as the pet window.
  */
 interface CustomIconPreviewProps {
   path: string;
@@ -453,6 +449,15 @@ interface CustomIconPreviewProps {
 }
 
 function CustomIconPreview({ path, onError }: CustomIconPreviewProps) {
+  const kind = petIconKindForPath(path);
+  if (kind === 'html' || kind === 'component') {
+    return <PetIconDocument path={path} kind={kind} className="w-full h-full" onError={onError} />;
+  }
+  return <CustomIconImage path={path} onError={onError} />;
+}
+
+/** Preview `<img>` for bitmap / SVG custom icons. */
+function CustomIconImage({ path, onError }: CustomIconPreviewProps) {
   const { t } = useTranslation();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {

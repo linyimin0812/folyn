@@ -480,6 +480,32 @@ empirically proven to float over every app/Space:
   host capabilities into the popup realm, `extension-tool.json` keeps the
   full fs command set + `**` scope (same parity as trusted extensions in the
   main window); sandbox tool iframes remain RPC-only.
+  The realm also needs the **provider config mirror**: provider config lives
+  in `~/.folyn/providers/` and is loaded by the MAIN window only, and those
+  keys belong to no persisted settings slice, so this realm's
+  `aiConfigStore.providerSettings` / `customerProviders` stay empty and
+  `hydrateAllStores` cannot fill them. Everything that enumerates models
+  reads them: the builtin translation panel's `PairSelector` AND the host
+  `ai.pairs()` capability that trusted pages call. Without the mirror the
+  数据库 page's AI panel reports 「尚未配置可用模型」 while the main window's
+  providers work. `services/extension-host/providerSnapshot.ts` owns it:
+  `installProviderMirror()` registers the `pet://providers-updated` listener
+  once per realm (idempotent), `requestProviderSnapshot()` emits
+  `pet://providers-request` so the main window re-emits the current snapshot
+  (the startup push fired before this popup mounted), and
+  `ensureProviderConfig()` is the awaitable gate `ai.pairs()` uses so a page
+  that queries models before the mirror arrives still gets the real list
+  instead of a spurious unconfigured answer. `ensureProviderConfig()` is a
+  no-op when the realm never installed the mirror (the main window loads
+  config itself — waiting there would stall every `ai.pairs()`) and after the
+  first snapshot (an empty snapshot is authoritative: the user has none).
+  `useProviderMirror()` (`hooks/`) is the mount point, owned by the SHELL
+  (`ExtensionToolApp`, next to `useTheme` and the settings sync) so all three
+  branches share one mirror — the page branch mounts no builtin host, so a
+  registration inside `TranslationToolHost` never ran for it. Stores are
+  write-only-via-mirror: the listener `setState`s and never calls
+  `loadFromDisk()`, which would re-read `~/.folyn/providers/` and race the
+  main window's writes.
 - **open**: `open_extension_tool_window` /
   `open_extension_page_window` send the payload to the window via webview
   `eval` (`window.__extensionToolOpen` + `extension-tool-open` DOM
@@ -991,6 +1017,7 @@ area rect and the scale factor.
 | chat: read/write the neutral `workingDir` under appData | `@tauri-apps/plugin-fs` | `fs:allow-mkdir` + `fs:allow-exists` + `fs:allow-read-file` + `fs:allow-read-text-file` + `fs:allow-write-file` + `fs:allow-write-text-file` + `fs:create-app-specific-dirs` on `pet-panel` (the former `fs:scope-appdata-recursive` was subsumed by the unrestricted `fs:scope "**"` below; the chat itself still only touches appData) | adapter `start()` fails to create/use the workingDir |
 | search path mode: `stat` / `readDir` TYPED absolute paths in-realm (PRD 11-28-open-external-path) | `@tauri-apps/plugin-fs` | `fs:allow-stat` + `fs:allow-read-dir` + `fs:scope "**"` on `pet-panel` (the open itself routes cross-window via `pet://bubble-action`-style `emit` → main window `openExternalPaths`) | status row always shows ✗ missing; completions list stays empty |
 | search external-files group: mirror push (`pet://external-files-updated`) + request-response (`pet://external-files-request`) (PRD 12-09-pet-search-external-files) | `@tauri-apps/api/event` `listen` + `emit` | none beyond `core:default` (listen) + `core:event:allow-emit` on `pet-panel` (already granted) — the panel searches MIRRORED state, no fs calls | the「外部文件」 group stays silently empty; no error surfaces |
+| provider config mirror (`pet://providers-updated` listen + `pet://providers-request` emit) in the `extension-tool-panel` realm — the full-page extension popup's `ai.pairs()` and the builtin translation panel's model selector | `@tauri-apps/api/event` `listen` + `emit` | `core:default` (listen) + `core:event:allow-emit` on `extension-tool-panel` (already granted) — the realm reads MIRRORED state, no fs calls into `~/.folyn/providers/` | a trusted page's AI panel reports 「尚未配置可用模型」 while the main window's providers work |
 | Esc / close-button / second-click dismiss | custom `invoke('pet_panel_hide')` | none | n/a |
 | fullscreen guard before show | `invoke('pet_cursor_probe')` → `main_fullscreen` | none | n/a |
 | on-screen position clamp | `invoke('pet_get_work_area')` + TS `computePanelPosition` | none | n/a |
@@ -1112,13 +1139,20 @@ area rect and the scale factor.
   width × the compact height (`resolvePanelOpenFrame()`). Tool popups —
   translation, inbox — open in the separate `extension-tool-panel` window, so
   the panel never grows into a second mode.
+- **Extensions in pet search** — for third-party rows require both
+  `entry.enabled` and `openMode` before applying the result limit. An enabled
+  collector can have an icon and no launch destination. Built-in panels use
+  their appearance flags. Test that text, `/text` and `/` hide the collector
+  while keeping a matching popup tool. Render and navigate results in this
+  order — extensions, applications, commands, vault files, external files.
+  Enter opens the first matching extension by default.
 - **Folyn in pet search** — the native catalog excludes Folyn. For a nonempty,
   case-insensitive prefix of Folyn, show the running host first in Applications
   even while the scan is pending. Click and Enter emit `pet://menu-action` with
   `{ action: 'show-main' }` and dismiss the panel. The host has no application
   path and never enters `pet_open_app` or application recents. When the scan
-  completes, keep the host at index zero and shift any selection below it by
-  the number of newly inserted apps.
+  completes, keep extension and host selections in place. Shift selections in
+  later groups by the number of newly inserted apps.
 - **Application recents** — the `pet-panel` window shares one catalog between search
   and recent tiles. On startup with saved application ids, call `pet_list_apps`
   before resolving tiles. The returned `{ name, path }[]` also populates the native

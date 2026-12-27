@@ -42,7 +42,7 @@
       "system": "跟随系统"
     },
     "fontSize": {
-      "label": "界面字体大小",
+      "label": "界面与阅读字体大小",
       "presets": {
         "compact": "紧凑",
         "default": "标准",
@@ -51,8 +51,8 @@
       "custom": "自定义字号（像素）"
     },
     "fontFamily": {
-      "label": "界面字体",
-      "description": "界面使用的字体，中文字符将回退到系统字体显示。",
+      "label": "界面与阅读字体",
+      "description": "界面与 Markdown 阅读使用的字体，中文字符将回退到系统字体显示。",
       "system": "系统默认",
       "options": {
         "notoSansSC": "Noto Sans SC（思源黑体）",
@@ -687,13 +687,13 @@
     },
     "icon": {
       "title": "图标",
-      "desc": "默认使用内置 Folyn 图标，或上传自定义图片",
+      "desc": "默认使用内置 Folyn 图标，或上传自定义图片、HTML 或 React 组件",
       "builtin": "默认",
       "custom": "自定义",
       "uploading": "上传中…",
       "upload": "上传图标…",
       "reset": "恢复默认",
-      "hint": "支持 png / jpg / webp / svg，≤ 10MB",
+      "hint": "支持 png / jpg / webp / svg / gif、HTML、TSX / JSX 组件，≤ 10MB",
       "alt": "自定义图标",
       "select": "选择此图标",
       "delete": "删除此图标",
@@ -701,7 +701,7 @@
     },
     "errors": {
       "desktopOnly": "桌面端功能，请在 Tauri 环境中使用",
-      "unsupportedFormat": "仅支持 png / jpg / webp / svg 格式",
+      "unsupportedFormat": "仅支持 png / jpg / webp / svg / gif、HTML、TSX / JSX 格式",
       "fileTooLarge": "文件大小不能超过 10MB（当前 {{kb}} KB）",
       "uploadFailed": "上传失败",
       "resetFailed": "重置失败"

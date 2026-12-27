@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>悬浮小机器人 · HTML 与 CSS 动画</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+    }
+
+    /* 调整宽度即可等比缩放。所有部件共用一个周期。 */
+    .pet {
+      --period: 2730ms;
+      --rim: #d44e63;
+      --screen: #0c3533;
+      --light: #75e4df;
+      width: 150px;
+      max-width: min(100vw, 187.5vh);
+      aspect-ratio: 15 / 8;
+      position: relative;
+    }
+    .pet * {
+      position: absolute;
+      inset: 0;
+      animation-duration: var(--period);
+      animation-timing-function: steps(1, end);
+      animation-iteration-count: infinite;
+    }
+    .pet .stage {
+      width: 150px;
+      height: 80px;
+      overflow: clip;
+      transform-origin: top left;
+      transform: scale(var(--pet-scale, 0.48));
+      isolation: isolate;
+    }
+
+    /* 外壳与屏幕用两条独立的贝塞尔曲线绘制。 */
+    .pet .head { z-index: 1; animation-name: float; }
+    .pet .head::before, .pet .head::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    .pet .head::before {
+      background: var(--rim);
+      clip-path: path("M66 13.4 C102 13.4 119.7 18 119.7 43.4 C119.7 65.3 101 70 71 70 C40 70 22.6 65.7 22.6 44 C22.6 22.7 36.7 13.4 66 13.4 Z");
+    }
+    .pet .head::after {
+      background: var(--screen);
+      clip-path: path("M66 16 C99 16 115.4 19.5 115.4 43.4 C115.4 63 98 67.4 71 67.4 C43 67.4 26.9 63.7 26.9 44 C26.9 24.2 39.4 16 66 16 Z");
+    }
+
+    /* 眼睛、瞳孔和笑嘴各自移动，转头时远侧的眼睛缩小。 */
+    .pet .eyes { z-index: 1; animation-name: look, shut; }
+    .pet .eye { width: 20px; height: 20px; animation-name: blink; }
+    .pet .left { left: 50px; top: 26px; translate: -.2px -.45px; }
+    .pet .right { left: 72px; top: 25px; translate: .1px -.2px; }
+    .pet .white {
+      background: white;
+      clip-path: path("M10.5 .3 C17.4 .1 20 4.9 19.7 10.7 C19.5 17 16.3 19.5 10.4 19.6 C4.4 19.8 -.6 16.6 .1 10.1 C.7 4.7 4.6 .6 10.5 .3 Z");
+    }
+    .pet .left .white { animation-name: left-depth; }
+    .pet .right .white { animation-name: right-depth; }
+    .pet .pupil {
+      inset: 8px auto auto 8px;
+      translate: -.5px -.7px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: black;
+      animation-name: pupils, pupil-height;
+    }
+    /* 眨眼时保持瞳孔高度，白眼收窄。 */
+    @keyframes pupil-height {
+      0%, 24.54212%, 100% { scale: .94 .92; }
+      15.75092% { scale: .94 1.26; }
+      17.21612% { scale: .94 3.68; }
+      23.07692% { scale: .94 1.84; }
+    }
+    .pet .mouth {
+      z-index: 1;
+      background: white;
+      clip-path: path("M65 51 Q72 54.1 79 51 C78.2 59.55 66.2 59.55 65 51 Z");
+      animation-name: smile;
+    }
+
+    /* 两条光带错开出现，第二条在绕到机身背面时切换层级。 */
+    .pet .trail { background: var(--light); clip-path: inset(100%); }
+    .pet .up { animation-name: rising; }
+    .pet .down { z-index: 2; animation-name: falling, pass-behind; }
+
+    /* 使用离散时间点保留原动画中不同的停留时长。 */
+    @keyframes float {
+      0% { transform: translateY(0px); }
+      1.0989% { transform: translateY(-0.27px); }
+      2.5641% { transform: translateY(-0.54px); }
+      4.7619% { transform: translateY(-0.81px); }
+      6.22711% { transform: translateY(-1.08px); }
+      7.32601% { transform: translateY(-1.35px); }
+      9.89011% { transform: translateY(-1.63px); }
+      10.98901% { transform: translateY(-1.9px); }
+      12.08791% { transform: translateY(-2.17px); }
+      13.55311% { transform: translateY(-2.44px); }
+      15.75092% { transform: translateY(-2.71px); }
+      17.21612% { transform: translateY(-2.98px); }
+      18.31502% { transform: translateY(-3.25px); }
+      19.41392% { transform: translateY(-3.52px); }
+      20.87912% { transform: translateY(-3.79px); }
+      23.07692% { transform: translateY(-4.06px); }
+      24.54212% { transform: translateY(-4.34px); }
+      25.64103% { transform: translateY(-4.61px); }
+      28.20513% { transform: translateY(-4.88px); }
+      29.30403% { transform: translateY(-5.15px); }
+      30.40293% { transform: translateY(-5.42px); }
+      31.86813% { transform: translateY(-5.69px); }
+      34.06593% { transform: translateY(-5.96px); }
+      35.53114% { transform: translateY(-6.23px); }
+      36.63004% { transform: translateY(-6.5px); }
+      37.72894% { transform: translateY(-6.77px); }
+      39.19414% { transform: translateY(-7.05px); }
+      41.39194% { transform: translateY(-7.32px); }
+      42.85714% { transform: translateY(-7.59px); }
+      43.95604% { transform: translateY(-7.86px); }
+      46.52015% { transform: translateY(-8.13px); }
+      47.61905% { transform: translateY(-8.4px); }
+      48.71795% { transform: translateY(-8.11px); }
+      50.18315% { transform: translateY(-7.82px); }
+      52.38095% { transform: translateY(-7.53px); }
+      53.84615% { transform: translateY(-7.24px); }
+      54.94505% { transform: translateY(-6.95px); }
+      56.04396% { transform: translateY(-6.66px); }
+      57.50916% { transform: translateY(-6.37px); }
+      59.70696% { transform: translateY(-6.08px); }
+      61.17216% { transform: translateY(-5.79px); }
+      62.27106% { transform: translateY(-5.5px); }
+      64.83516% { transform: translateY(-5.21px); }
+      65.93407% { transform: translateY(-4.92px); }
+      67.03297% { transform: translateY(-4.63px); }
+      68.49817% { transform: translateY(-4.34px); }
+      70.69597% { transform: translateY(-4.06px); }
+      72.16117% { transform: translateY(-3.77px); }
+      73.26007% { transform: translateY(-3.48px); }
+      74.35897% { transform: translateY(-3.19px); }
+      75.82418% { transform: translateY(-2.9px); }
+      78.02198% { transform: translateY(-2.61px); }
+      79.48718% { transform: translateY(-2.32px); }
+      80.58608% { transform: translateY(-2.03px); }
+      83.15018% { transform: translateY(-1.74px); }
+      84.24908% { transform: translateY(-1.45px); }
+      85.34799% { transform: translateY(-1.16px); }
+      86.81319% { transform: translateY(-0.87px); }
+      89.01099% { transform: translateY(-0.58px); }
+      90.47619% { transform: translateY(-0.29px); }
+      91.57509% { transform: translateY(0px); }
+      100% { transform: translateY(0px); }
+    }
+
+    @keyframes look {
+      0% { transform: translateX(0px); }
+      29.30403% { transform: translateX(-1px); }
+      30.40293% { transform: translateX(-3.3px); }
+      31.86813% { transform: translateX(-6.6px); }
+      34.06593% { transform: translateX(-10.1px); }
+      35.53114% { transform: translateX(-13.4px); }
+      36.63004% { transform: translateX(-15.7px); }
+      37.72894% { transform: translateX(-16.6px); }
+      53.84615% { transform: translateX(-14.5px); }
+      54.94505% { transform: translateX(-9.1px); }
+      56.04396% { transform: translateX(-2.1px); }
+      57.50916% { transform: translateX(4.8px); }
+      59.70696% { transform: translateX(10.3px); }
+      61.17216% { transform: translateX(12.5px); }
+      78.02198% { transform: translateX(11.2px); }
+      79.48718% { transform: translateX(8.2px); }
+      80.58608% { transform: translateX(4.4px); }
+      83.15018% { transform: translateX(1.2px); }
+      84.24908% { transform: translateX(0px); }
+      100% { transform: translateX(0px); }
+    }
+    @keyframes smile {
+      0% { transform: translateX(0px); }
+      29.30403% { transform: translateX(-0.8px); }
+      30.40293% { transform: translateX(-2.6px); }
+      31.86813% { transform: translateX(-5.2px); }
+      34.06593% { transform: translateX(-7.9px); }
+      35.53114% { transform: translateX(-10.5px); }
+      36.63004% { transform: translateX(-12.1px); }
+      37.72894% { transform: translateX(-12.8px); }
+      53.84615% { transform: translateX(-10.8px); }
+      54.94505% { transform: translateX(-6.2px); }
+      56.04396% { transform: translateX(0px); }
+      57.50916% { transform: translateX(6px); }
+      59.70696% { transform: translateX(10.9px); }
+      61.17216% { transform: translateX(12.7px); }
+      78.02198% { transform: translateX(11.3px); }
+      79.48718% { transform: translateX(8.2px); }
+      80.58608% { transform: translateX(4.4px); }
+      83.15018% { transform: translateX(1.1px); }
+      84.24908% { transform: translateX(0px); }
+      100% { transform: translateX(0px); }
+    }
+    @keyframes pupils {
+      0% { transform: translateX(0px); }
+      29.30403% { transform: translateX(-0.3px); }
+      30.40293% { transform: translateX(-1px); }
+      31.86813% { transform: translateX(-1.7px); }
+      34.06593% { transform: translateX(-2.6px); }
+      35.53114% { transform: translateX(-3.5px); }
+      36.63004% { transform: translateX(-4.2px); }
+      37.72894% { transform: translateX(-4.55px); }
+      53.84615% { transform: translateX(-4px); }
+      54.94505% { transform: translateX(-2.6px); }
+      56.04396% { transform: translateX(-0.7px); }
+      57.50916% { transform: translateX(1.4px); }
+      59.70696% { transform: translateX(2.9px); }
+      61.17216% { transform: translateX(3.25px); }
+      78.02198% { transform: translateX(3px); }
+      79.48718% { transform: translateX(2px); }
+      80.58608% { transform: translateX(1px); }
+      83.15018% { transform: translateX(0.3px); }
+      84.24908% { transform: translateX(0px); }
+      100% { transform: translateX(0px); }
+    }
+    @keyframes left-depth {
+      0% { transform: scale(1); }
+      29.30403% { transform: scale(0.99); }
+      30.40293% { transform: scale(0.96); }
+      31.86813% { transform: scale(0.92); }
+      34.06593% { transform: scale(0.87); }
+      35.53114% { transform: scale(0.83); }
+      36.63004% { transform: scale(0.8); }
+      37.72894% { transform: scale(0.78); }
+      53.84615% { transform: scale(0.8); }
+      54.94505% { transform: scale(0.85); }
+      56.04396% { transform: scale(0.9); }
+      57.50916% { transform: scale(0.95); }
+      59.70696% { transform: scale(0.99); }
+      61.17216% { transform: scale(1); }
+      100% { transform: scale(1); }
+    }
+    @keyframes right-depth {
+      0% { transform: scale(0.94); }
+      53.84615% { transform: scale(0.92); }
+      54.94505% { transform: scale(0.89); }
+      56.04396% { transform: scale(0.84); }
+      57.50916% { transform: scale(0.79); }
+      59.70696% { transform: scale(0.75); }
+      61.17216% { transform: scale(0.73); }
+      78.02198% { transform: scale(0.75); }
+      79.48718% { transform: scale(0.79); }
+      80.58608% { transform: scale(0.86); }
+      83.15018% { transform: scale(0.92); }
+      84.24908% { transform: scale(0.94); }
+      100% { transform: scale(0.94); }
+    }
+    @keyframes blink {
+      0% { transform: scaleY(1); }
+      15.75092% { transform: scaleY(0.73); }
+      17.21612% { transform: scaleY(0.25); }
+      18.31502% { transform: scaleY(0.01); }
+      23.07692% { transform: scaleY(0.5); }
+      24.54212% { transform: scaleY(1); }
+      100% { transform: scaleY(1); }
+    }
+    @keyframes shut {
+      0% { opacity: 1; }
+      18.31502% { opacity: 0; }
+      23.07692% { opacity: 1; }
+      100% { opacity: 1; }
+    }
+
+    @keyframes rising {
+      0%, 47.61905%, 100% { clip-path: inset(100%); }
+      17.21612%, 31.86813% { clip-path: path("M24 37 Q18 40 16 43 C13 46 18 50 22 46 L25 44 Z"); }
+      18.31502%, 34.06593% { clip-path: path("M24 38 C1 51 1 67 19 72 C24 74 26 68 21 66 C9 61 10 52 24 43 Z"); }
+      19.41392%, 35.53114% { clip-path: path("M24 39 C-10 59 6 81 60 75 C64 75 64 69 60 69 C9 75 -5 57 24 41 Z"); }
+      20.87912%, 36.63004% { clip-path: path("M23 41 C-16 68 25 89 95 67 C99 66 98 60 93 62 C32 81 -13 66 23 41 Z"); }
+      23.07692%, 37.72894% { clip-path: path("M15 67 C38 77 88 75 122 56 C126 54 123 48 119 51 C89 68 41 77 15 67 Z"); }
+      24.54212%, 39.19414% { clip-path: path("M34 71 C81 77 151 53 143 28 C142 23 135 25 136 29 C142 46 85 75 34 71 Z"); }
+      25.64103%, 41.39194% { clip-path: path("M72 70 C144 56 174 18 108 16 L113 21 C166 24 126 56 72 70 Z"); }
+      28.20513%, 42.85714% { clip-path: path("M107 60 C151 42 151 20 109 17 L112 20 C152 23 146 42 107 60 Z"); }
+      29.30403%, 43.95604% { clip-path: path("M111 17 C133 20 145 29 135 41 C143 30 132 22 112 19 Z"); }
+      30.40293%, 46.52015% { clip-path: path("M111 17 Q121 18 128 22 Q120 20 112 19 Z"); }
+    }
+    @keyframes falling {
+      0%, 67.03297%, 100% { clip-path: inset(100%); }
+      36.63004%, 52.38095% { clip-path: path("M40 8 Q33 8 24 10 C19 11 21 17 25 16 L32 14 Z"); }
+      37.72894%, 53.84615% { clip-path: path("M38 9 C7 9 -3 24 15 39 C18 42 23 38 19 34 C5 22 14 13 33 13 Z"); }
+      39.19414%, 54.94505% { clip-path: path("M39 10 C-7 10 -7 39 50 59 C54 60 56 54 51 53 C-3 33 1 11 39 10 Z"); }
+      41.39194%, 56.04396% { clip-path: path("M38 11 C-16 13 2 53 83 67 C88 68 88 62 84 62 C10 49 -15 15 38 11 Z"); }
+      42.85714%, 57.50916% { clip-path: path("M12 33 C31 56 83 72 113 69 C118 69 117 63 113 63 C79 66 31 50 12 33 Z"); }
+      43.95604%, 59.70696% { clip-path: path("M28 45 C68 71 145 80 144 51 C144 47 137 47 137 51 C138 71 69 69 28 45 Z"); }
+      46.52015%, 61.17216% { clip-path: path("M49 54 C97 73 150 73 143 47 Q140 39 119 28 L119 33 Q136 44 137 50 C141 64 104 71 49 54 Z"); }
+      47.61905%, 62.27106% { clip-path: path("M96 65 C145 70 155 48 119 28 L119 32 C151 54 140 66 96 65 Z"); }
+      48.71795%, 64.83516% { clip-path: path("M119 28 Q152 50 130 62 Q147 50 119 31 Z"); }
+      50.18315%, 65.93407% { clip-path: path("M119 28 Q128 34 133 41 Q127 35 119 31 Z"); }
+    }
+    @keyframes pass-behind {
+      0% { z-index: 2; }
+      47.61905%, 62.27106% { z-index: 0; }
+      52.38095%, 67.03297% { z-index: 2; }
+      100% { z-index: 2; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pet * { animation: none; }
+      .pet .right .white { transform: scale(.94); }
+    }
+  </style>
+</head>
+<body>
+  <div class="pet" role="img" aria-label="微笑的小机器人上下悬浮，眨眼后左右张望，两道青色光带绕过头部">
+    <div class="stage">
+      <div class="trail up"></div>
+      <div class="head">
+        <div class="eyes">
+          <div class="eye left"><div class="white"></div><div class="pupil"></div></div>
+          <div class="eye right"><div class="white"></div><div class="pupil"></div></div>
+        </div>
+        <div class="mouth"></div>
+      </div>
+      <div class="trail down"></div>
+    </div>
+  </div>
+  <script>
+    /* 用实际盒宽计算缩放比例。WebKit 对 tan(atan2(100cqw, 150px)) 的计算结果
+       不正确，因此这里改用 ResizeObserver 设置 inline transform。 */
+    (function () {
+      var pet = document.querySelector('.pet');
+      var stage = document.querySelector('.stage');
+      if (!pet || !stage) return;
+      function fit() {
+        var width = pet.getBoundingClientRect().width;
+        if (width > 0) stage.style.transform = 'scale(' + (width / 150) + ')';
+      }
+      fit();
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(fit).observe(pet);
+      } else {
+        window.addEventListener('resize', fit);
+      }
+    })();
+  </script>
+</body>
+</html>
