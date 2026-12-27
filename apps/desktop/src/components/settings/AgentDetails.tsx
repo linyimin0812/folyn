@@ -8,6 +8,7 @@ import { openFile } from '@/services/editorIoService';
 import { externalFileProvider } from '@/services/externalFileProvider';
 import { surfaceFor, supportsChat, type Agent } from '@/services/agentCatalog';
 import { inspectAgents, installAgent, openAgentChat, openAgentTerminal, type Probe } from '@/services/agentRuntime';
+import { Toggle } from './primitives';
 
 function ConfigFile({ id }: { id: AdapterId }) {
   const { t } = useTranslation();
@@ -83,6 +84,12 @@ export function AgentDetails({ agent, result, path, error }: { agent: Agent; res
           aria-pressed={surface === value} disabled={value === 'chat' && !supportsChat(agent)}
           onClick={() => setAgentPreference(id, { surface: value })}>{value === 'chat' ? 'Chat' : 'CLI'}</button>)}
       </div>
+      {supportsChat(agent) && <div className="agent-thinking">
+        <span>{t('settings:cli.thinking')}</span>
+        <Toggle label={agent.displayName + ' ' + t('settings:cli.thinking')}
+          value={settings.preferences[id]?.thinking !== false} disabled={surface === 'terminal'}
+          onChange={thinking => setAgentPreference(id, { thinking })} />
+      </div>}
       {defaultId !== id && <button type="button" className="btn btn-g btn-sm" onClick={() => setCliAdapter(id)}>{t('settings:cli.setDefault')}</button>}
       <div className="ml-auto flex flex-wrap gap-2">
         {path && surface === 'chat' && <button type="button" className="btn btn-p btn-sm" onClick={() => openAgentChat(agent)}>{t('ai:panel.newSession')}</button>}
@@ -122,8 +129,7 @@ export function AgentDetails({ agent, result, path, error }: { agent: Agent; res
     {custom && <code>{(surface === 'chat' ? agent.acpArgs : agent.args)?.join(' ')}</code>}
     {isAdapterId(id) && <ConfigFile id={id} />}
     {!custom && <div className="flex flex-wrap items-center gap-2">
-      {install && (!path || result?.latest) && <>
-        {result?.latest && <span className="text-amber">{t('settings:cli.upgrade')}: v{result.version} → {result.latest}</span>}
+      {install && !path && <>
         <code className="select-text">{install}</code>
         <button type="button" className="btn btn-p btn-sm" disabled={busy} onClick={() => void run(() => installAgent(agent))}>
           {t('settings:cli.runInstall')}

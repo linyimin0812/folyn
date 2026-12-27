@@ -29,26 +29,25 @@ it('keeps detection separate from overrides, preserves defaults and checks updat
   fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
   fireEvent.click(screen.getByText('设为默认'));
   expect(useAiConfigStore.getState().cliAdapter).toBe('codex');
-  expect(screen.getByRole('switch', { name: 'Codex 菜单' }).hasAttribute('disabled')).toBe(true);
   fireEvent.change(screen.getByLabelText('Codex CLI 路径'), { target: { value: '/custom/codex' } });
   fireEvent.click(screen.getByText('保存并检测'));
-  await screen.findByText('升级');
+  expect(await screen.findByRole('button', { name: '升级' })).toBeTruthy();
   expect(useAiConfigStore.getState().cliPaths).toEqual({ codex: '/custom/codex' });
   expect(probe).toHaveBeenCalledWith('inspect_agent', { executable: '/custom/codex', probe: true });
 });
 
-it('sorts manually, toggles menu and thinking and keeps a started chat on the original surface', async () => {
+it('sorts manually, toggles thinking and keeps a started chat on the original surface', async () => {
   render(<CliSettings />);
-  await waitFor(() => expect((screen.getByLabelText('Codex 思考') as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(screen.queryAllByText(/v1\.2\.3/, { selector: '.agent-meta' })).toHaveLength(13));
   fireEvent.click(screen.getByText('手动排序'));
   fireEvent.click(screen.getByLabelText('Codex ↑'));
-  fireEvent.click(screen.getByLabelText('Codex 菜单'));
-  fireEvent.click(screen.getByLabelText('Codex 思考'));
   fireEvent.click(screen.getByLabelText('Codex'));
+  await waitFor(() => expect((screen.getByLabelText('Codex 思考') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByLabelText('Codex 思考'));
   fireEvent.click(screen.getByRole('button', { name: 'CLI' }));
   const settings = readAgentSettings(useAiConfigStore.getState().agentSettings);
   expect(settings.order?.[0]).toBe('codex');
-  expect(settings.preferences.codex).toMatchObject({ hidden: true, thinking: false, surface: 'terminal' });
+  expect(settings.preferences.codex).toMatchObject({ thinking: false, surface: 'terminal' });
   expect(agentLaunch('codex', true, settings, {})?.surface).toBe('chat');
   expect(agentLaunch('codex', false, settings, {})?.surface).toBe('terminal');
 });

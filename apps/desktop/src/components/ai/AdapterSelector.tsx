@@ -40,7 +40,7 @@ export function AdapterSelector({ value, onChange, disabled, ask }: AdapterSelec
       </button>
       {open && !disabled && (
         <div className="absolute bottom-full left-0 mb-1 min-w-[178px] max-h-[min(42vh,350px)] overflow-y-auto bg-panel border border-brd rounded-lg shadow-lg z-[100] p-1">
-          {list.filter(a => !settings.preferences[a.id]?.hidden).map(a => {
+          {list.map(a => {
             const terminal = surfaceFor(a, settings) === 'terminal';
             const blocked = ask && (terminal || !supportsAsk(a.id));
             const { path } = resolve(a);

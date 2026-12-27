@@ -11,7 +11,6 @@ export interface Agent {
   website?: string;
 }
 export interface Preference {
-  hidden?: boolean;
   thinking?: boolean;
   surface?: Surface;
   launches?: number;
@@ -91,7 +90,6 @@ export function readAgentSettings(raw: unknown): AgentSettings {
     const pref = data.preferences?.[id];
     if (!pref) continue;
     result.preferences[id] = {
-      hidden: pref.hidden === true,
       thinking: pref.thinking !== false,
       surface: pref.surface === 'terminal' ? 'terminal' : 'chat',
       launches: Number.isSafeInteger(pref.launches) && pref.launches! > 0 ? pref.launches : 0,

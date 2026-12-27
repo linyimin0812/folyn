@@ -390,15 +390,13 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
   kbAutoBuild: true,
 
   setCliAdapter: (cliAdapter) => {
-    const settings = get().agentSettings;
-    if (!findAgent(cliAdapter, settings)) return;
-    const preferences = { ...settings.preferences, [cliAdapter]: { ...settings.preferences[cliAdapter], hidden: false } };
-    set({ cliAdapter, agentSettings: { ...settings, preferences } });
+    if (!findAgent(cliAdapter, get().agentSettings)) return;
+    set({ cliAdapter });
     persist();
   },
   setAgentPreference: (id, preference) => {
     const settings = get().agentSettings;
-    if (!findAgent(id, settings) || (id === get().cliAdapter && preference.hidden)) return;
+    if (!findAgent(id, settings)) return;
     const preferences = { ...settings.preferences, [id]: { ...settings.preferences[id], ...preference } };
     set({ agentSettings: { ...settings, preferences } });
     persist();
@@ -418,7 +416,6 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
     const { [id]: _removed, ...paths } = cliPaths;
     const custom = agentSettings.custom.filter(agent => agent.id !== id);
     const next = readAgentSettings({ ...agentSettings, custom });
-    if (cliAdapter === id) next.preferences.claude = { ...next.preferences.claude, hidden: false };
     set({ agentSettings: next, cliAdapter: cliAdapter === id ? 'claude' : cliAdapter, cliPaths: paths });
     persist();
   },
@@ -657,8 +654,6 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
     const patch: Partial<AiConfigState> = {};
     patch.agentSettings = readAgentSettings(blob.agentSettings);
     patch.cliAdapter = typeof blob.cliAdapter === 'string' && findAgent(blob.cliAdapter, patch.agentSettings) ? blob.cliAdapter : 'claude';
-    const defaultPreference = patch.agentSettings.preferences[patch.cliAdapter];
-    if (defaultPreference) defaultPreference.hidden = false;
     const cliPaths: Record<string, string> = {};
     if (isRecord(blob.cliPaths)) {
       for (const [k, val] of Object.entries(blob.cliPaths)) {

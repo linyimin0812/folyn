@@ -130,7 +130,7 @@ export function listChatAgents() {
   const { agentSettings, cliPaths } = useAiConfigStore.getState();
   const checks = useChecks.getState().checks;
   return [...agents, ...agentSettings.custom]
-    .filter((agent) => supportsChat(agent) && !agentSettings.preferences[agent.id]?.hidden)
+    .filter((agent) => supportsChat(agent))
     .map((agent) => ({
       agent,
       available: Boolean(resolveAgent(agent, cliPaths, checks).path),
