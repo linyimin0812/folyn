@@ -1,6 +1,7 @@
 import type { CliSendOptions, CommandEntry, FileChange, SkillEntry } from './types';
 import { readTextFile } from '@tauri-apps/plugin-fs';
-import { OneShotAdapter } from './oneShotAdapter';
+import { SessionAdapter } from './sessionAdapter';
+import { ADAPTERS } from './catalog';
 import {
   collectCommands,
   collectSkills,
@@ -13,25 +14,85 @@ interface ClaudeStreamMessage {
   type: string;
   subtype?: string;
   session_id?: string;
-  tool_use_id?: string;
-  content?: string;
   message?: {
     content?: { type: string; text?: string; thinking?: string; name?: string; id?: string; tool_use_id?: string; input?: Record<string, unknown>; content?: string }[];
   };
-  result?: string;
-  is_error?: boolean;
 }
 
-export class ClaudeAdapter extends OneShotAdapter {
+export class ClaudeAdapter extends SessionAdapter {
   readonly id = 'claude';
-  protected buildArgs = buildClaudeArgs;
-  protected isNoise(line: string) {
-    return (line.includes('No such file or directory') && line.includes('profile'))
-      || (line.startsWith('Warning:') && line.includes('stdin'));
+  readonly displayName = ADAPTERS.claude.displayName;
+  readonly description = ADAPTERS.claude.description;
+  protected args = buildClaudeArgs;
+  private pendingText?: string;
+  private streamed = new Set<string>();
+  private readonly permissions = new Set<string>();
+
+  protected async prompt(text: string, _options: CliSendOptions, fresh: boolean) {
+    this.streamed.clear();
+    this.writes.clear();
+    if (fresh) {
+      this.pendingText = text;
+      await this.sendJson({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize' } });
+    } else await this.sendText(text);
   }
 
-  private runningToolIds: string[] = [];
-  private writes = new Set<Promise<void>>();
+  private sendText(text: string) {
+    this.ready();
+    return this.sendJson({ type: 'user', session_id: this.session ?? '', parent_tool_use_id: null,
+      message: { role: 'user', content: text } });
+  }
+
+  protected interrupt() {
+    this.permissions.clear();
+    return this.sendJson({ type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'interrupt' } });
+  }
+
+  protected reset() {
+    this.pendingText = undefined;
+    this.permissions.clear();
+    this.writes.clear();
+  }
+
+  private async permission(id: string, request: { subtype: string; tool_name?: string; input?: Record<string, unknown> }) {
+    const turn = this.currentTurn;
+    this.permissions.add(id);
+    const allowed = request.subtype === 'can_use_tool' && !!request.tool_name &&
+      await this.approve(request.tool_name + '\n' + JSON.stringify(request.input ?? {}).slice(0, 1600));
+    if (turn !== this.currentTurn || !this.permissions.delete(id)) return;
+    await this.sendJson({ type: 'control_response', response: { subtype: 'success', request_id: id,
+      response: allowed ? { behavior: 'allow', updatedInput: request.input ?? {} }
+        : { behavior: 'deny', message: 'Permission denied' } } });
+  }
+
+  protected receive(line: string) {
+    if (!line.trim().startsWith('{')) return;
+    const event = JSON.parse(line);
+    if (event.type === 'control_response' && event.response?.request_id === 'init' && this.pendingText !== undefined) {
+      const text = this.pendingText;
+      this.pendingText = undefined;
+      if (event.response.subtype !== 'success') throw new Error(event.response.error || 'Claude initialization failed');
+      this.dispatch(this.sendText(text));
+    } else if (event.type === 'control_cancel_request') {
+      this.permissions.delete(event.request_id);
+    } else if (event.type === 'control_request') {
+      this.dispatch(this.permission(event.request_id, event.request));
+    } else if (event.type === 'result') {
+      this.permissions.clear();
+      this.complete(event.is_error ? event.result || event.errors?.join('\n') || event.subtype || 'Claude failed' : undefined);
+    } else if (this.active && event.type === 'stream_event') {
+      const { type, delta } = event.event;
+      if (type === 'message_start') this.streamed.clear();
+      if (type !== 'content_block_delta') return;
+      if (delta.type === 'text_delta' || delta.type === 'thinking_delta') {
+        const kind = delta.type === 'text_delta' ? 'text' : 'thinking';
+        this.streamed.add(kind);
+        this.emit({ type: kind, content: delta[kind] });
+      }
+    } else if (this.active) this.processEvent(event);
+  }
+
+  private writes = new Map<string, Promise<string>>();
 
   /** List discoverable Claude Code skills. Reads the on-disk sources from
    *  the research file: user (`~/.claude/skills/`), project
@@ -108,177 +169,74 @@ export class ClaudeAdapter extends OneShotAdapter {
   }
 
   protected async finishTurn() {
-    await Promise.all(this.writes);
-  }
-
-  protected resetTurn() {
-    this.writes = new Set();
-    this.runningToolIds = [];
-  }
-
-  protected handleRecord(record: unknown) {
-    if (record && typeof record === 'object') this.processEvent(record as ClaudeStreamMessage);
-  }
-
-  private completeRunningTools(output?: string): void {
-    for (const id of this.runningToolIds) {
-      this.emit({ type: 'tool_end', toolId: id, toolOutput: output });
-    }
-    this.runningToolIds = [];
+    const turn = this.currentTurn;
+    const cwd = this.config!.workingDir.replace(/[\\/]+$/, '');
+    await Promise.all([...this.writes].map(async ([file, before]) => {
+      const oldContent = await before;
+      const newContent = await readTextFile(file).catch(() => undefined);
+      if (this.currentTurn !== turn || newContent === undefined || newContent === oldContent) return;
+      const path = file.startsWith(cwd + '/') || file.startsWith(cwd + '\\') ? file.slice(cwd.length + 1) : file;
+      const fileChange: FileChange = { path, oldContent, newContent, status: 'pending', createdAt: Date.now() };
+      this.emit({ type: 'file_change', fileChange });
+    }));
+    if (this.currentTurn === turn) this.writes.clear();
   }
 
   private processEvent(event: ClaudeStreamMessage): void {
     if (event.type === 'system' && event.subtype === 'init' && event.session_id) {
-      this.emit({ type: 'session_id', sessionId: event.session_id });
+      this.bind(event.session_id);
       return;
     }
 
-    if (event.type === 'assistant' && event.message?.content) {
-      for (const block of event.message.content) {
-        if (block.type === 'text' && block.text) {
-          this.completeRunningTools();
+    if (!Array.isArray(event.message?.content)) return;
+    for (const block of event.message.content) {
+      if (block.type === 'tool_result' && block.tool_use_id) {
+        const body = block.content ?? block.text ?? '';
+        this.emit({ type: 'tool_end', toolId: block.tool_use_id,
+          toolOutput: typeof body === 'string' ? body : JSON.stringify(body) });
+      } else if (event.type === 'assistant') {
+        if (block.type === 'text' && block.text && !this.streamed.delete('text')) {
           this.emit({ type: 'text', content: block.text });
-        } else if (block.type === 'thinking' && block.thinking) {
+        } else if (block.type === 'thinking' && block.thinking && !this.streamed.delete('thinking')) {
           this.emit({ type: 'thinking', content: block.thinking });
         } else if (block.type === 'tool_use' && block.name && block.id) {
-          this.completeRunningTools();
-          this.emit({
-            type: 'tool_start',
-            toolName: block.name,
-            toolId: block.id,
-            toolInput: block.input,
-          });
-          this.runningToolIds.push(block.id);
-          this.handleToolUse(block.name, block.input || {});
-        } else if (block.type === 'tool_result') {
-          const toolId = block.tool_use_id || block.id || '';
-          const output = block.content || block.text || '';
-          this.runningToolIds = this.runningToolIds.filter((id) => id !== toolId);
-          this.emit({ type: 'tool_end', toolId, toolOutput: output });
+          this.emit({ type: 'tool_start', toolName: block.name, toolId: block.id, toolInput: block.input });
+          const path = block.input?.file_path;
+          if (['Write', 'Edit', 'MultiEdit'].includes(block.name) && typeof path === 'string' && !this.writes.has(path)) {
+            this.writes.set(path, readTextFile(path).catch(() => ''));
+          }
         }
       }
-    }
-
-    // Tool results arrive as type "user" events with message.content containing tool_result blocks
-    if (event.type === 'user' && event.message?.content) {
-      for (const block of event.message.content) {
-        if (block.type === 'tool_result' && block.tool_use_id) {
-          const toolId = block.tool_use_id;
-          const output = block.content || '';
-          this.runningToolIds = this.runningToolIds.filter((id) => id !== toolId);
-          this.emit({ type: 'tool_end', toolId, toolOutput: output });
-        }
-      }
-    }
-
-    // Tool result as top-level event (fallback)
-    if (event.type === 'tool_result' || event.type === 'tool') {
-      const toolId = event.tool_use_id || '';
-      const output = event.content || event.result || '';
-      if (toolId) {
-        this.runningToolIds = this.runningToolIds.filter((id) => id !== toolId);
-        this.emit({ type: 'tool_end', toolId, toolOutput: output });
-      } else if (this.runningToolIds.length > 0) {
-        const lastId = this.runningToolIds[this.runningToolIds.length - 1];
-        this.runningToolIds.pop();
-        this.emit({ type: 'tool_end', toolId: lastId, toolOutput: output });
-      }
-    }
-
-    if (event.type === 'result') {
-      this.completeRunningTools();
-      if (event.is_error) {
-        // ponytail: when result text is empty, surface the raw event JSON so the
-        // user can see what the CLI actually said (auth failure, missing agent,
-        // working dir, etc). Ugly in the UI, but the only window into the real
-        // failure when `result` is blank. Truncated to keep it readable.
-        if (event.result) {
-          this.emit({ type: 'error', content: event.result });
-        } else {
-          console.error('[claudeAdapter] result event:', event);
-          this.emit({
-            type: 'error',
-            content: `CLI result error (empty result). Raw event: ${JSON.stringify(event).slice(0, 500)}`,
-          });
-        }
-      }
-    }
-  }
-
-  private handleToolUse(
-    toolName: string,
-    input: Record<string, unknown>,
-  ): void {
-    const WRITE_TOOL_NAMES = new Set(['write', 'edit', 'write_file', 'edit_file', 'writefile', 'editfile']);
-    const isFileWrite = WRITE_TOOL_NAMES.has(toolName.toLowerCase());
-    if (!isFileWrite || !this.config) return;
-
-    const filePath = (input.file_path as string) || (input.path as string)
-      || (input.filePath as string) || '';
-    if (!filePath) return;
-
-    const workingDir = this.config.workingDir;
-    const relativePath = filePath.startsWith(workingDir)
-      ? filePath.slice(workingDir.length).replace(/^\//, '')
-      : filePath;
-
-    this.writes.add(this.trackWrite(relativePath, filePath));
-  }
-
-  private async trackWrite(path: string, absolutePath: string) {
-    const writes = this.writes;
-    const oldContent = await readTextFile(absolutePath).catch(() => '');
-    await new Promise(resolve => setTimeout(resolve, 500));
-    if (writes !== this.writes) return;
-    const newContent = await readTextFile(absolutePath).catch(() => undefined);
-    if (writes === this.writes && newContent !== undefined && newContent !== oldContent) {
-      const fileChange: FileChange = { path, oldContent, newContent, status: 'pending', createdAt: Date.now() };
-      this.emit({ type: 'file_change', fileChange });
     }
   }
 }
 
-// ── Pure helpers (exported for unit testing) ──
-
-/**
- * Build the raw `claude` CLI argument vector (before shell-quoting).
- *
- * Base flags: `-p --output-format stream-json --verbose --thinking enabled
- * --permission-mode <mode>` + optionally `--bare`. `--permission-mode` defaults
- * to `bypassPermissions` (historical full-tool behavior); override via
- * `options.permissionMode` (e.g. `plan` for read-only ask mode). `--bare` is
- * omitted when `options.bare === false` so Claude Code performs cwd agent
- * discovery (loading `<cwd>/.claude/agents/*.md`) and reads the project's
- * `CLAUDE.md` / `settings.json` hooks. By default `--bare` stays on to keep
- * the historical isolated behavior. `options.systemPrompt`, when set, appends
- * to the CLI's default system prompt via `--append-system-prompt`.
- *
- * Order: base flags → `--append-system-prompt` → `--agent` / `--agents` /
- * `--add-dir` (inline delivery) → `--resume <id>` → `<prompt>`.
- * `--agent`/`--agents`/`--add-dir`/`--append-system-prompt` are appended after
- * `--bare` and before `--resume`/prompt so they are not interpreted as part of
- * the prompt.
- */
-export function buildClaudeArgs(prompt: string, options?: CliSendOptions): string[] {
+export function buildClaudeArgs(options: CliSendOptions = {}): string[] {
   const args = [
-    '-p',
-    '--output-format', 'stream-json',
-    '--verbose',
-    '--thinking', 'enabled',
+    '-p', '--input-format', 'stream-json', '--output-format', 'stream-json',
+    '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio',
   ];
-
-  // --mcp-config is variadic. Terminate it with another flag so it never
-  // consumes the user's prompt, including on a fresh Agent conversation.
+  if (options.permissionMode === 'plan') args.push('--tools', 'Read,Glob,Grep', '--strict-mcp-config');
+  const servers: Record<string, unknown> = {};
   if (options?.browser) {
-    args.push('--mcp-config', JSON.stringify({ mcpServers: { folyn: {
+    servers.folyn = {
       type: 'http', url: options.browser.endpoint,
       headers: { Authorization: 'Bearer ${FOLYN_BROWSER_TOKEN}' },
-    } } }));
+    };
   }
-  args.push('--permission-mode', options?.permissionMode ?? 'bypassPermissions');
+  if (options?.collab && options.permissionMode !== 'plan') {
+    servers.folyn_collab = {
+      type: 'http', url: options.collab.endpoint,
+      headers: { Authorization: 'Bearer ${FOLYN_COLLAB_TOKEN}' },
+    };
+  }
+  if (Object.keys(servers).length > 0) {
+    args.push('--mcp-config', JSON.stringify({ mcpServers: servers }));
+  }
+  args.push('--permission-mode', options.permissionMode ?? 'default');
 
   // Default: --bare on (isolated). bare === false → omit so cwd agents/CLAUDE.md load.
-  if (options?.bare !== false) {
+  if (options.bare !== false || options.permissionMode === 'plan') {
     args.push('--bare');
   }
 
@@ -307,6 +265,5 @@ export function buildClaudeArgs(prompt: string, options?: CliSendOptions): strin
     args.push('--resume', options.resumeSessionId);
   }
 
-  args.push(prompt);
   return args;
 }

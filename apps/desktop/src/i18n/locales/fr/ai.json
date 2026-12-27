@@ -29,6 +29,18 @@
       "cancel": "Annuler"
     }
   },
+  "collab": {
+    "noParticipants": "Aucun agent pour l'instant",
+    "addAgent": "Ajouter un agent",
+    "allAdded": "Tous les agents sont ajoutés",
+    "handoff": "Transférer",
+    "handoffTitle": "Transférer cette conversation à un autre agent",
+    "noTargets": "Aucun agent à qui transférer",
+    "parallel": "Parallèle",
+    "parallelTitle": "Choisissez des agents pour traiter le prochain message en parallèle",
+    "parallelActive": "Le prochain message part vers {{count}} agents en parallèle (cliquer pour annuler)",
+    "parallelClear": "Annuler le parallèle"
+  },
   "chat": {
     "placeholder": "Saisir un message ; @ pour mentionner un fichier...",
     "placeholderFallback": "Saisir un message...",

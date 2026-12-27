@@ -15,7 +15,7 @@
     "appearance": "Darstellung",
     "editor": "Editor",
     "shortcuts": "Tastenkürzel",
-    "cli": "CLI-Werkzeuge",
+    "cli": "Agenten",
     "models": "Modelldienste",
     "voice": "Spracheingabe",
     "templates": "Dateivorlagen",
@@ -228,11 +228,45 @@
     }
   },
   "cli": {
-    "title": "CLI-Werkzeuge",
-    "description": "KI-CLI-Werkzeuge für intelligente Dokumentbearbeitung konfigurieren",
-    "cliAdapter": "Standard-CLI",
-    "detectMissing": "Fehlende CLIs suchen",
-    "adapterHint": "Neue Sitzungen verwenden die Standard-CLI. Vor der ersten Nachricht kannst du für diese Sitzung ein anderes Tool auswählen.",
+    "title": "Agenten",
+    "count": "{{count}}",
+    "sort": "Sortierung",
+    "frequent": "Häufig",
+    "manual": "Manuell",
+    "refresh": "Neu suchen",
+    "runInstall": "Installation im Terminal ausführen",
+    "refreshHint": "Erneut suchen und npm-Versionen sowie Codex-Nutzung prüfen",
+    "account": "Konto / Key",
+    "thinking": "Denken",
+    "menu": "Menü",
+    "default": "Standard",
+    "missing": "Fehlt",
+    "failed": "Fehler",
+    "noData": "Keine Daten",
+    "scanning": "Suche…",
+    "upgrade": "Update",
+    "install": "Installieren",
+    "details": "Details",
+    "add": "Agent hinzufügen",
+    "addHint": "ACP-Katalog oder eigener Startbefehl",
+    "catalog": "ACP-Katalog",
+    "catalogError": "Katalog nicht verfügbar. Befehl manuell eingeben.",
+    "trust": "Beim Start kann ein Paket heruntergeladen und ausgeführt werden. Quelle und Befehl prüfen.",
+    "name": "Name",
+    "args": "Argumente (eins pro Zeile)",
+    "cancel": "Abbrechen",
+    "setDefault": "Als Standard",
+    "apply": "Speichern und prüfen",
+    "openTerminal": "{{agent}} im Terminal öffnen",
+    "surfaceHint": "Gilt für neue Sitzungen. Denken zeigt die Überlegungen im Chat an.",
+    "terminalOnly": "Im Terminal verfügbar. Für Chat einen ACP-Befehl hinzufügen.",
+    "askUnavailable": "Chat-Agenten mit schreibgeschütztem Ask-Modus auswählen.",
+    "permission": "{{agent}} einmal „{{tool}}“ erlauben?",
+    "copy": "Befehl kopieren",
+    "copied": "Kopiert",
+    "instructions": "Anleitung",
+    "remove": "Agent entfernen",
+    "confirmRemove": "Entfernen bestätigen",
     "adapters": {
       "claude": {
         "description": "Offizieller CLI von Anthropic; unterstützt konversationelle Bearbeitung und Multi-Tool-Aufrufe"
@@ -254,38 +288,44 @@
       },
       "gemini": {
         "description": "Sendet Aufgaben an Gemini CLI und setzt Sitzungen fort."
+      },
+      "dsh": {
+        "description": "DeepSeek Harness · ACP"
+      },
+      "kimi": {
+        "description": "Moonshot AI · ACP"
+      },
+      "zcode": {
+        "description": "Z.ai · CLI"
+      },
+      "minimax": {
+        "description": "MiniMax · CLI"
+      },
+      "antigravity": {
+        "description": "Google Antigravity · ACP"
+      },
+      "qwen": {
+        "description": "Qwen-Coder · ACP"
+      },
+      "grok": {
+        "description": "xAI · Grok Build · ACP"
       }
     },
     "cliPath": {
-      "label": "CLI-Pfad",
-      "detect": "Erkennen",
-      "detectTitle": "Pfad automatisch erkennen",
-      "hint": "Pfad oder Befehlsname des CLI-Programms; auf \"Erkennen\" klicken zum Suchen",
-      "cannotRun": "Erkennung fehlgeschlagen: {{error}}",
-      "detected": "Erkannt: {{path}}",
-      "notInstalled": "Nicht installiert"
+      "label": "CLI-Pfad"
     },
     "settingsFile": {
-      "title": "Konfigurationsdatei dieses Adapters im Folyn-Editor öffnen",
       "missing": "Nicht gefunden: {{path}}",
-      "missingHint": "Datei wurde noch nicht erstellt (CLI erstellt sie meist beim ersten Lauf).",
-      "create": "Erstellen",
-      "createTitle": "Minimale gültige Vorlage schreiben und öffnen"
+      "create": "Erstellen"
     },
-    "test": {
-      "testing": "Testen…",
-      "label": "Version prüfen",
-      "success": "Programm gefunden",
-      "exitCode": "Exit-Code {{code}}",
-      "cannotRun": "CLI nicht ausführbar: {{error}}"
-    },
-    "usage": {
-      "title": "Verwendung",
-      "description": "Installiere die CLI, melde dich an und suche den Pfad oder gib den Befehlsnamen ein. Die Versionsprüfung prüft nur den Start. Prüfe die Berechtigungen vor der Nutzung."
-    },
-    "result": {
-      "copy": "Ergebnis kopieren"
-    }
+    "installedCount": "{{count}} installiert",
+    "refreshDone": "Prüfung abgeschlossen: {{count}} installierte Tools gefunden",
+    "sourceManual": "Benutzerdefinierter Pfad aktiv. Die automatische Prüfung behält ihn bei.",
+    "sourceAuto": "Automatisch erkannt. Befehl oder absoluten Pfad eingeben, um ihn zu überschreiben.",
+    "resetAuto": "Automatische Erkennung wiederherstellen",
+    "savedOk": "Pfad gespeichert und erneut geprüft",
+    "savedMissing": "Gespeichert, aber unter diesem Pfad wurde keine ausführbare Datei gefunden",
+    "copyPath": "Pfad kopieren"
   },
   "scriptRuntime": {
     "title": "Skript-Runtimes",

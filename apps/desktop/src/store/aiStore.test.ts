@@ -56,7 +56,8 @@ function seedSession(overrides: Partial<AiSession> = {}): AiSession {
     title: '新会话',
     messages: [],
     fileChanges: [],
-    cliSessionId: null,
+    participants: [],
+    activeTurns: [],
     isStreaming: false,
     createdAt: 1,
     updatedAt: 1,
@@ -85,8 +86,8 @@ describe('useAiStore.createSession / switchSession / getActiveSession', () => {
   it('switchSession changes the active session', () => {
     useAiStore.setState({
       sessions: [
-        { id: 'a', title: 'a', messages: [], fileChanges: [], cliSessionId: null, isStreaming: false, createdAt: 1, updatedAt: 1 },
-        { id: 'b', title: 'b', messages: [], fileChanges: [], cliSessionId: null, isStreaming: false, createdAt: 2, updatedAt: 2 },
+        { id: 'a', title: 'a', messages: [], fileChanges: [], participants: [], activeTurns: [], isStreaming: false, createdAt: 1, updatedAt: 1 },
+        { id: 'b', title: 'b', messages: [], fileChanges: [], participants: [], activeTurns: [], isStreaming: false, createdAt: 2, updatedAt: 2 },
       ],
       activeSessionId: 'a',
     });
@@ -103,8 +104,8 @@ describe('useAiStore.deleteSession', () => {
   it('removes the session and falls back to the first remaining one', () => {
     useAiStore.setState({
       sessions: [
-        { id: 'a', title: 'a', messages: [], fileChanges: [], cliSessionId: null, isStreaming: false, createdAt: 1, updatedAt: 1 },
-        { id: 'b', title: 'b', messages: [], fileChanges: [], cliSessionId: null, isStreaming: false, createdAt: 2, updatedAt: 2 },
+        { id: 'a', title: 'a', messages: [], fileChanges: [], participants: [], activeTurns: [], isStreaming: false, createdAt: 1, updatedAt: 1 },
+        { id: 'b', title: 'b', messages: [], fileChanges: [], participants: [], activeTurns: [], isStreaming: false, createdAt: 2, updatedAt: 2 },
       ],
       activeSessionId: 'a',
     });
@@ -196,60 +197,59 @@ describe('useAiStore message actions', () => {
     expect(msg.mode).toBe('agent');
   });
 
-  it('appendToLastMessage preserves the provider/model tag on the last message', () => {
+  it('appendMessageText targets one assistant message and preserves its tags', () => {
     seedSession();
-    useAiStore.getState().addMessage('assistant', 'Hello', undefined, undefined, 'anthropic', 'claude-sonnet-4-6');
-    useAiStore.getState().appendToLastMessage(' world');
+    const sid = 's1';
+    const first = useAiStore.getState().addMessage('assistant', 'Hello', sid, undefined, 'anthropic', 'claude-sonnet-4-6')!;
+    const second = useAiStore.getState().addMessage('assistant', 'Other', sid)!;
+    useAiStore.getState().appendMessageText(sid, first, ' world');
+    const msgs = useAiStore.getState().getSession(sid)!.messages;
+    expect(msgs.find((m) => m.id === first)).toMatchObject({
+      content: 'Hello world', provider: 'anthropic', model: 'claude-sonnet-4-6',
+    });
+    expect(msgs.find((m) => m.id === second)!.content).toBe('Other');
+  });
+
+  it('appendMessageThinking and images target a specific message', () => {
+    seedSession();
+    const id = useAiStore.getState().addMessage('assistant', 'x')!;
+    useAiStore.getState().appendMessageThinking('s1', id, 'reasoning');
+    useAiStore.getState().appendMessageImage('s1', id, { data: 'img', mediaType: 'image/png' });
     const msg = useAiStore.getState().getActiveSession()!.messages[0];
-    expect(msg.content).toBe('Hello world');
-    expect(msg.provider).toBe('anthropic');
-    expect(msg.model).toBe('claude-sonnet-4-6');
+    expect(msg.thinking).toBe('reasoning');
+    expect(msg.images).toEqual([{ data: 'img', mediaType: 'image/png', atOffset: 1 }]);
   });
 
-  it('appendToLastMessage concatenates onto the last message content', () => {
+  it('addMessageToolCall / completeMessageToolCall track a tool call lifecycle', () => {
     seedSession();
-    useAiStore.getState().addMessage('assistant', 'Hello');
-    useAiStore.getState().appendToLastMessage(' world');
-    expect(useAiStore.getState().getActiveSession()!.messages[0].content).toBe('Hello world');
-  });
-
-  it('appendThinking concatenates onto the last message thinking field', () => {
-    seedSession();
-    useAiStore.getState().addMessage('assistant', 'x');
-    useAiStore.getState().appendThinking('reasoning');
-    expect(useAiStore.getState().getActiveSession()!.messages[0].thinking).toBe('reasoning');
-  });
-
-  it('addToolCall / completeToolCall track a tool call lifecycle', () => {
-    seedSession();
-    useAiStore.getState().addMessage('assistant', 'running');
-    useAiStore.getState().addToolCall('tc1', 'search', { q: 'x' });
+    const id = useAiStore.getState().addMessage('assistant', 'running')!;
+    useAiStore.getState().addMessageToolCall('s1', id, 'tc1', 'search', { q: 'x' });
     const tc = useAiStore.getState().getActiveSession()!.messages[0].toolCalls![0];
     expect(tc.status).toBe('running');
     expect(tc.name).toBe('search');
 
-    useAiStore.getState().completeToolCall('tc1', 'result');
+    useAiStore.getState().completeMessageToolCall('s1', id, 'tc1', 'result');
     const done = useAiStore.getState().getActiveSession()!.messages[0].toolCalls![0];
     expect(done.status).toBe('done');
     expect(done.output).toBe('result');
   });
 
-  it('addToolCall dedupes by id when the same tool_start fires twice', () => {
+  it('addMessageToolCall dedupes by id when the same tool_start fires twice', () => {
     seedSession();
-    useAiStore.getState().addMessage('assistant', 'running');
-    useAiStore.getState().addToolCall('tc1', 'search', { q: 'x' });
-    useAiStore.getState().addToolCall('tc1', 'search', { q: 'x' });
+    const id = useAiStore.getState().addMessage('assistant', 'running')!;
+    useAiStore.getState().addMessageToolCall('s1', id, 'tc1', 'search', { q: 'x' });
+    useAiStore.getState().addMessageToolCall('s1', id, 'tc1', 'search', { q: 'x' });
     const calls = useAiStore.getState().getActiveSession()!.messages[0].toolCalls!;
     expect(calls).toHaveLength(1);
     expect(calls[0].status).toBe('running');
   });
 
-  it('completeToolCall truncates output longer than 5000 chars', () => {
+  it('completeMessageToolCall truncates output longer than 5000 chars', () => {
     seedSession();
-    useAiStore.getState().addMessage('assistant', 'x');
-    useAiStore.getState().addToolCall('tc1', 't');
+    const id = useAiStore.getState().addMessage('assistant', 'x')!;
+    useAiStore.getState().addMessageToolCall('s1', id, 'tc1', 't');
     const long = 'a'.repeat(6000);
-    useAiStore.getState().completeToolCall('tc1', long);
+    useAiStore.getState().completeMessageToolCall('s1', id, 'tc1', long);
     const out = useAiStore.getState().getActiveSession()!.messages[0].toolCalls![0].output!;
     expect(out.length).toBeLessThan(6000);
     expect(out).toContain('输出已截断');
@@ -320,17 +320,52 @@ describe('useAiStore file-change actions', () => {
   });
 });
 
-describe('useAiStore streaming + cli session + chat mode', () => {
+describe('useAiStore streaming + participants + turns', () => {
   it('setSessionStreaming toggles per-session streaming', () => {
     seedSession();
     useAiStore.getState().setSessionStreaming('s1', true);
     expect(useAiStore.getState().sessions[0].isStreaming).toBe(true);
   });
 
-  it('setCliSessionId records the CLI session id', () => {
+  it('ensureParticipant reuses the participant for the same agent and selects it', () => {
     seedSession();
-    useAiStore.getState().setCliSessionId('cli-1');
-    expect(useAiStore.getState().sessions[0].cliSessionId).toBe('cli-1');
+    const a = useAiStore.getState().ensureParticipant('s1', 'claude')!;
+    const b = useAiStore.getState().ensureParticipant('s1', 'codex')!;
+    const again = useAiStore.getState().ensureParticipant('s1', 'claude')!;
+    expect(again.id).toBe(a.id);
+    expect(b.id).not.toBe(a.id);
+    const session = useAiStore.getState().getSession('s1')!;
+    expect(session.participants.map((p) => p.agentId)).toEqual(['claude', 'codex']);
+    expect(session.activeParticipantId).toBe(a.id);
+  });
+
+  it('setParticipantCliSessionId stores the native thread per participant', () => {
+    seedSession();
+    const a = useAiStore.getState().ensureParticipant('s1', 'claude')!;
+    useAiStore.getState().setParticipantCliSessionId('s1', a.id, 'thread-1');
+    expect(useAiStore.getState().getSession('s1')!.participants[0].cliSessionId).toBe('thread-1');
+  });
+
+  it('beginTurn/endTurn track concurrent turns and streaming state', () => {
+    seedSession();
+    const sid = 's1';
+    const first = useAiStore.getState().addMessage('assistant', '', sid)!;
+    const second = useAiStore.getState().addMessage('assistant', '', sid)!;
+    useAiStore.getState().beginTurn(sid, first);
+    useAiStore.getState().beginTurn(sid, second);
+    let session = useAiStore.getState().getSession(sid)!;
+    expect(session.isStreaming).toBe(true);
+    expect(session.activeTurns).toEqual([first, second]);
+    expect(session.messages.every((m) => m.turnStatus === 'streaming')).toBe(true);
+    useAiStore.getState().endTurn(sid, first, 'done');
+    session = useAiStore.getState().getSession(sid)!;
+    expect(session.isStreaming).toBe(true);
+    expect(session.messages.find((m) => m.id === first)!.turnStatus).toBe('done');
+    useAiStore.getState().endTurn(sid, second, 'error');
+    session = useAiStore.getState().getSession(sid)!;
+    expect(session.isStreaming).toBe(false);
+    expect(session.activeTurns).toEqual([]);
+    expect(session.messages.find((m) => m.id === second)!.turnStatus).toBe('error');
   });
 
   it('setInputMode updates the input mode', () => {
@@ -340,22 +375,23 @@ describe('useAiStore streaming + cli session + chat mode', () => {
 });
 
 describe('useAiStore.clearMessages + pending attachments', () => {
-  it('clearMessages wipes messages, fileChanges, and cliSessionId for the active session', () => {
-    seedSession({ messages: [{ id: 'm', role: 'user', content: 'x', timestamp: 1 }], fileChanges: [makeFileChange('a.md')], cliSessionId: 'cli' });
+  it('clearMessages wipes messages, fileChanges, and participants for the active session', () => {
+    seedSession({ messages: [{ id: 'm', role: 'user', content: 'x', timestamp: 1 }], fileChanges: [makeFileChange('a.md')], participants: [{ id: 'p', agentId: 'claude', cliSessionId: 'cli' }], activeParticipantId: 'p' });
     useAiStore.getState().clearMessages();
     const s = useAiStore.getState().getActiveSession()!;
     expect(s.messages).toEqual([]);
     expect(s.fileChanges).toEqual([]);
-    expect(s.cliSessionId).toBeNull();
+    expect(s.participants).toEqual([]);
+    expect(s.activeParticipantId).toBeUndefined();
   });
 
-  it('clearContext drops cliSessionId + fileChanges but keeps messages', () => {
-    seedSession({ messages: [{ id: 'm', role: 'user', content: 'x', timestamp: 1 }], fileChanges: [makeFileChange('a.md')], cliSessionId: 'cli' });
+  it('clearContext drops participant threads + fileChanges but keeps messages and participants', () => {
+    seedSession({ messages: [{ id: 'm', role: 'user', content: 'x', timestamp: 1 }], fileChanges: [makeFileChange('a.md')], participants: [{ id: 'p', agentId: 'claude', cliSessionId: 'cli' }], activeParticipantId: 'p' });
     useAiStore.getState().clearContext();
     const s = useAiStore.getState().getActiveSession()!;
     expect(s.messages).toHaveLength(1);
     expect(s.fileChanges).toEqual([]);
-    expect(s.cliSessionId).toBeNull();
+    expect(s.participants).toEqual([{ id: 'p', agentId: 'claude', cliSessionId: null }]);
   });
 
   it('addFileToChat / consumePendingFiles buffer and drain attachments', () => {
@@ -392,7 +428,8 @@ describe('createEmptySession seeds pair (Phase 1)', () => {
           title: 'recent',
           messages: [],
           fileChanges: [],
-          cliSessionId: null,
+          participants: [],
+          activeTurns: [],
           isStreaming: false,
           createdAt: 2,
           updatedAt: 2,

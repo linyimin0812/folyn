@@ -110,15 +110,19 @@ export function buildExtensionAi(manifest: ExtensionManifest): ExtensionAiCapabi
       }
 
       let sharedSid: string | null = null;
+      let sharedMessageId: string | null = null;
       if (params.useSharedSession) {
         sharedSid = useAiStore.getState().createSession();
         useAiStore.getState().addMessage('user', params.prompt, sharedSid);
-        useAiStore.getState().addMessage('assistant', '', sharedSid);
-        useAiStore.getState().setSessionStreaming(sharedSid, true);
+        sharedMessageId = useAiStore.getState().addMessage('assistant', '', sharedSid) ?? null;
+        if (sharedMessageId) useAiStore.getState().beginTurn(sharedSid, sharedMessageId);
+        else useAiStore.getState().setSessionStreaming(sharedSid, true);
       }
 
-      const finalize = (streaming: boolean) => {
-        if (sharedSid) useAiStore.getState().setSessionStreaming(sharedSid, streaming);
+      const finalize = () => {
+        if (!sharedSid) return;
+        if (sharedMessageId) useAiStore.getState().endTurn(sharedSid, sharedMessageId, 'done');
+        else useAiStore.getState().setSessionStreaming(sharedSid, false);
       };
 
       try {
@@ -137,16 +141,16 @@ export function buildExtensionAi(manifest: ExtensionManifest): ExtensionAiCapabi
             const mapped = mapEvent(event);
             if (!mapped) return;
             params.onEvent(mapped);
-            if (sharedSid && mapped.type === 'text' && mapped.content) {
-              useAiStore.getState().appendToLastMessage(mapped.content, sharedSid);
+            if (sharedSid && sharedMessageId && mapped.type === 'text' && mapped.content) {
+              useAiStore.getState().appendMessageText(sharedSid, sharedMessageId, mapped.content);
             }
           },
         });
-        finalize(false);
+        finalize();
       } catch (err: unknown) {
         const msg = extensionAiErrorText(err);
         params.onEvent({ type: 'error', content: msg });
-        finalize(false);
+        finalize();
         throw err instanceof Error ? err : new Error(msg);
       }
     },

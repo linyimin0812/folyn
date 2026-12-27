@@ -15,7 +15,7 @@
     "appearance": "Apparence",
     "editor": "Éditeur",
     "shortcuts": "Raccourcis",
-    "cli": "Outils CLI",
+    "cli": "Agents",
     "models": "Services de modèles",
     "voice": "Saisie vocale",
     "templates": "Modèles de fichiers",
@@ -228,11 +228,45 @@
     }
   },
   "cli": {
-    "title": "Outils CLI",
-    "description": "Configurer les CLI d'IA pour l'édition intelligente des documents",
-    "cliAdapter": "CLI par défaut",
-    "detectMissing": "Détecter les CLI non configurées",
-    "adapterHint": "Les nouvelles sessions utilisent la CLI par défaut. Vous pouvez en choisir une autre pour la session avant le premier message.",
+    "title": "Agents",
+    "count": "{{count}}",
+    "sort": "Tri",
+    "frequent": "Fréquents",
+    "manual": "Manuel",
+    "refresh": "Actualiser",
+    "runInstall": "Exécuter l’installation dans le terminal",
+    "refreshHint": "Vérifier les versions npm et l’utilisation de Codex",
+    "account": "Compte / Clé",
+    "thinking": "Pensée",
+    "menu": "Menu",
+    "default": "Par défaut",
+    "missing": "Introuvable",
+    "failed": "Échec",
+    "noData": "Aucune donnée",
+    "scanning": "Recherche…",
+    "upgrade": "Mettre à jour",
+    "install": "Installer",
+    "details": "Détails",
+    "add": "Ajouter un agent",
+    "addHint": "Choisir dans le catalogue ACP ou saisir une commande",
+    "catalog": "Catalogue ACP",
+    "catalogError": "Catalogue indisponible. Saisissez la commande.",
+    "trust": "Le lancement peut télécharger et exécuter un paquet. Vérifiez la commande et sa source.",
+    "name": "Nom",
+    "args": "Arguments (un par ligne)",
+    "cancel": "Annuler",
+    "setDefault": "Par défaut",
+    "apply": "Enregistrer et vérifier",
+    "openTerminal": "Ouvrir {{agent}} dans le terminal",
+    "surfaceHint": "S’applique aux nouvelles sessions. Pensée affiche le raisonnement dans Chat.",
+    "terminalOnly": "Commande de terminal. Ajoutez une commande ACP pour Chat.",
+    "askUnavailable": "Choisissez un agent Chat compatible avec Ask en lecture seule.",
+    "permission": "Autoriser {{agent}} à exécuter « {{tool}} » une fois ?",
+    "copy": "Copier la commande",
+    "copied": "Copié",
+    "instructions": "Guide d’installation",
+    "remove": "Retirer l’agent",
+    "confirmRemove": "Confirmer la suppression",
     "adapters": {
       "claude": {
         "description": "CLI officiel d'Anthropic ; édition conversationnelle et multi-outils"
@@ -254,38 +288,44 @@
       },
       "gemini": {
         "description": "Envoie des tâches à Gemini CLI et reprend les sessions."
+      },
+      "dsh": {
+        "description": "DeepSeek Harness · ACP"
+      },
+      "kimi": {
+        "description": "Moonshot AI · ACP"
+      },
+      "zcode": {
+        "description": "Z.ai · CLI"
+      },
+      "minimax": {
+        "description": "MiniMax · CLI"
+      },
+      "antigravity": {
+        "description": "Google Antigravity · ACP"
+      },
+      "qwen": {
+        "description": "Qwen-Coder · ACP"
+      },
+      "grok": {
+        "description": "xAI · Grok Build · ACP"
       }
     },
     "cliPath": {
-      "label": "Chemin du CLI",
-      "detect": "Détecter",
-      "detectTitle": "Auto-détecter le chemin",
-      "hint": "Chemin ou nom de commande de l'exécutable ; cliquer « Détecter » pour rechercher",
-      "cannotRun": "Détection impossible : {{error}}",
-      "detected": "Détecté : {{path}}",
-      "notInstalled": "Non installé"
+      "label": "Chemin du CLI"
     },
     "settingsFile": {
-      "title": "Ouvrir le fichier de config de cet adaptateur dans l'éditeur Folyn",
       "missing": "Introuvable : {{path}}",
-      "missingHint": "Le fichier n'est pas encore créé (le CLI le crée généralement au premier lancement).",
-      "create": "Créer",
-      "createTitle": "Écrire un modèle minimal valide et l'ouvrir"
+      "create": "Créer"
     },
-    "test": {
-      "testing": "Test en cours…",
-      "label": "Vérifier la version",
-      "success": "Exécutable trouvé",
-      "exitCode": "Code de sortie {{code}}",
-      "cannotRun": "CLI non exécutable : {{error}}"
-    },
-    "usage": {
-      "title": "Utilisation",
-      "description": "Installez la CLI et connectez-vous. Détectez son chemin ou saisissez son nom. La vérification de version confirme uniquement le démarrage. Vérifiez les autorisations avant utilisation."
-    },
-    "result": {
-      "copy": "Copier le résultat"
-    }
+    "installedCount": "{{count}} installés",
+    "refreshDone": "Vérification terminée : {{count}} outils installés trouvés",
+    "sourceManual": "Chemin personnalisé utilisé. La détection automatique ne le modifie pas.",
+    "sourceAuto": "Détecté automatiquement. Saisissez une commande ou un chemin absolu pour le remplacer.",
+    "resetAuto": "Rétablir la détection automatique",
+    "savedOk": "Chemin enregistré et revérifié",
+    "savedMissing": "Enregistré, mais aucun exécutable trouvé à ce chemin",
+    "copyPath": "Copier le chemin"
   },
   "scriptRuntime": {
     "title": "Runtimes de script",

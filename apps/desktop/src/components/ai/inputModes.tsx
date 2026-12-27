@@ -100,7 +100,7 @@ registerInputMode({
   label: 'Agent',
   icon: makeSvgIcon(agentIcon),
   description: '全工具自主执行（可读写文件）',
-  permissionMode: 'bypassPermissions',
+  permissionMode: 'default',
   // bare:false aligns with interactive Claude Code: --bare isolates the
   // session and skips discovery of user/project skills (and CLAUDE.md /
   // cwd agents), so /skill-name from the slash dropdown would resolve to

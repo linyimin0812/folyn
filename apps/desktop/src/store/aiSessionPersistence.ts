@@ -20,13 +20,46 @@ interface LegacyPersistedState {
   fileChanges?: FileChange[];
 }
 
+/** Strip runtime-only turn state before writing a session to disk. */
+function serializeSession(session: AiSession): Omit<AiSession, 'isStreaming' | 'activeTurns'> {
+  const { isStreaming: _streaming, activeTurns: _turns, ...data } = session;
+  return {
+    ...data,
+    messages: (data.messages ?? []).map((message) => {
+      if (message.turnStatus !== 'streaming') return message;
+      const { turnStatus: _status, ...rest } = message;
+      return rest;
+    }),
+  };
+}
+
+/** Hydrate a persisted session: drop stale runtime turn flags and make sure
+ *  participant fields exist for sessions written by older builds. */
+function hydrateSession(session: Omit<AiSession, 'isStreaming' | 'activeTurns'>): AiSession {
+  const participants = session.participants ?? [];
+  const activeParticipantId = participants.some((p) => p.id === session.activeParticipantId)
+    ? session.activeParticipantId
+    : participants[0]?.id;
+  return {
+    ...session,
+    participants,
+    activeParticipantId,
+    messages: (session.messages ?? []).map((message) => {
+      if (message.turnStatus !== 'streaming') return message;
+      const { turnStatus: _status, ...rest } = message;
+      return rest;
+    }),
+    activeTurns: [],
+    isStreaming: false,
+  };
+}
+
 /** Save all sessions for a vault to individual files */
 export async function saveAllSessions(vaultId: string) {
   const { sessions, activeSessionId } = useAiStore.getState();
   await sessionStorage.saveMeta(vaultId, { activeSessionId });
   for (const session of sessions) {
-    const { isStreaming: _, ...data } = session;
-    await sessionStorage.saveSession(vaultId, session.id, data);
+    await sessionStorage.saveSession(vaultId, session.id, serializeSession(session));
   }
 }
 
@@ -39,8 +72,7 @@ export async function loadSessionsFromDisk(vaultId: string) {
     const intermediate = await storageClient.get<PersistedAiState>(`ai:sessions:${vaultId}`);
     if (intermediate?.sessions && intermediate.sessions.length > 0) {
       for (const s of intermediate.sessions) {
-        const { isStreaming: _, ...data } = s as AiSession & { isStreaming?: boolean };
-        await sessionStorage.saveSession(vaultId, s.id, data);
+        await sessionStorage.saveSession(vaultId, s.id, serializeSession(s));
       }
       await sessionStorage.saveMeta(vaultId, { activeSessionId: intermediate.activeSessionId ?? intermediate.sessions[0].id });
       await storageClient.remove(`ai:sessions:${vaultId}`);
@@ -56,9 +88,9 @@ export async function loadSessionsFromDisk(vaultId: string) {
 
   const sessions: AiSession[] = [];
   for (const id of ids) {
-    const data = await sessionStorage.loadSession<Omit<AiSession, 'isStreaming'>>(vaultId, id);
+    const data = await sessionStorage.loadSession<Omit<AiSession, 'isStreaming' | 'activeTurns'>>(vaultId, id);
     if (data) {
-      sessions.push({ ...data, isStreaming: false });
+      sessions.push(hydrateSession(data));
     }
   }
 
@@ -132,8 +164,7 @@ export async function loadAiSessionsForVault() {
   const legacy = await storageClient.get<PersistedAiState & LegacyPersistedState>(AI_LEGACY_KEY);
   if (legacy?.sessions && legacy.sessions.length > 0) {
     for (const s of legacy.sessions) {
-      const { isStreaming: _, ...data } = s as AiSession & { isStreaming?: boolean };
-      await sessionStorage.saveSession(vaultId, s.id, data);
+      await sessionStorage.saveSession(vaultId, s.id, serializeSession(s));
     }
     await sessionStorage.saveMeta(vaultId, { activeSessionId: legacy.activeSessionId ?? legacy.sessions[0].id });
     await storageClient.remove(AI_LEGACY_KEY);
@@ -144,8 +175,7 @@ export async function loadAiSessionsForVault() {
       messages: legacy.messages,
       fileChanges: legacy.fileChanges || [],
     };
-    const { isStreaming: _, ...data } = session;
-    await sessionStorage.saveSession(vaultId, session.id, data);
+    await sessionStorage.saveSession(vaultId, session.id, serializeSession(session));
     await sessionStorage.saveMeta(vaultId, { activeSessionId: session.id });
     await storageClient.remove(AI_LEGACY_KEY);
     await loadSessionsFromDisk(vaultId);
@@ -154,8 +184,7 @@ export async function loadAiSessionsForVault() {
     const intermediate = await storageClient.get<PersistedAiState>(`ai:sessions:${vaultId}`);
     if (intermediate?.sessions && intermediate.sessions.length > 0) {
       for (const s of intermediate.sessions) {
-        const { isStreaming: _, ...data } = s as AiSession & { isStreaming?: boolean };
-        await sessionStorage.saveSession(vaultId, s.id, data);
+        await sessionStorage.saveSession(vaultId, s.id, serializeSession(s));
       }
       await sessionStorage.saveMeta(vaultId, { activeSessionId: intermediate.activeSessionId ?? intermediate.sessions[0].id });
       await storageClient.remove(`ai:sessions:${vaultId}`);

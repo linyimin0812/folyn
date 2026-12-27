@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand, buildPiShellCommand, PiAdapter } from './piAdapter';
-import { splitJsonlLines } from './shell';
+import { translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand, PiAdapter } from './piAdapter';
 import type { CliStreamEvent } from './types';
 
 describe('translatePiEvent (pi JSONL → CliStreamEvent)', () => {
@@ -95,8 +94,8 @@ describe('mapClaudeToolsToPi (claude tool whitelist → pi tool names)', () => {
 });
 
 describe('buildPiSpawnArgs (pi --mode rpc arg vector)', () => {
-  it('base: --mode rpc --no-session --approve, nothing else', () => {
-    expect(buildPiSpawnArgs()).toEqual(['--mode', 'rpc', '--no-session', '--approve']);
+  it('creates a resumable session without overriding project trust', () => {
+    expect(buildPiSpawnArgs()).toEqual(['--mode', 'rpc', '--session-id', expect.any(String)]);
   });
 
   it('general chat: systemPrompt → --append-system-prompt (v1 exercised path)', () => {
@@ -104,8 +103,8 @@ describe('buildPiSpawnArgs (pi --mode rpc arg vector)', () => {
     const spIdx = args.indexOf('--append-system-prompt');
     expect(spIdx).toBeGreaterThan(-1);
     expect(args[spIdx + 1]).toBe('be concise');
-    expect(args).toContain('--no-session');
-    expect(args).toContain('--approve');
+    expect(args).toContain('--session-id');
+    expect(args).not.toContain('--approve');
     expect(args).not.toContain('--tools');
   });
 
@@ -128,29 +127,6 @@ describe('buildPiSpawnArgs (pi --mode rpc arg vector)', () => {
 describe('buildPromptCommand (stdin JSONL for pi rpc prompt)', () => {
   it('builds a {type:prompt, message} object (adapter appends \\n)', () => {
     expect(buildPromptCommand('hi')).toEqual({ type: 'prompt', message: 'hi' });
-  });
-});
-
-describe('buildPiShellCommand (cd + exec, stdin kept open for rpc)', () => {
-  it('puts the nvm bin first and respects the installed Pi launcher', () => {
-    const cmd = buildPiShellCommand('/Users/x/.nvm/bin/pi', '/vault', ['--mode', 'rpc']);
-    expect(cmd).toBe(`cd '/vault' && PATH='/Users/x/.nvm/bin':"$PATH" exec '/Users/x/.nvm/bin/pi' '--mode' 'rpc'`);
-  });
-
-  it('bare cliPath (no path separator, e.g. "pi"): falls back to invoking pi directly (relies on PATH/node shebang)', () => {
-    const cmd = buildPiShellCommand('pi', '/vault', ['--mode', 'rpc']);
-    expect(cmd.startsWith("cd '/vault' && exec ")).toBe(true);
-    expect(cmd).toContain("'pi'");
-    expect(cmd).not.toContain('/node');
-    expect(cmd).not.toContain('< /dev/null');
-  });
-
-  it('no workingDir: keeps shell launchers executable without a sibling node', () => {
-    const cmd = buildPiShellCommand('/Users/x/bin/pi', '', ['--mode', 'rpc']);
-    expect(cmd).toContain("exec '/Users/x/bin/pi'");
-    expect(cmd).not.toContain('/bin/node');
-    expect(cmd).not.toContain('cd ');
-    expect(cmd).not.toContain('< /dev/null');
   });
 });
 
@@ -194,33 +170,5 @@ describe('PiAdapter event bus', () => {
     a.offEvent(handler);
     (a as unknown as { emit: (e: { type: string }) => void }).emit({ type: 'error' });
     expect(received).toEqual(['text', 'done']);
-  });
-});
-
-describe('splitJsonlLines (\\n-only framing, per rpc.md)', () => {
-  // rpc.md: "Do not use generic line readers like Node readline, which also
-  // split on Unicode separators inside JSON payloads." split('\n') is safe.
-  it('splits complete lines and keeps the trailing remainder in the buffer', () => {
-    const out = splitJsonlLines('', '{"a":1}\n{"b":2}\npartial');
-    expect(out.lines).toEqual(['{"a":1}', '{"b":2}']);
-    expect(out.buffer).toBe('partial');
-  });
-
-  it('does NOT split on U+2028 / U+2029 inside JSON strings', () => {
-    const ls = '\u2028';
-    const ps = '\u2029';
-    const chunk = `{"text":"a${ls}b${ps}c"}\n`;
-    const out = splitJsonlLines('', chunk);
-    expect(out.lines).toHaveLength(1);
-    expect(out.buffer).toBe('');
-    // The single line still contains the separators (they are valid in JSON).
-    expect(out.lines[0]).toContain(ls);
-    expect(out.lines[0]).toContain(ps);
-  });
-
-  it('handles a chunk with no newline (all remains buffered)', () => {
-    const out = splitJsonlLines('', 'no-newline-here');
-    expect(out.lines).toEqual([]);
-    expect(out.buffer).toBe('no-newline-here');
   });
 });

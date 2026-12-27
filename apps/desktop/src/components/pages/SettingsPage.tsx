@@ -251,11 +251,10 @@ export function SettingsPage() {
 
       {/* Right panel: flex-1 min-w-0 so wide tabs (models 2-col, voice inputs,
           templates editor) shrink to fit instead of pushing past viewport.
-          cli uses the narrow 50vw column — its cards (input + 2 buttons) are
-          compact and don't need full width. overflow-x-hidden clips any
+          overflow-x-hidden clips any
           residual unbreakable content (long URLs, file paths). */}
       <div ref={contentRef} id="settings-content" tabIndex={-1} className="sc2 flex-1 overflow-y-auto overflow-x-hidden pt-[22px] pb-2 px-[26px] min-w-0">
-        <div className={`mx-auto w-full ${settingsTab === 'models' || settingsTab === 'voice' ? '' : 'max-w-[880px]'}`}>
+        <div className={`mx-auto w-full ${settingsTab === 'models' || settingsTab === 'voice' ? '' : settingsTab === 'cli' ? 'max-w-[1100px]' : 'max-w-[880px]'}`}>
         {/* -- 外观 -- */}
         {settingsTab === 'appearance' && (
           <div className="mb-8">

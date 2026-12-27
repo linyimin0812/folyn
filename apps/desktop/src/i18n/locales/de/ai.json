@@ -29,6 +29,18 @@
       "cancel": "Abbrechen"
     }
   },
+  "collab": {
+    "noParticipants": "Noch keine Agenten",
+    "addAgent": "Agent hinzufügen",
+    "allAdded": "Alle Agenten hinzugefügt",
+    "handoff": "Übergeben",
+    "handoffTitle": "Diese Unterhaltung an einen anderen Agenten übergeben",
+    "noTargets": "Keine Agenten zum Übergeben",
+    "parallel": "Parallel",
+    "parallelTitle": "Agenten auswählen, die die nächste Nachricht parallel bearbeiten",
+    "parallelActive": "Nächste Nachricht geht parallel an {{count}} Agenten (zum Abbrechen klicken)",
+    "parallelClear": "Parallel abbrechen"
+  },
   "chat": {
     "placeholder": "Nachricht eingeben; @ für Dateierwähnung...",
     "placeholderFallback": "Nachricht eingeben...",

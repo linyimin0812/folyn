@@ -74,9 +74,10 @@ export function TerminalView({ id, active }: TerminalViewProps) {
     // Preserve the session's custom title (first command) when the panel is
     // collapsed and reopened: only overwrite with the shell name while the
     // title is still the auto-generated default ("终端 N").
-    const sessionTitle = useTerminalStore
+    const session = useTerminalStore
       .getState()
-      .sessions.find((s) => s.id === id)?.title;
+      .sessions.find((s) => s.id === id);
+    const sessionTitle = session?.title;
     const hasCustomTitle = !!sessionTitle && !/^终端 \d+$/.test(sessionTitle);
     if (hasCustomTitle) {
       firstCommandSetRef.current = true;
@@ -127,7 +128,7 @@ export function TerminalView({ id, active }: TerminalViewProps) {
         // cancelled synchronously, so abort before attaching listeners or
         // spawning — otherwise two shells would share one terminal id and
         // their output would interleave (double rc output / double prompts).
-        if (cancelled) return;
+        if (cancelled || (session?.launch && session.status === 'exited')) return;
         unlistenOutput = await listen<{ id: string; data: string }>('terminal-output', (e) => {
           if (e.payload.id !== id || cancelled) return;
           try {
@@ -143,6 +144,7 @@ export function TerminalView({ id, active }: TerminalViewProps) {
         }
         unlistenExit = await listen<{ id: string }>('terminal-exit', (e) => {
           if (e.payload.id !== id) return;
+          spawnedRef.current = false;
           setStatus(id, 'exited');
         });
         if (cancelled) {
@@ -172,18 +174,22 @@ export function TerminalView({ id, active }: TerminalViewProps) {
           '';
         const shell = await invoke<string>('terminal_create', {
           id,
-          cwd: vaultRoot,
-          shell: null,
+          cwd: session?.launch?.cwd ?? vaultRoot,
+          shell: session?.launch?.executable ?? null,
+          agentArgs: session?.launch?.args ?? null,
           cols: Math.max(term.cols, 2),
           rows: Math.max(term.rows, 2),
           theme: resolvedTheme,
         });
         if (cancelled) {
-          // The effect was torn down while the shell was spawning — kill the
-          // fresh pty so it doesn't linger as an orphan.
-          invoke('terminal_kill', { id }).catch(() => {});
+          // A hidden dock can remount while spawn is in flight. Only a closed
+          // tab has relinquished its PTY. Never kill a newly attached view.
+          if (!useTerminalStore.getState().sessions.some(s => s.id === id)) {
+            invoke('terminal_kill', { id }).catch(() => {});
+          }
           return;
         }
+        if (useTerminalStore.getState().sessions.find(s => s.id === id)?.status === 'exited') return;
         spawnedRef.current = true;
         const shellName = shell.split(/[/\\]/).pop();
         if (shellName && !hasCustomTitle) setTitle(id, shellName);

@@ -15,7 +15,7 @@
     "appearance": "外観",
     "editor": "エディタ",
     "shortcuts": "ショートカット",
-    "cli": "CLIツール",
+    "cli": "エージェント",
     "models": "モデルサービス",
     "voice": "音声入力",
     "templates": "ファイルテンプレート",
@@ -228,11 +228,45 @@
     }
   },
   "cli": {
-    "title": "CLIツール",
-    "description": "スマートなドキュメント編集のためのAI CLIツールを設定",
-    "cliAdapter": "既定の CLI",
-    "detectMissing": "未設定の CLI を検出",
-    "adapterHint": "新しいセッションでは既定の CLI を使用します。最初の送信前に別の CLI を選ぶと、そのセッションで引き続き使用されます。",
+    "title": "エージェント",
+    "count": "{{count}} 件",
+    "sort": "並び順",
+    "frequent": "よく使う順",
+    "manual": "手動",
+    "refresh": "再検出",
+    "runInstall": "端末でインストールを実行",
+    "refreshHint": "再検出し npm のバージョンと Codex の使用量を確認",
+    "account": "アカウント / キー",
+    "thinking": "思考",
+    "menu": "メニュー",
+    "default": "既定",
+    "missing": "未検出",
+    "failed": "検出失敗",
+    "noData": "データなし",
+    "scanning": "検出中…",
+    "upgrade": "更新",
+    "install": "インストール",
+    "details": "詳細",
+    "add": "エージェントを追加",
+    "addHint": "ACP カタログから選択するか、起動コマンドを入力",
+    "catalog": "ACP カタログ",
+    "catalogError": "取得できません。手動で入力できます。",
+    "trust": "初回起動でパッケージを取得・実行する場合があります。コマンドと提供元を確認してください。",
+    "name": "名前",
+    "args": "起動引数（1 行に 1 つ）",
+    "cancel": "キャンセル",
+    "setDefault": "既定にする",
+    "apply": "保存して検出",
+    "openTerminal": "端末で {{agent}} を開く",
+    "surfaceHint": "新しいセッションに適用します。思考は Chat での表示を切り替えます。",
+    "terminalOnly": "端末で実行します。Chat には ACP コマンドを追加してください。",
+    "askUnavailable": "読み取り専用の Ask に対応する Chat を選択してください。",
+    "permission": "{{agent}} に「{{tool}}」を一度だけ許可しますか？",
+    "copy": "コマンドをコピー",
+    "copied": "コピー済み",
+    "instructions": "インストール手順",
+    "remove": "エージェントを削除",
+    "confirmRemove": "削除を確定",
     "adapters": {
       "claude": {
         "description": "Anthropic公式CLI。会話型編集とマルチツール呼び出しをサポート"
@@ -254,38 +288,44 @@
       },
       "gemini": {
         "description": "Gemini CLI へのタスク送信とセッションの再開に対応します。"
+      },
+      "dsh": {
+        "description": "DeepSeek Harness · ACP"
+      },
+      "kimi": {
+        "description": "Moonshot AI · ACP"
+      },
+      "zcode": {
+        "description": "Z.ai · CLI"
+      },
+      "minimax": {
+        "description": "MiniMax · CLI"
+      },
+      "antigravity": {
+        "description": "Google Antigravity · ACP"
+      },
+      "qwen": {
+        "description": "Qwen-Coder · ACP"
+      },
+      "grok": {
+        "description": "xAI · Grok Build · ACP"
       }
     },
     "cliPath": {
-      "label": "CLIパス",
-      "detect": "検出",
-      "detectTitle": "パスを自動検出",
-      "hint": "CLI実行可能ファイルのパスまたはコマンド名。「検出」をクリックで自動探索",
-      "notInstalled": "インストールされていません",
-      "cannotRun": "検出できません: {{error}}",
-      "detected": "検出: {{path}}"
+      "label": "CLIパス"
     },
     "settingsFile": {
-      "title": "このアダプタの設定ファイルをFolynエディタで開く",
       "missing": "見つかりません: {{path}}",
-      "missingHint": "設定ファイルがまだ作成されていません（CLIは通常初回実行時に作成）。",
-      "create": "作成",
-      "createTitle": "最小限の有効なテンプレートを書き出して開く"
+      "create": "作成"
     },
-    "test": {
-      "testing": "テスト中…",
-      "label": "バージョンを確認",
-      "success": "実行ファイルを確認しました",
-      "exitCode": "終了コード {{code}}",
-      "cannotRun": "CLIを実行できません: {{error}}"
-    },
-    "usage": {
-      "title": "使用方法",
-      "description": "CLI をインストールしてログインし、パスを検出するかコマンド名を入力します。バージョン確認では起動のみを確認します。使用前に権限を確認してください。"
-    },
-    "result": {
-      "copy": "結果をコピー"
-    }
+    "installedCount": "{{count}} 個インストール済み",
+    "refreshDone": "検出完了：{{count}} 個のインストール済みツールが見つかりました",
+    "sourceManual": "手動パスを使用中です。再検出しても変更されません。",
+    "sourceAuto": "自動検出されています。コマンド名または絶対パスで上書きできます。",
+    "resetAuto": "自動検出に戻す",
+    "savedOk": "パスを保存して再検出しました",
+    "savedMissing": "保存しましたが、このパスに実行ファイルが見つかりません",
+    "copyPath": "パスをコピー"
   },
   "scriptRuntime": {
     "title": "スクリプトランタイム",

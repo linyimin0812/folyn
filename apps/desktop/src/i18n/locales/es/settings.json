@@ -15,7 +15,7 @@
     "appearance": "Apariencia",
     "editor": "Editor",
     "shortcuts": "Atajos",
-    "cli": "Herramientas CLI",
+    "cli": "Agentes",
     "models": "Servicios de modelos",
     "voice": "Entrada de voz",
     "templates": "Plantillas de archivo",
@@ -228,11 +228,45 @@
     }
   },
   "cli": {
-    "title": "Herramientas CLI",
-    "description": "Configura herramientas CLI de IA para edición inteligente de documentos",
-    "cliAdapter": "CLI predeterminada",
-    "detectMissing": "Detectar CLI sin configurar",
-    "adapterHint": "Las sesiones nuevas usan la CLI predeterminada. Puedes elegir otra para la sesión antes del primer mensaje.",
+    "title": "Agentes",
+    "count": "{{count}}",
+    "sort": "Orden",
+    "frequent": "Frecuentes",
+    "manual": "Manual",
+    "refresh": "Detectar",
+    "runInstall": "Ejecutar instalación en terminal",
+    "refreshHint": "Detectar y consultar versiones de npm y uso de Codex",
+    "account": "Cuenta / Clave",
+    "thinking": "Pensar",
+    "menu": "Menú",
+    "default": "Predeterminado",
+    "missing": "No encontrado",
+    "failed": "Error",
+    "noData": "Sin datos",
+    "scanning": "Detectando…",
+    "upgrade": "Actualizar",
+    "install": "Instalar",
+    "details": "Detalles",
+    "add": "Añadir agente",
+    "addHint": "Elige del catálogo ACP o introduce un comando",
+    "catalog": "Catálogo ACP",
+    "catalogError": "Catálogo no disponible. Introduce el comando.",
+    "trust": "Al iniciar se puede descargar y ejecutar un paquete. Verifica el comando y la fuente.",
+    "name": "Nombre",
+    "args": "Argumentos (uno por línea)",
+    "cancel": "Cancelar",
+    "setDefault": "Predeterminar",
+    "apply": "Guardar y detectar",
+    "openTerminal": "Abrir {{agent}} en terminal",
+    "surfaceHint": "Se aplica a sesiones nuevas. Pensar muestra el razonamiento en Chat.",
+    "terminalOnly": "Usa el terminal. Añade un comando ACP para Chat.",
+    "askUnavailable": "Selecciona un agente Chat con modo Ask de solo lectura.",
+    "permission": "¿Permitir a {{agent}} ejecutar «{{tool}}» una vez?",
+    "copy": "Copiar comando",
+    "copied": "Copiado",
+    "instructions": "Guía de instalación",
+    "remove": "Eliminar agente",
+    "confirmRemove": "Confirmar eliminación",
     "adapters": {
       "claude": {
         "description": "CLI oficial de Anthropic; soporta edición conversacional y multi-herramienta"
@@ -254,38 +288,44 @@
       },
       "gemini": {
         "description": "Envía tareas a Gemini CLI y reanuda sesiones."
+      },
+      "dsh": {
+        "description": "DeepSeek Harness · ACP"
+      },
+      "kimi": {
+        "description": "Moonshot AI · ACP"
+      },
+      "zcode": {
+        "description": "Z.ai · CLI"
+      },
+      "minimax": {
+        "description": "MiniMax · CLI"
+      },
+      "antigravity": {
+        "description": "Google Antigravity · ACP"
+      },
+      "qwen": {
+        "description": "Qwen-Coder · ACP"
+      },
+      "grok": {
+        "description": "xAI · Grok Build · ACP"
       }
     },
     "cliPath": {
-      "label": "Ruta del CLI",
-      "detect": "Detectar",
-      "detectTitle": "Auto-detectar ruta",
-      "hint": "Ruta o nombre del comando del ejecutable; haz clic en \"Detectar\" para buscar",
-      "cannotRun": "No se pudo detectar: {{error}}",
-      "detected": "Detectado: {{path}}",
-      "notInstalled": "No instalado"
+      "label": "Ruta del CLI"
     },
     "settingsFile": {
-      "title": "Abrir el archivo de config de este adaptador en el editor Folyn",
       "missing": "No encontrado: {{path}}",
-      "missingHint": "El archivo no se ha creado aún (normalmente el CLI lo crea en la primera ejecución).",
-      "create": "Crear",
-      "createTitle": "Escribir una plantilla mínima válida y abrirla"
+      "create": "Crear"
     },
-    "test": {
-      "testing": "Probando…",
-      "label": "Verificar versión",
-      "success": "Ejecutable encontrado",
-      "exitCode": "Código de salida {{code}}",
-      "cannotRun": "No se puede ejecutar CLI: {{error}}"
-    },
-    "usage": {
-      "title": "Uso",
-      "description": "Instala la CLI e inicia sesión. Detecta la ruta o escribe el comando. La comprobación de versión solo verifica el inicio. Revisa los permisos antes de usarla."
-    },
-    "result": {
-      "copy": "Copiar resultado"
-    }
+    "installedCount": "{{count}} instalados",
+    "refreshDone": "Comprobación completada: {{count}} herramientas instaladas encontradas",
+    "sourceManual": "Usando una ruta personalizada. La detección automática no la sobrescribe.",
+    "sourceAuto": "Detectado automáticamente. Introduce un comando o ruta absoluta para cambiarlo.",
+    "resetAuto": "Volver a detección automática",
+    "savedOk": "Ruta guardada y comprobada de nuevo",
+    "savedMissing": "Guardado, pero no se encontró un ejecutable en esta ruta",
+    "copyPath": "Copiar ruta"
   },
   "scriptRuntime": {
     "title": "Runtimes de script",

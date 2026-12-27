@@ -1,4 +1,4 @@
-import { isAdapterId, resolveExecutable } from '@folyn/cli-adapter';
+import { emptyAgentSettings, findAgent, readAgentSettings, type AgentSettings, type Agent, type Preference } from '@/services/agentCatalog';
 import { create } from 'zustand';
 import { registerPersistSlice } from './settingsPersistence';
 import {
@@ -80,6 +80,7 @@ function seedBundledBaseUrl(
 export const PERSIST_KEYS_AI_CONFIG = [
   'cliAdapter',
   'cliPaths',
+  'agentSettings',
   // ponytail: per-feature adapter overrides. Empty {} → fall back to cliAdapter
   // (global). Feature ids: 'wiki'.
   // Unspecified features keep following the global selector — see getFeatureAdapter.
@@ -203,6 +204,11 @@ export function resolvePairForSession(
 
 export interface AiConfigState {
   cliAdapter: string;
+  agentSettings: AgentSettings;
+  setAgentPreference: (id: string, preference: Preference) => void;
+  setAgentOrder: (order: string[] | null) => void;
+  addCustomAgent: (agent: Agent) => void;
+  removeCustomAgent: (id: string) => void;
   /** Explicit executable paths or command names by adapter ID. */
   cliPaths: Record<string, string>;
   /** Per-feature CLI adapter override. Keyed by feature id
@@ -364,6 +370,7 @@ function flatMirrors(slot: ProviderSettings | undefined) {
 
 export const useAiConfigStore = create<AiConfigState>((set, get) => ({
   cliAdapter: 'claude',
+  agentSettings: emptyAgentSettings(),
   cliPaths: {},
   featureCliAdapter: {},
   chatProvider: 'anthropic',
@@ -383,8 +390,36 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
   kbAutoBuild: true,
 
   setCliAdapter: (cliAdapter) => {
-    if (!isAdapterId(cliAdapter)) return;
-    set({ cliAdapter });
+    const settings = get().agentSettings;
+    if (!findAgent(cliAdapter, settings)) return;
+    const preferences = { ...settings.preferences, [cliAdapter]: { ...settings.preferences[cliAdapter], hidden: false } };
+    set({ cliAdapter, agentSettings: { ...settings, preferences } });
+    persist();
+  },
+  setAgentPreference: (id, preference) => {
+    const settings = get().agentSettings;
+    if (!findAgent(id, settings) || (id === get().cliAdapter && preference.hidden)) return;
+    const preferences = { ...settings.preferences, [id]: { ...settings.preferences[id], ...preference } };
+    set({ agentSettings: { ...settings, preferences } });
+    persist();
+  },
+  setAgentOrder: (order) => {
+    set(s => ({ agentSettings: { ...s.agentSettings, order } }));
+    persist();
+  },
+  addCustomAgent: (agent) => {
+    const settings = get().agentSettings;
+    set({ agentSettings: readAgentSettings({ ...settings, custom: [...settings.custom, agent] }) });
+    persist();
+  },
+  removeCustomAgent: (id) => {
+    const { agentSettings, cliAdapter, cliPaths } = get();
+    if (!agentSettings.custom.some(agent => agent.id === id)) return;
+    const { [id]: _removed, ...paths } = cliPaths;
+    const custom = agentSettings.custom.filter(agent => agent.id !== id);
+    const next = readAgentSettings({ ...agentSettings, custom });
+    if (cliAdapter === id) next.preferences.claude = { ...next.preferences.claude, hidden: false };
+    set({ agentSettings: next, cliAdapter: cliAdapter === id ? 'claude' : cliAdapter, cliPaths: paths });
     persist();
   },
   setCliPathFor: (adapterId, path) => {
@@ -620,7 +655,10 @@ export const useAiConfigStore = create<AiConfigState>((set, get) => ({
 
   hydrate: (blob) => {
     const patch: Partial<AiConfigState> = {};
-    if (typeof blob.cliAdapter === 'string' && isAdapterId(blob.cliAdapter)) patch.cliAdapter = blob.cliAdapter;
+    patch.agentSettings = readAgentSettings(blob.agentSettings);
+    patch.cliAdapter = typeof blob.cliAdapter === 'string' && findAgent(blob.cliAdapter, patch.agentSettings) ? blob.cliAdapter : 'claude';
+    const defaultPreference = patch.agentSettings.preferences[patch.cliAdapter];
+    if (defaultPreference) defaultPreference.hidden = false;
     const cliPaths: Record<string, string> = {};
     if (isRecord(blob.cliPaths)) {
       for (const [k, val] of Object.entries(blob.cliPaths)) {
@@ -727,8 +765,9 @@ export function getFeatureCliPath(
   state: AiConfigState = useAiConfigStore.getState(),
 ): string {
   const id = getFeatureAdapter(feature, state);
-  if (!isAdapterId(id)) throw new Error(`Unknown adapter "${id}"`);
-  return resolveExecutable(id, state.cliPaths[id]);
+  const agent = findAgent(id, state.agentSettings);
+  if (!agent) throw new Error(`Unknown adapter "${id}"`);
+  return state.cliPaths[id]?.trim() || agent.executable;
 }
 
 function mergeScriptRuntimes(persisted: unknown): RuntimeConfig[] {

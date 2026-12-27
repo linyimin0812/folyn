@@ -3,7 +3,15 @@ import { isTauri } from '@/utils/platform';
 
 export type TerminalStatus = 'spawning' | 'running' | 'exited';
 
+export interface TerminalLaunch {
+  title: string;
+  executable: string;
+  args: string[];
+  cwd: string;
+}
+
 export interface TerminalSessionInfo {
+  launch?: TerminalLaunch;
   id: string;
   title: string;
   status: TerminalStatus;
@@ -14,7 +22,7 @@ interface TerminalState {
   sessions: TerminalSessionInfo[];
   activeId: string | null;
   /** Add a tab (status "spawning"); TerminalView actually spawns the PTY. */
-  addSession: () => string;
+  addSession: (launch?: TerminalLaunch) => string;
   removeSession: (id: string) => void;
   setActive: (id: string) => void;
   setStatus: (id: string, status: TerminalStatus) => void;
@@ -34,11 +42,11 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   sessions: [],
   activeId: null,
 
-  addSession: () => {
+  addSession: (launch) => {
     const id = nextTerminalId();
-    const title = `终端 ${get().sessions.length + 1}`;
+    const title = launch?.title ?? `终端 ${get().sessions.length + 1}`;
     set((state) => ({
-      sessions: [...state.sessions, { id, title, status: 'spawning', createdAt: Date.now() }],
+      sessions: [...state.sessions, { id, title, launch, status: 'spawning', createdAt: Date.now() }],
       activeId: id,
     }));
     return id;

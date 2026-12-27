@@ -52,8 +52,8 @@ describe('AiPanel with real session data', () => {
     const { useAiStore } = await import('@/store/aiStore');
     const sid = useAiStore.getState().createSession();
     useAiStore.getState().addMessage('user', '帮我总结这个文件\n第二行', sid);
-    useAiStore.getState().addMessage('assistant', '好的，这是总结。', sid, undefined, 'anthropic', 'claude-sonnet-4');
-    useAiStore.getState().appendThinking('先读取文件…', sid);
+    const msgId = useAiStore.getState().addMessage('assistant', '好的，这是总结。', sid, undefined, 'anthropic', 'claude-sonnet-4')!;
+    useAiStore.getState().appendMessageThinking(sid, msgId, '先读取文件…');
     useEditorViewStateStore.setState({ aiPanelVisible: true });
     render(<AiPanel />);
     expect(screen.getAllByText(/帮我总结这个文件/).length).toBeGreaterThanOrEqual(1);

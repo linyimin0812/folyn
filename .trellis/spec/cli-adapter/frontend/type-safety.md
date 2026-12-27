@@ -101,9 +101,10 @@ app (input modes, feature agents) and the CLI adapter. Desktop input modes
 ### Signatures
 
 ```ts
-export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions';
+export type PermissionMode = 'default' | 'plan';
 
 export interface CliSendOptions {
+  browser?: { endpoint: string; token: string };
   resumeSessionId?: string;
   agent?: string;
   agents?: Record<string, CliAgentDefinition>;
@@ -116,16 +117,9 @@ export interface CliSendOptions {
 
 ### Contracts & Invariants
 
-- **Backward compatibility**: `buildClaudeArgs` MUST default
-  `options?.permissionMode ?? 'bypassPermissions'` so callers that don't set it
-  keep the historical full-tool behavior. New optional fields must never break
-  existing callers.
-- **Flag ordering** (enforced by `buildClaudeArgs`):
-  base flags → `--bare` → `--append-system-prompt` → `--agent`/`--agents`/`--add-dir`
-  → `--resume` → `<prompt>`. `--append-system-prompt` is placed after `--bare`
-  and before `--resume` so it is never parsed as part of the prompt.
-- **Falsy suppression**: empty-string / undefined `systemPrompt` MUST NOT emit
-  `--append-system-prompt`.
+- Default to provider approval handling. Enforce the Ask capability in both the launcher and the session adapter.
+- Pass user input over stdin. Keep the provider session ID distinct from the Folyn conversation ID. The former belongs to the protocol and the latter identifies the host process.
+- Append nonempty system instructions before the agent flags and any resume option.
 - **Defensive merge at the desktop boundary**: `resolveSendOptions(modeId, base)`
   merges a mode's declarative fields onto `base`, then applies the optional
   `buildSendOptions` escape hatch, and MUST return `base` unchanged for an
@@ -135,8 +129,8 @@ export interface CliSendOptions {
 
 | Condition | Behavior |
 |-----------|----------|
-| `permissionMode` unset | emit `--permission-mode bypassPermissions` (default) |
-| `permissionMode: 'plan'` | emit `--permission-mode plan`, no `bypassPermissions` |
+| `permissionMode` unset | emit `--permission-mode default` |
+| `permissionMode: 'plan'` | restrict Claude to read tools and plan mode |
 | `systemPrompt: ''` or `undefined` | omit `--append-system-prompt` |
 | `systemPrompt: 'be concise'` | emit `--append-system-prompt be concise` |
 | unknown `modeId` passed to `resolveSendOptions` | return `base` unchanged, no throw |
@@ -144,24 +138,13 @@ export interface CliSendOptions {
 ### Tests Required
 
 `packages/cli-adapter/src/claudeAdapter.test.ts` — `buildClaudeArgs` must
-assert: default permission-mode (backward compat), `plan` override,
+assert default permissions, `plan` restrictions,
 `--append-system-prompt` value + empty suppression, and full ordering
 (`--append-system-prompt` after `--bare`, before `--agent`/`--resume`).
 `apps/desktop/src/components/ai/inputModes.test.ts` — `resolveSendOptions`
 must assert declarative merge, escape-hatch override, and unknown-id passthrough.
 
 ### Wrong vs Correct
-
-#### Wrong — break the default
-```ts
-// buildClaudeArgs reads permissionMode with no default
-'--permission-mode', options?.permissionMode,   // undefined -> invalid CLI flag value
-```
-
-#### Correct
-```ts
-'--permission-mode', options?.permissionMode ?? 'bypassPermissions',
-```
 
 #### Wrong — leak ordering / throw on stale id
 ```ts

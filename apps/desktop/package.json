@@ -33,6 +33,7 @@
     "@folyn/extension-host": "workspace:*",
     "@folyn/vault-provider": "workspace:*",
     "@lezer/highlight": "^1.2.3",
+    "@lobehub/icons-static-svg": "1.107.0",
     "@radix-ui/react-collapsible": "^1.1.15",
     "@replit/codemirror-indentation-markers": "^6.5.3",
     "@replit/codemirror-minimap": "^0.5.2",

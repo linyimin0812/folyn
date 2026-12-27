@@ -7,7 +7,9 @@ const { runRigChatMock, aiConfigGetMock, aiStoreMock, vaultStoreMock, modelLooku
     aiStoreMock: {
       createSession: vi.fn(),
       addMessage: vi.fn(),
-      appendToLastMessage: vi.fn(),
+      appendMessageText: vi.fn(),
+      beginTurn: vi.fn(),
+      endTurn: vi.fn(),
       setSessionStreaming: vi.fn(),
     },
     vaultStoreMock: {
@@ -90,7 +92,10 @@ beforeEach(() => {
   aiConfigGetMock.mockReturnValue(configuredState());
   aiStoreMock.createSession.mockReset();
   aiStoreMock.addMessage.mockReset();
-  aiStoreMock.appendToLastMessage.mockReset();
+  aiStoreMock.addMessage.mockReturnValueOnce('shared-user').mockReturnValueOnce('shared-msg');
+  aiStoreMock.appendMessageText.mockReset();
+  aiStoreMock.beginTurn.mockReset();
+  aiStoreMock.endTurn.mockReset();
   aiStoreMock.setSessionStreaming.mockReset();
   aiStoreMock.createSession.mockReturnValue('shared-sid');
   vaultStoreMock.readFile.mockReset();
@@ -201,9 +206,9 @@ describe('buildExtensionAi / ai.chat', () => {
 
     expect(aiStoreMock.createSession).toHaveBeenCalledTimes(1);
     expect(aiStoreMock.addMessage).toHaveBeenCalledWith('user', 'p', 'shared-sid');
-    expect(aiStoreMock.setSessionStreaming).toHaveBeenCalledWith('shared-sid', true);
-    expect(aiStoreMock.appendToLastMessage).toHaveBeenCalledWith('hi', 'shared-sid');
-    expect(aiStoreMock.setSessionStreaming).toHaveBeenLastCalledWith('shared-sid', false);
+    expect(aiStoreMock.beginTurn).toHaveBeenCalledWith('shared-sid', 'shared-msg');
+    expect(aiStoreMock.appendMessageText).toHaveBeenCalledWith('shared-sid', 'shared-msg', 'hi');
+    expect(aiStoreMock.endTurn).toHaveBeenCalledWith('shared-sid', 'shared-msg', 'done');
   });
 
   it('emits error event and rethrows when runRigChat rejects', async () => {

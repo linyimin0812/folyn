@@ -1,4 +1,4 @@
-import { releaseAdapter } from '@/services/cliSessions';
+import { releaseParticipants } from '@/services/cliSessions';
 import { create } from 'zustand';
 import type { CliMessage, FileChange, MessageAttachment } from '@folyn/cli-adapter';
 import type { FileChangeApplier } from '@/services/fileChangeApplier';
@@ -33,14 +33,25 @@ export function getFileChangeApplier(): FileChangeApplier | null {
   return fileChangeApplier;
 }
 
+export interface SessionParticipant {
+  id: string;
+  agentId: string;
+  /** Native CLI thread id owned by this participant; null until bound. */
+  cliSessionId: string | null;
+}
+
 export interface AiSession {
   id: string;
   title: string;
   messages: CliMessage[];
   fileChanges: FileChange[];
-  /** Bound on explicit selection or first CLI send. Only its owner may resume. */
-  cliAdapter?: string;
-  cliSessionId: string | null;
+  /** Agent CLIs taking part in this conversation. One participant per agent. */
+  participants: SessionParticipant[];
+  /** Participant that receives the next user message. */
+  activeParticipantId?: string;
+  /** Assistant message ids with a turn in flight (runtime only). */
+  activeTurns: string[];
+  /** True while any rig stream or CLI participant turn is running. */
   isStreaming: boolean;
   createdAt: number;
   updatedAt: number;
@@ -84,23 +95,30 @@ interface AiState {
     model?: string,
     mode?: string,
     cliAdapter?: string,
-  ) => void;
-  appendToLastMessage: (token: string, sessionId?: string) => void;
-  appendImageToLastMessage: (image: { data: string; mediaType: string }, sessionId?: string) => void;
-  appendThinking: (token: string, sessionId?: string) => void;
-  addToolCall: (id: string, name: string, input?: Record<string, unknown>, sessionId?: string) => void;
-  completeToolCall: (id: string, output?: string, sessionId?: string) => void;
+    participantId?: string,
+  ) => string | undefined;
+  /** Stream events are routed to one assistant message, so parallel turns
+   *  never append into each other. */
+  appendMessageText: (sessionId: string, messageId: string, token: string) => void;
+  appendMessageImage: (sessionId: string, messageId: string, image: { data: string; mediaType: string }) => void;
+  appendMessageThinking: (sessionId: string, messageId: string, token: string) => void;
+  addMessageToolCall: (sessionId: string, messageId: string, id: string, name: string, input?: Record<string, unknown>) => void;
+  completeMessageToolCall: (sessionId: string, messageId: string, id: string, output?: string) => void;
   addFileChange: (change: FileChange, sessionId?: string) => void;
   acceptChange: (path: string) => void;
   rejectChange: (path: string) => Promise<void>;
   acceptAll: () => void;
   rejectAll: () => Promise<void>;
   setSessionStreaming: (sessionId: string, streaming: boolean) => void;
-  setCliSessionId: (sessionId: string, targetSessionId?: string) => void;
+  beginTurn: (sessionId: string, messageId: string) => void;
+  endTurn: (sessionId: string, messageId: string, status: 'done' | 'error') => void;
+  /** Find the participant for agentId, creating it on first use, and make it active. */
+  ensureParticipant: (sessionId: string, agentId: string) => SessionParticipant | undefined;
+  selectParticipant: (sessionId: string, participantId: string) => void;
+  setParticipantCliSessionId: (sessionId: string, participantId: string, cliSessionId: string | null) => void;
   clearMessages: () => void;
-  /** Drop the agent's accumulated context (cliSessionId + fileChanges) on
-   *  the active session WITHOUT clearing visible messages. Next send starts
-   *  a fresh CLI adapter session. */
+  /** Drop every participant's native thread and fileChanges WITHOUT clearing
+   *  visible messages. Next send starts fresh CLI threads. */
   clearContext: () => void;
 
   /** Set the (provider, model) pair on a specific session. Writes only the
@@ -114,7 +132,6 @@ interface AiState {
    *  layer. Falls back to the global inputMode for legacy sessions without
    *  a mode field. */
   setSessionMode: (sessionId: string, mode: string) => void;
-  setSessionAdapter: (sessionId: string, adapterId: string) => void;
 
   /** Patch the attachments of the session's most recent user message.
    *  AiPanel adds the user bubble with blob-preview URLs before the blobs
@@ -156,7 +173,8 @@ export function createEmptySession(): AiSession {
     title: '新会话',
     messages: [],
     fileChanges: [],
-    cliSessionId: null,
+    participants: [],
+    activeTurns: [],
     isStreaming: false,
     createdAt: now,
     updatedAt: now,
@@ -202,7 +220,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     const state = get();
     const target = state.sessions.find((s) => s.id === id);
     if (target?.isStreaming) return;
-    void releaseAdapter(id);
+    void releaseParticipants((target?.participants ?? []).map((p) => p.id));
     const remaining = state.sessions.filter((s) => s.id !== id);
     let nextActiveId = state.activeSessionId;
     if (state.activeSessionId === id) {
@@ -214,8 +232,9 @@ export const useAiStore = create<AiState>((set, get) => ({
     persistAiState();
   },
 
-  addMessage: (role, content, sessionId?, attachments?, provider?, model?, mode?, cliAdapter?) => {
+  addMessage: (role, content, sessionId?, attachments?, provider?, model?, mode?, cliAdapter?, participantId?) => {
     const targetId = sessionId || get().activeSessionId;
+    const id = generateId();
     if (!targetId) return;
     // ponytail: tag at creation time — provider/model/mode are spread onto the
     // CliMessage only when explicitly passed (PR4: AiPanel forwards the
@@ -226,7 +245,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     // Legacy messages (provider/mode undefined) render without the tag —
     // see ChatMessageList.
     const msg: CliMessage = {
-      id: generateId(),
+      id,
       role,
       content,
       timestamp: Date.now(),
@@ -235,6 +254,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       ...(model ? { model } : {}),
       ...(mode ? { mode } : {}),
       ...(cliAdapter ? { cliAdapter } : {}),
+      ...(participantId ? { participantId } : {}),
     };
     set((state) => ({
       sessions: updateSession(state.sessions, targetId, (s) => {
@@ -245,101 +265,69 @@ export const useAiStore = create<AiState>((set, get) => ({
         return updated;
       }),
     }));
+    return id;
   },
 
-  appendToLastMessage: (token, sessionId?) => {
-    const targetId = sessionId || get().activeSessionId;
-    if (!targetId) return;
+  appendMessageText: (sessionId, messageId, token) => {
     set((state) => ({
-      sessions: updateSession(state.sessions, targetId, (s) => {
-        const msgs = [...s.messages];
-        if (msgs.length > 0) {
-          const last = msgs[msgs.length - 1];
-          msgs[msgs.length - 1] = { ...last, content: last.content + token };
-        }
-        return { ...s, messages: msgs, updatedAt: Date.now() };
-      }),
+      sessions: updateSession(state.sessions, sessionId, (s) => ({
+        ...s,
+        messages: s.messages.map((m) => (m.id === messageId ? { ...m, content: m.content + token } : m)),
+        updatedAt: Date.now(),
+      })),
     }));
   },
 
-  appendImageToLastMessage: (image, sessionId?) => {
-    const targetId = sessionId || get().activeSessionId;
-    if (!targetId) return;
+  appendMessageImage: (sessionId, messageId, image) => {
     set((state) => ({
-      sessions: updateSession(state.sessions, targetId, (s) => {
-        const msgs = [...s.messages];
-        if (msgs.length > 0) {
-          const last = msgs[msgs.length - 1];
-          // ponytail: `atOffset` is `last.content.length` at the time the
-          // image event arrives — the image sits at the END of the text
-          // accumulated so far. The frontend renders text-before-image,
-          // image, then text-after (where text-after comes from subsequent
-          // 'text' deltas that extend `last.content` past `atOffset`).
-          const atOffset = last.content.length;
-          const img = { ...image, atOffset };
-          msgs[msgs.length - 1] = {
-            ...last,
-            images: [...(last.images || []), img],
-          };
-        }
-        return { ...s, messages: msgs, updatedAt: Date.now() };
-      }),
+      sessions: updateSession(state.sessions, sessionId, (s) => ({
+        ...s,
+        messages: s.messages.map((m) => {
+          if (m.id !== messageId) return m;
+          const img = { ...image, atOffset: m.content.length };
+          return { ...m, images: [...(m.images || []), img] };
+        }),
+        updatedAt: Date.now(),
+      })),
     }));
   },
 
-  appendThinking: (token, sessionId?) => {
-    const targetId = sessionId || get().activeSessionId;
-    if (!targetId) return;
+  appendMessageThinking: (sessionId, messageId, token) => {
     set((state) => ({
-      sessions: updateSession(state.sessions, targetId, (s) => {
-        const msgs = [...s.messages];
-        if (msgs.length > 0) {
-          const last = msgs[msgs.length - 1];
-          msgs[msgs.length - 1] = { ...last, thinking: (last.thinking || '') + token };
-        }
-        return { ...s, messages: msgs, updatedAt: Date.now() };
-      }),
+      sessions: updateSession(state.sessions, sessionId, (s) => ({
+        ...s,
+        messages: s.messages.map((m) => (m.id === messageId ? { ...m, thinking: (m.thinking || '') + token } : m)),
+        updatedAt: Date.now(),
+      })),
     }));
   },
 
-  addToolCall: (id, name, input, sessionId?) => {
-    const targetId = sessionId || get().activeSessionId;
-    if (!targetId) return;
+  addMessageToolCall: (sessionId, messageId, id, name, input) => {
     set((state) => ({
-      sessions: updateSession(state.sessions, targetId, (s) => {
-        const msgs = [...s.messages];
-        if (msgs.length > 0) {
-          const last = msgs[msgs.length - 1];
-          const existing = last.toolCalls?.find((tc) => tc.id === id);
-          if (existing) return { ...s, messages: msgs, updatedAt: Date.now() };
-          msgs[msgs.length - 1] = {
-            ...last,
-            toolCalls: [...(last.toolCalls || []), { id, name, status: 'running' as const, input }],
-          };
-        }
-        return { ...s, messages: msgs, updatedAt: Date.now() };
-      }),
+      sessions: updateSession(state.sessions, sessionId, (s) => ({
+        ...s,
+        messages: s.messages.map((m) => {
+          if (m.id !== messageId || m.toolCalls?.some((tc) => tc.id === id)) return m;
+          return { ...m, toolCalls: [...(m.toolCalls || []), { id, name, status: 'running' as const, input }] };
+        }),
+        updatedAt: Date.now(),
+      })),
     }));
   },
 
-  completeToolCall: (id, output, sessionId?) => {
-    const targetId = sessionId || get().activeSessionId;
-    if (!targetId) return;
+  completeMessageToolCall: (sessionId, messageId, id, output) => {
     const safeOutput = output && output.length > 5000 ? output.slice(0, 5000) + '\n...(输出已截断)' : output;
     set((state) => ({
-      sessions: updateSession(state.sessions, targetId, (s) => {
-        const msgs = [...s.messages];
-        if (msgs.length > 0) {
-          const last = msgs[msgs.length - 1];
-          msgs[msgs.length - 1] = {
-            ...last,
-            toolCalls: (last.toolCalls || []).map((tc) =>
-              tc.id === id ? { ...tc, status: 'done' as const, output: safeOutput } : tc,
-            ),
-          };
-        }
-        return { ...s, messages: msgs, updatedAt: Date.now() };
-      }),
+      sessions: updateSession(state.sessions, sessionId, (s) => ({
+        ...s,
+        messages: s.messages.map((m) => (m.id !== messageId ? m : {
+          ...m,
+          toolCalls: (m.toolCalls || []).map((tc) =>
+            tc.id === id ? { ...tc, status: 'done' as const, output: safeOutput } : tc,
+          ),
+        })),
+        updatedAt: Date.now(),
+      })),
     }));
   },
 
@@ -417,27 +405,95 @@ export const useAiStore = create<AiState>((set, get) => ({
     }));
   },
 
-  setCliSessionId: (cliId, targetSessionId?) => {
-    const sessionId = targetSessionId || get().activeSessionId;
-    if (!sessionId) return;
+  beginTurn: (sessionId, messageId) => {
     set((state) => ({
       sessions: updateSession(state.sessions, sessionId, (s) => ({
         ...s,
-        cliSessionId: cliId,
+        messages: s.messages.map((m) => (m.id === messageId ? { ...m, turnStatus: 'streaming' } : m)),
+        activeTurns: s.activeTurns.includes(messageId) ? s.activeTurns : [...s.activeTurns, messageId],
+        isStreaming: true,
+        updatedAt: Date.now(),
+      })),
+    }));
+  },
+
+  endTurn: (sessionId, messageId, status) => {
+    set((state) => ({
+      sessions: updateSession(state.sessions, sessionId, (s) => {
+        const activeTurns = s.activeTurns.filter((id) => id !== messageId);
+        return {
+          ...s,
+          messages: s.messages.map((m) => (m.id === messageId ? { ...m, turnStatus: status } : m)),
+          activeTurns,
+          isStreaming: activeTurns.length > 0,
+          updatedAt: Date.now(),
+        };
+      }),
+    }));
+  },
+
+  ensureParticipant: (sessionId, agentId) => {
+    const session = get().getSession(sessionId);
+    if (!session) return;
+    let participant = session.participants.find((p) => p.agentId === agentId);
+    if (!participant) {
+      participant = { id: generateId(), agentId, cliSessionId: null };
+      set((state) => ({
+        sessions: updateSession(state.sessions, sessionId, (s) => ({
+          ...s,
+          participants: [...s.participants, participant!],
+          activeParticipantId: participant!.id,
+          updatedAt: Date.now(),
+        })),
+      }));
+      return participant;
+    }
+    if (session.activeParticipantId !== participant.id) {
+      set((state) => ({
+        sessions: updateSession(state.sessions, sessionId, (s) => ({
+          ...s,
+          activeParticipantId: participant!.id,
+        })),
+      }));
+    }
+    return participant;
+  },
+
+  selectParticipant: (sessionId, participantId) => {
+    const session = get().getSession(sessionId);
+    if (!session || !session.participants.some((p) => p.id === participantId)) return;
+    if (session.activeParticipantId === participantId) return;
+    set((state) => ({
+      sessions: updateSession(state.sessions, sessionId, (s) => ({
+        ...s,
+        activeParticipantId: participantId,
+        updatedAt: Date.now(),
+      })),
+    }));
+  },
+
+  setParticipantCliSessionId: (sessionId, participantId, cliSessionId) => {
+    set((state) => ({
+      sessions: updateSession(state.sessions, sessionId, (s) => ({
+        ...s,
+        participants: s.participants.map((p) => (p.id === participantId ? { ...p, cliSessionId } : p)),
       })),
     }));
   },
 
   clearMessages: () => {
     const { activeSessionId } = get();
-    if (!activeSessionId || get().getSession(activeSessionId)?.isStreaming) return;
-    void releaseAdapter(activeSessionId);
+    const session = activeSessionId ? get().getSession(activeSessionId) : undefined;
+    if (!activeSessionId || !session || session.isStreaming) return;
+    void releaseParticipants(session.participants.map((p) => p.id));
     set((state) => ({
       sessions: updateSession(state.sessions, activeSessionId, (s) => ({
         ...s,
         messages: [],
         fileChanges: [],
-        cliSessionId: null,
+        participants: [],
+        activeParticipantId: undefined,
+        activeTurns: [],
         updatedAt: Date.now(),
       })),
     }));
@@ -446,13 +502,14 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   clearContext: () => {
     const { activeSessionId } = get();
-    if (!activeSessionId || get().getSession(activeSessionId)?.isStreaming) return;
-    void releaseAdapter(activeSessionId);
+    const session = activeSessionId ? get().getSession(activeSessionId) : undefined;
+    if (!activeSessionId || !session || session.isStreaming) return;
+    void releaseParticipants(session.participants.map((p) => p.id));
     set((state) => ({
       sessions: updateSession(state.sessions, activeSessionId, (s) => ({
         ...s,
         fileChanges: [],
-        cliSessionId: null,
+        participants: s.participants.map((p) => ({ ...p, cliSessionId: null })),
         updatedAt: Date.now(),
       })),
     }));
@@ -470,17 +527,6 @@ export const useAiStore = create<AiState>((set, get) => ({
       })),
     }));
     persistAiState();
-  },
-
-  setSessionAdapter: (sessionId, cliAdapter) => {
-    const session = get().getSession(sessionId);
-    if (!session || session.isStreaming || session.cliAdapter === cliAdapter) return;
-    if (session.messages.length && session.cliAdapter) return;
-    set(state => ({
-      sessions: updateSession(state.sessions, sessionId, s => ({
-        ...s, cliAdapter, cliSessionId: null, updatedAt: Date.now(),
-      })),
-    }));
   },
 
   setSessionMode: (sessionId, mode) => {
@@ -539,9 +585,14 @@ export const useAiStore = create<AiState>((set, get) => ({
   switchVaultSessions: async (newVaultId: string) => {
     const sessions = get().sessions;
     for (const session of sessions) {
-      if (session.isStreaming) get().setSessionStreaming(session.id, false);
+      if (session.isStreaming || session.activeTurns.length > 0) {
+        get().setSessionStreaming(session.id, false);
+        set((state) => ({
+          sessions: updateSession(state.sessions, session.id, (s) => ({ ...s, activeTurns: [] })),
+        }));
+      }
     }
-    await Promise.all(sessions.map(session => releaseAdapter(session.id)));
+    await releaseParticipants(sessions.flatMap(session => session.participants.map((p) => p.id)));
     // Save current vault's sessions
     const currentVaultId = useVaultStore.getState().activeVaultId;
     if (currentVaultId) {

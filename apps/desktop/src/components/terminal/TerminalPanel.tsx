@@ -134,7 +134,7 @@ function TerminalTabRow() {
             onSelect={() => setActive(session.id)}
             onRestart={() => {
               closeSession(session.id);
-              setActive(addSession());
+              setActive(addSession(session.launch));
             }}
             onClose={() => closeSession(session.id)}
           />
@@ -197,7 +197,7 @@ export function TerminalPanel({
             <span className="text-xs text-t3">{t('terminal:empty')}</span>
             <button
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-acc text-white text-xs border-none cursor-pointer transition-opacity hover:opacity-90 font-medium"
-              onClick={addSession}
+              onClick={() => addSession()}
             >
               <Plus size={12} />
               {t('terminal:new')}

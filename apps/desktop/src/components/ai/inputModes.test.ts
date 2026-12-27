@@ -22,14 +22,14 @@ describe('inputModes built-ins', () => {
     expect(getInputModeDef('ask')?.icon).toBeTruthy();
   });
 
-  it('agent def uses bypassPermissions', () => {
-    expect(getInputModeDef('agent')?.permissionMode).toBe('bypassPermissions');
+  it('agent def uses default', () => {
+    expect(getInputModeDef('agent')?.permissionMode).toBe('default');
   });
 
   it('agent def sets bare:false so user/project skills are discovered', () => {
     const out = resolveSendOptions('agent', { resumeSessionId: 'rs-1' });
     expect(out.bare).toBe(false);
-    expect(out.permissionMode).toBe('bypassPermissions');
+    expect(out.permissionMode).toBe('default');
   });
 
   it('ask def uses plan (read-only)', () => {
@@ -85,7 +85,7 @@ describe('resolveSendOptions', () => {
   it('does not override fields the caller already set unless def provides them', () => {
     const out = resolveSendOptions('agent', { ...base, systemPrompt: 'caller' });
     expect(out.systemPrompt).toBe('caller');
-    expect(out.permissionMode).toBe('bypassPermissions');
+    expect(out.permissionMode).toBe('default');
   });
 
   it('buildSendOptions escape hatch runs after declarative merge and can override', () => {

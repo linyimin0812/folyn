@@ -1,11 +1,9 @@
+import { AcpAdapter } from './acpAdapter';
 import { describe, it, expect } from 'vitest';
 import { createAdapter } from './registry';
 import { listAdapters } from './catalog';
 import { ClaudeAdapter } from './claudeAdapter';
-import { GeminiAdapter } from './geminiAdapter';
-import { OpencodeAdapter } from './opencodeAdapter';
 import { PiAdapter } from './piAdapter';
-import { QoderAdapter } from './qoderAdapter';
 
 describe('listAdapters', () => {
   it('includes the built-in "claude" adapter with display metadata', () => {
@@ -88,25 +86,25 @@ describe('createAdapter', () => {
     expect(adapter.id).toBe('pi');
   });
 
-  it('returns a QoderAdapter for "qoder" (intl) and "qoder-cn" (China)', () => {
+  it('returns a AcpAdapter for "qoder" (intl) and "qoder-cn" (China)', () => {
     const intl = createAdapter('qoder');
-    expect(intl).toBeInstanceOf(QoderAdapter);
+    expect(intl).toBeInstanceOf(AcpAdapter);
     expect(intl.id).toBe('qoder');
 
     const cn = createAdapter('qoder-cn');
-    expect(cn).toBeInstanceOf(QoderAdapter);
+    expect(cn).toBeInstanceOf(AcpAdapter);
     expect(cn.id).toBe('qoder-cn');
   });
 
-  it('returns an OpencodeAdapter for "opencode"', () => {
+  it('returns an AcpAdapter for "opencode"', () => {
     const adapter = createAdapter('opencode');
-    expect(adapter).toBeInstanceOf(OpencodeAdapter);
+    expect(adapter).toBeInstanceOf(AcpAdapter);
     expect(adapter.id).toBe('opencode');
   });
 
-  it('returns a GeminiAdapter for "gemini"', () => {
+  it('returns a AcpAdapter for "gemini"', () => {
     const adapter = createAdapter('gemini');
-    expect(adapter).toBeInstanceOf(GeminiAdapter);
+    expect(adapter).toBeInstanceOf(AcpAdapter);
     expect(adapter.id).toBe('gemini');
   });
 

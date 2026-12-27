@@ -25,9 +25,9 @@
 
 ## Quick Reference
 
-- **Tech**: TypeScript, Tauri shell plugin (`@tauri-apps/plugin-shell`)
+- **Tech**: TypeScript protocol adapters and Rust stdio sessions over Tauri IPC
 - **Pattern**: Abstract base class (`BaseCliAdapter`) + concrete adapters
-- **Stream**: NDJSON parsing with line buffer, typed event emission
+- **Stream**: LF framing in Rust, typed event emission
 - **Consumer**: Desktop app AI panel (`apps/desktop/src/components/ai/`)
 
 ---

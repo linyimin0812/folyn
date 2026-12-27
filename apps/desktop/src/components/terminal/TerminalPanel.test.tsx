@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, fireEvent, cleanup } from '@testing-library/react';
 import { TerminalPanel } from './TerminalPanel';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import { useTerminalStore } from '@/store/terminalStore';
@@ -8,6 +8,8 @@ import { useTerminalStore } from '@/store/terminalStore';
 vi.mock('@/components/terminal/TerminalView', () => ({
   TerminalView: () => <div data-testid="term-view" />,
 }));
+
+afterEach(cleanup);
 
 beforeEach(() => {
   useEditorViewStateStore.setState({ terminalPanelVisible: true, terminalInRightDock: false });
@@ -30,4 +32,16 @@ describe('TerminalPanel (bottom)', () => {
     expect(useEditorViewStateStore.getState().terminalPanelVisible).toBe(false);
     expect(useEditorViewStateStore.getState().terminalInRightDock).toBe(true);
   });
+});
+
+it('restarts an agent with the same arguments and vault in a fresh PTY', () => {
+  const launch = { title: 'Custom', executable: '/my agent', args: ['--name', 'one two'], cwd: '/notes' };
+  const id = useTerminalStore.getState().addSession(launch);
+  useTerminalStore.getState().setStatus(id, 'exited');
+  const { getByTitle } = render(<TerminalPanel />);
+  fireEvent.click(getByTitle('重新启动'));
+  const sessions = useTerminalStore.getState().sessions;
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0].id).not.toBe(id);
+  expect(sessions[0].launch).toEqual(launch);
 });

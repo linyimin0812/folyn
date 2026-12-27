@@ -8,8 +8,11 @@ import { AiPanel } from './AiPanel';
 const { invoke, send } = vi.hoisted(() => ({ invoke: vi.fn(), send: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class {}, invoke, convertFileSrc: vi.fn() }));
 vi.mock('@/services/cliSessions', () => ({
-  releaseAdapter: vi.fn(),
-  getAdapterForSession: () => ({
+  releaseParticipants: vi.fn(), releaseParticipant: vi.fn(), cancelAdapterTurn: vi.fn(),
+  cancelParticipants: vi.fn().mockResolvedValue(undefined),
+  ensureCollabBridge: vi.fn().mockResolvedValue(undefined),
+  supportsAgentCollab: () => false,
+  getAdapterForParticipant: () => ({
     id: 'claude', start: vi.fn(), send, onEvent: vi.fn(), offEvent: vi.fn(),
   }),
 }));

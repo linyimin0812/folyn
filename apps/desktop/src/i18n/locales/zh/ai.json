@@ -29,6 +29,18 @@
       "cancel": "取消"
     }
   },
+  "collab": {
+    "noParticipants": "未选择智能体",
+    "addAgent": "添加智能体",
+    "allAdded": "已添加全部智能体",
+    "handoff": "转交",
+    "handoffTitle": "将当前对话转交给其他智能体",
+    "noTargets": "没有可转交的智能体",
+    "parallel": "并行",
+    "parallelTitle": "选择多个智能体并行处理下一条消息",
+    "parallelActive": "将并行发送给 {{count}} 个智能体（点击取消）",
+    "parallelClear": "取消并行"
+  },
   "chat": {
     "placeholder": "输入指令，@ 引用文件...",
     "placeholderFallback": "输入指令...",

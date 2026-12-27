@@ -13,7 +13,7 @@ The main desktop AI panel can enable a browser for one Agent send with Claude Co
 
 ## Contracts
 
-The editor tab id and native label share a fresh `wv-agent-<uuid>` value. The endpoint binds to an ephemeral loopback port and requires a separate bearer token. The adapter receives `CliSendOptions.browser` only for this invocation. Pass the credential via `FOLYN_BROWSER_TOKEN` in the child environment. Keep it out of prompts, arguments and stores.
+The editor tab id and native label share a fresh `wv-agent-<uuid>` value. The endpoint binds to an ephemeral loopback port and requires a separate bearer token. The adapter receives `CliSendOptions.browser` only for this invocation. Pass the credential via `FOLYN_BROWSER_TOKEN` in the child environment. Keep it out of prompts, arguments and stores. For each grant, discard any resident child, resume on a new connection with the token, and dispose it in turn cleanup. Ordinary launches explicitly remove the token environment variable.
 
 The channel sends the requested URL once and null when the server ends. Confirm the origin before creating the temporary webview. Its read, click, fill and scroll operations use a fixed script with JSON data and an origin check. A tool caller cannot supply a target label or script. Use the existing webview cache after takeover. Exclude these tabs from Chrome import, session restoration and new research windows.
 

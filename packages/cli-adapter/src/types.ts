@@ -38,6 +38,11 @@ export interface CliMessage {
   // Agent/Ask/Chat tag survives app restart — see AiPanel renderPairTag.
   mode?: string;
   cliAdapter?: string;
+  /** Participant that produced this message (multi-agent conversations).
+   *  Absent on rig Chat messages and legacy messages. */
+  participantId?: string;
+  /** Per-message turn lifecycle; concurrent turns live in one conversation. */
+  turnStatus?: 'streaming' | 'done' | 'error';
   /** Assistant-turn inline images (image-generation models). Frontend-only;
    *  the desktop store populates this from `'image'` stream events and
    *  persists it via the rig backend's `assistant_images` history field. */
@@ -87,6 +92,7 @@ export interface CliStreamEvent {
 }
 
 export interface CliAdapterConfig {
+  sessionId?: string;
   cliPath: string;
   workingDir: string;
 }
@@ -125,14 +131,13 @@ export interface CliAgentDefinition {
   tools?: string[];
 }
 
-/** Claude Code `--permission-mode` values. Controls how the CLI treats tools
- * that require permission. `bypassPermissions` (the historical default) grants
- * all tools; `plan` enables read-only research without side effects. */
-export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions';
+export type PermissionMode = 'default' | 'plan';
 
 export interface CliSendOptions {
   /** Ephemeral MCP credentials, valid for this invocation only. */
   browser?: { endpoint: string; token: string };
+  /** Ephemeral MCP endpoint for agent-to-agent dispatch in this conversation. */
+  collab?: { endpoint: string; token: string };
   resumeSessionId?: string;
   /** Run with a named agent (`--agent <name>`). Requires `agents` to inline the
    * agent definition when the agent is not already discoverable on disk. */
@@ -147,9 +152,6 @@ export interface CliSendOptions {
    * isolated behavior. Set to `false` to let Claude Code discover agents in
    * `<cwd>/.claude/agents/` and load the project's CLAUDE.md / settings. */
   bare?: boolean;
-  /** `--permission-mode` value. Defaults to `bypassPermissions` to preserve the
-   * historical full-tool behavior when unset. Use `plan` for read-only ask
-   * mode, `acceptEdits` to auto-accept edits, etc. */
   permissionMode?: PermissionMode;
   /** Text appended to the CLI's default system prompt via
    * `--append-system-prompt`. Used by input modes to nudge reply style without
@@ -166,6 +168,7 @@ export interface CliAdapter {
 
   start(config: CliAdapterConfig): Promise<void>;
   send(prompt: string, options?: CliSendOptions): Promise<void>;
+  cancel(): Promise<void>;
   stop(): Promise<void>;
   isRunning(): boolean;
   onEvent(handler: CliEventHandler): void;
@@ -175,9 +178,6 @@ export interface CliAdapter {
    *  on-disk skills. Built-in skills are not enumerable; see PRD Technical
    *  Notes for the known gap. */
   listSkills(): Promise<SkillEntry[]>;
-  /** List discoverable slash commands / prompt templates for the current
-   *  session's cwd. Returns [] when not started. Built-in session commands
-   *  (`/clear`, `/help`, …) are NOT listed — they are hardcoded in the CLI
-   *  and verified non-functional in `-p` one-shot mode. */
+  /** List discoverable commands for the current workspace. */
   listCommands(): Promise<CommandEntry[]>;
 }

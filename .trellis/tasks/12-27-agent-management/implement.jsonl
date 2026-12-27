@@ -1,0 +1,7 @@
+{"file":".trellis/spec/cli-adapter/frontend/component-guidelines.md","reason":"Adapter and event contract"}
+{"file":".trellis/spec/cli-adapter/frontend/quality-guidelines.md","reason":"Cleanup and NDJSON"}
+{"file":".trellis/spec/desktop/frontend/state-management.md","reason":"Session state and settings"}
+{"file":".trellis/spec/desktop/frontend/i18n-guidelines.md","reason":"Settings UI"}
+{"file":".trellis/spec/desktop/backend/agent-browser.md","reason":"Per-turn grants"}
+{"file":".trellis/spec/desktop/backend/quality-guidelines.md","reason":"Native discovery and terminal dispatch"}
+{"file":".trellis/tasks/12-27-agent-management/research/launch.md","reason":"Surface selection and ACP"}

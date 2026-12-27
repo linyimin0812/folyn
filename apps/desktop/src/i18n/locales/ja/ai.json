@@ -29,6 +29,18 @@
       "cancel": "キャンセル"
     }
   },
+  "collab": {
+    "noParticipants": "エージェント未選択",
+    "addAgent": "エージェントを追加",
+    "allAdded": "すべてのエージェントを追加済み",
+    "handoff": "引き継ぎ",
+    "handoffTitle": "この会話を別のエージェントに引き継ぐ",
+    "noTargets": "引き継ぎ先のエージェントがいません",
+    "parallel": "並列",
+    "parallelTitle": "次のメッセージを並列で処理するエージェントを選択",
+    "parallelActive": "次のメッセージを {{count}} 個のエージェントに並列送信（クリックで解除）",
+    "parallelClear": "並列を解除"
+  },
   "chat": {
     "placeholder": "メッセージを入力；@でファイルをメンション...",
     "placeholderFallback": "メッセージを入力...",

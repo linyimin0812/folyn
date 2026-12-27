@@ -448,11 +448,22 @@ pub fn run() {
         // doesn't tear it down when the window vanishes mid-transition). So
         // when the window being closed is fullscreen we exit fullscreen +
         // wait for the animation, then hide/close.
+        .on_page_load(|webview, payload| {
+            if let tauri::webview::PageLoadEvent::Started = payload.event() {
+                commands::close_agent_sessions(Some(webview.label()));
+                commands::close_collab_bridges(Some(webview.label()));
+            }
+        })
         .on_window_event({
             startup_log("[hook] on_window_event registered");
             |window, event| {
             let label = window.label();
             let app = window.app_handle();
+
+            if let WindowEvent::Destroyed = event {
+                commands::close_agent_sessions(Some(label));
+                commands::close_collab_bridges(Some(label));
+            }
 
             // Pet-mode close-to-hide restore: when the main window was hidden
             // while fullscreen, bring it back fullscreen on its next
@@ -851,6 +862,14 @@ pub fn run() {
             commands::import_chrome_profile_cookies,
             commands::list_chrome_profiles,
             commands::read_chrome_bookmarks,
+            commands::inspect_agent,
+            commands::agent_open,
+            commands::agent_write,
+            commands::agent_close,
+            commands::agent_idle,
+            commands::start_collab_bridge,
+            commands::stop_collab_bridge,
+            commands::collab_respond,
             commands::terminal_create,
             commands::terminal_write,
             commands::terminal_resize,
@@ -1022,6 +1041,8 @@ pub fn run() {
             {
                 match event {
                     tauri::RunEvent::Exit => {
+                        commands::close_agent_sessions(None);
+                        commands::close_collab_bridges(None);
                         commands::terminal_kill_all();
                     }
                     // OS "Open With" / file-association launch (macOS/iOS/Android).
@@ -1083,6 +1104,8 @@ pub fn run() {
                 match event {
                     tauri::RunEvent::Exit => {
                         startup_log("[run] RunEvent::Exit");
+                        commands::close_agent_sessions(None);
+                        commands::close_collab_bridges(None);
                         commands::terminal_kill_all();
                     }
                     _ => {}

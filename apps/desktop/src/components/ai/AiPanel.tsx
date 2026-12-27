@@ -6,16 +6,18 @@ import { useAiConfigStore, resolvePairForSession } from '@/store/aiConfigStore';
 import { useNavStore } from '@/store/navStore';
 import { isTauri } from '@/utils/platform';
 import { useVaultStore } from '@/store/vaultStore';
-import { isAdapterId, type CliAdapter, type CliMessage, type CliStreamEvent, type MessageAttachment } from '@folyn/cli-adapter';
+import { supportsAsk, type CliMessage, type CliStreamEvent, type MessageAttachment } from '@folyn/cli-adapter';
 import { pauseWatcher, resumeWatcher } from '@/utils/fileWatcher';
 import { flattenFileTree } from '@/utils/treeUtils';
 import { isExternalPath } from '@/utils/isExternalPath';
 import { resolveAbsolutePath } from '@/services/externalFileProvider';
 import { normalizeVaultPath } from './vaultPath';
-import { getAdapterForSession, releaseAdapter } from '@/services/cliSessions';
+import { cancelParticipants } from '@/services/cliSessions';
+import { runAgentTurn, dispatchParallel } from '@/services/agentTurns';
 import { ChatMessageList } from '@/components/chat';
 import { clearPathExistsCache } from '@/components/chat/filePath';
 import { ChatInput } from './ChatInput';
+import { CollaborationBar } from './CollaborationBar';
 import type { PendingAttachment } from './ChatInput';
 import { SaveMessageDialog } from './SaveMessageDialog';
 import { useEnabledPairs } from './PairSelector';
@@ -35,7 +37,9 @@ function defaultSaveName(msg: CliMessage): string {
 }
 import { PairTag } from '@/components/chat/PairTag';
 import { AgentCliTag } from './AgentCliTag';
-import { ADAPTER_ICON } from './adapterIcons';
+import { AgentIcon } from './AgentIcon';
+import { agentLaunch, openAgentTerminal, recordLaunch, useAgents } from '@/services/agentRuntime';
+import { supportsChat } from '@/services/agentCatalog';
 import { useTranslation } from 'react-i18next';
 
 interface AiPanelProps {
@@ -77,14 +81,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
   const switchSession = useAiStore((s) => s.switchSession);
   const deleteSession = useAiStore((s) => s.deleteSession);
   const addMessage = useAiStore((s) => s.addMessage);
-  const appendToLastMessage = useAiStore((s) => s.appendToLastMessage);
-  const appendImageToLastMessage = useAiStore((s) => s.appendImageToLastMessage);
-  const appendThinking = useAiStore((s) => s.appendThinking);
-  const addToolCall = useAiStore((s) => s.addToolCall);
-  const completeToolCall = useAiStore((s) => s.completeToolCall);
-  const addFileChange = useAiStore((s) => s.addFileChange);
   const setSessionStreaming = useAiStore((s) => s.setSessionStreaming);
-  const setCliSessionId = useAiStore((s) => s.setCliSessionId);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
   const isStreaming = activeSession?.isStreaming ?? false;
@@ -105,11 +102,20 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
   // ChatInput).
   const { hasAny: hasPair } = useEnabledPairs();
 
-  const defaultId = useAiConfigStore(s => s.cliAdapter);
-  const cliAdapter = activeSession?.cliAdapter ?? defaultId;
-  const cliPath = useAiConfigStore(s => s.cliPaths[cliAdapter]?.trim());
-  const cliUnconfigured = !isAdapterId(cliAdapter) || !cliPath;
   const needsCli = !isRigMode(currentMode);
+  const { defaultId, settings } = useAgents(false, needsCli);
+  const paths = useAiConfigStore(s => s.cliPaths);
+  const activeParticipant = activeSession?.participants.find((p) => p.id === activeSession.activeParticipantId)
+    ?? activeSession?.participants[0];
+  const cliAdapter = activeParticipant?.agentId ?? defaultId;
+  const launch = agentLaunch(cliAdapter, !!activeParticipant && !!messages.length, settings, paths);
+  const visibleMessages = useMemo(() => {
+    if (!needsCli || settings.preferences[cliAdapter]?.thinking !== false) return messages;
+    return messages.map(message => message.thinking ? { ...message, thinking: undefined } : message);
+  }, [messages, needsCli, settings, cliAdapter]);
+  const terminal = needsCli && launch?.surface === 'terminal';
+  const askBlocked = currentMode === 'ask' && (terminal || !supportsAsk(cliAdapter));
+  const cliUnconfigured = !launch?.path || (!terminal && !supportsChat(launch.agent));
 
   const setSettingsTab = useNavStore((s) => s.setSettingsTab);
   const setCurrentPage = useNavStore((s) => s.setCurrentPage);
@@ -154,6 +160,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [pendingSave, setPendingSave] = useState<{ content: string; defaultName: string } | null>(null);
+  const [parallelTargets, setParallelTargets] = useState<string[]>([]);
   const sessionListRef = useRef<HTMLDivElement>(null);
 
   const fileTree = useVaultStore((s) => s.fileTree);
@@ -161,9 +168,10 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
   const activeVaultId = useVaultStore((s) => s.activeVaultId);
   const [browserEnabled, setBrowserEnabled] = useState(false);
   const browserTurn = useBrowserTurn((s) => s.turn);
-  const canUseBrowser = supportsAgentBrowser(currentMode, cliAdapter) && isTauri() && isMainWindow();
+  const canUseBrowser = !terminal && supportsAgentBrowser(currentMode, cliAdapter) && isTauri() && isMainWindow();
   useEffect(() => {
     setBrowserEnabled(false);
+    setParallelTargets([]);
   }, [currentMode, cliAdapter, activeSessionId, activeVaultId]);
   const currentVault = useVaultStore((s) => s.currentVault);
 
@@ -405,31 +413,45 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
     const sendMode = targetSession.mode ?? store.inputMode;
     const isRig = isRigMode(sendMode);
     const config = useAiConfigStore.getState();
-    const agentId = targetSession.cliAdapter ?? config.cliAdapter;
-    const path = config.cliPaths[agentId]?.trim() ?? '';
-    const resumeSessionId = targetSession.cliAdapter === agentId ? targetSession.cliSessionId ?? undefined : undefined;
-    if (!isRig) {
-      if (!isAdapterId(agentId) || !path) return;
-      store.setSessionAdapter(sessionId, agentId);
+    const participant = targetSession.participants.find((p) => p.id === targetSession.activeParticipantId)
+      ?? targetSession.participants[0];
+    const agentId = participant?.agentId ?? config.cliAdapter;
+    const target = agentLaunch(agentId, !!participant && !!targetSession.messages.length, config.agentSettings, config.cliPaths);
+    const path = target?.path ?? '';
+    const parallel = !isRig && parallelTargets.length > 0 ? [...parallelTargets] : [];
+    if (!isRig && parallel.length === 0) {
+      if (!target || !path || target.surface !== 'chat' || !supportsChat(target.agent)) return;
+      if (sendMode === 'ask' && !supportsAsk(agentId)) return;
+      if (useBrowser && !supportsAgentBrowser(sendMode, agentId)) return;
     }
     if (!targetSession.mode) store.setSessionMode(sessionId, sendMode);
     const resolved = isRig ? resolvePairForSession(sessionId) : null;
     if (isRig && !resolved) {
-      appendToLastMessage(t('ai:errors.streamError', { error: 'No provider configured' }), sessionId);
+      const id = addMessage('assistant', t('ai:errors.streamError', { error: 'No provider configured' }), sessionId, undefined, undefined, undefined, sendMode);
+      if (id) useAiStore.getState().endTurn(sessionId, id, 'error');
       setSessionStreaming(sessionId, false);
       return;
     }
     const sendProvider = resolved?.provider;
     const sendModel = resolved?.model;
-    addMessage('user', userText || t('ai:panel.attachmentPlaceholder'), sessionId, previewAttachments.length > 0 ? previewAttachments : undefined, undefined, undefined, sendMode);
-    addMessage('assistant', '', sessionId, undefined, sendProvider, sendModel, sendMode, isRig ? undefined : agentId);
-    setSessionStreaming(sessionId, true);
-
     const sid = sessionId;
-    const messageId = store.getSession(sid)?.messages.at(-1)?.id;
+    addMessage('user', userText || t('ai:panel.attachmentPlaceholder'), sid, previewAttachments.length > 0 ? previewAttachments : undefined, undefined, undefined, sendMode);
+
+    let rigMessageId: string | undefined;
+    if (isRig) {
+      rigMessageId = addMessage('assistant', '', sid, undefined, sendProvider, sendModel, sendMode);
+      if (!rigMessageId) return;
+      useAiStore.getState().beginTurn(sid, rigMessageId);
+    } else {
+      setSessionStreaming(sid, true);
+    }
     const isCurrent = () => {
       const session = useAiStore.getState().getSession(sid);
-      return session?.isStreaming && session.messages.at(-1)?.id === messageId;
+      if (!session) return false;
+      if (rigMessageId) {
+        return session.messages.some((m) => m.id === rigMessageId && m.turnStatus === 'streaming');
+      }
+      return session.isStreaming;
     };
     const vault = useVaultStore.getState().currentVault;
 
@@ -444,19 +466,8 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
       } catch {}
     }
 
-    // Save blob attachments to temp directory.
-    //
-    // Saves blob attachments via the shared `saveBlobs` helper's fs-extension
-    // path (`mkdir` + `writeFile` → `<vault>/.folyn-tmp`). The main window's
-    // fs ACL scope includes `$HOME/**/.*/**`, which covers the dot-dir
-    // `.folyn-tmp` under any home-based vault, so no shell sidecar is
-    // needed. The old base64-via-`claude-cli` sidecar embedded the whole
-    // payload in the command line and failed with "Argument list too long
-    // (os error 7)" on sizeable images.
-    //
-    // path-only attachments (vault @mention / pendingFileAttachments) pass
-    // through unchanged; blob attachments (paste / file-picker) are written
-    // to disk. previewUrls are revoked per-attachment after the write.
+    // Save blob attachments to temp directory (path-only attachments pass
+    // through unchanged; blob attachments are written to disk).
     let saved: SavedAttachment[] = [];
     let attachSaveError = '';
     if (currentAttachments.length > 0) {
@@ -471,13 +482,6 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
     }
 
     if (!isCurrent()) return;
-    // Persist the real on-disk paths onto the user bubble. The bubble was
-    // added with blob-preview URLs, which only live for the current page;
-    // the saved paths let the attachment re-render from disk after the
-    // session is reopened (see ChatMessageList: path is preferred over
-    // previewUrl). saveBlobs returns one entry per accepted attachment in
-    // order (path-only pass through; blobs are written), so the index
-    // mapping back to the original preview URL is 1:1.
     if (saved.length > 0) {
       useAiStore.getState().setUserMessageAttachments(
         sessionId,
@@ -490,14 +494,6 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
       );
     }
 
-    // Phase A — build the Read-tool instruction prefix from saved
-    // attachments (images first, then files; wraps `用户消息: <prompt>`).
-    // Delegated to the shared `buildReadInstructions` helper (vault-free).
-    // Chat (rig) mode is an exception: it has no Read tool, so attached
-    // images travel as multimodal content blocks (converted in the rig send
-    // branch below) and are excluded from the prompt via buildRigPrompt.
-    // Phase B (@mention resolution) runs AFTER this on the already-wrapped
-    // prompt and is vault-coupled (needs `allFiles`), so it stays inline.
     let prompt = isRig
       ? buildRigPrompt(userText, saved, t('ai:panel.attachmentPlaceholder'))
       : buildReadInstructions(saved, userText);
@@ -518,54 +514,57 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
     }
 
     if (attachSaveError) {
-      appendToLastMessage(t('ai:errors.attachmentSaveFailed', { error: attachSaveError }), sessionId);
-      setSessionStreaming(sessionId, false);
+      const text = t('ai:errors.attachmentSaveFailed', { error: attachSaveError });
+      if (rigMessageId) {
+        if (isCurrent()) {
+          useAiStore.getState().appendMessageText(sid, rigMessageId, text);
+          useAiStore.getState().endTurn(sid, rigMessageId, 'error');
+        }
+      } else if (isCurrent()) {
+        const id = useAiStore.getState().addMessage('assistant', text, sid, undefined, undefined, undefined, sendMode, agentId);
+        if (id) useAiStore.getState().endTurn(sid, id, 'error');
+        setSessionStreaming(sid, false);
+      }
       return;
     }
 
-    let adapter: CliAdapter | undefined;
-    // Backend stream errors are surfaced BOTH as a `ChatChunk::Error` event
-    // (appended in the handler below) and as a rejected invoke (caught at
-    // the bottom). Track whether the event already showed the message so the
-    // catch doesn't append a duplicate.
-    let errorAlreadyShown = false;
-    const eventHandler = (event: CliStreamEvent) => {
-      if (!isCurrent()) return;
+    let paused = false;
+    let rigFailed = false;
+    const onRigEvent = (event: CliStreamEvent) => {
+      if (!isCurrent() || !rigMessageId) return;
+      const state = useAiStore.getState();
       switch (event.type) {
         case 'text':
-          if (event.content) appendToLastMessage(event.content, sid);
+          if (event.content) state.appendMessageText(sid, rigMessageId, event.content);
           break;
         case 'thinking':
-          if (event.content) appendThinking(event.content, sid);
+          if (event.content) state.appendMessageThinking(sid, rigMessageId, event.content);
           break;
         case 'image':
-          if (event.imageData) appendImageToLastMessage(event.imageData, sid);
+          if (event.imageData) state.appendMessageImage(sid, rigMessageId, event.imageData);
           break;
         case 'tool_start':
-          if (event.toolId && event.toolName) addToolCall(event.toolId, event.toolName, event.toolInput, sid);
+          if (event.toolId && event.toolName) state.addMessageToolCall(sid, rigMessageId, event.toolId, event.toolName, event.toolInput);
           break;
         case 'tool_end':
-          if (event.toolId) completeToolCall(event.toolId, event.toolOutput, sid);
+          if (event.toolId) state.completeMessageToolCall(sid, rigMessageId, event.toolId, event.toolOutput);
           break;
         case 'file_change':
-          if (event.fileChange) addFileChange(event.fileChange, sid);
-          break;
-        case 'session_id':
-          if (event.sessionId) setCliSessionId(event.sessionId, sid);
+          if (event.fileChange) state.addFileChange(event.fileChange, sid);
           break;
         case 'error':
           if (event.content) {
-            errorAlreadyShown = true;
-            appendToLastMessage(t('ai:errors.streamError', { error: event.content }), sid);
+            rigFailed = true;
+            state.appendMessageText(sid, rigMessageId, t('ai:errors.streamError', { error: event.content }));
           }
           break;
         case 'done':
-          // The send promise owns cleanup, including browser revocation.
+          break;
+        default:
           break;
       }
     };
 
-    let paused = false;
     try {
       if (resolved) {
         const images: RigChatImage[] = [];
@@ -590,43 +589,53 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
           // additional_params; non-reasoning models silently ignore.
           thinkingBudget: resolved.thinkingBudget,
           adapterFamily: resolved.adapterFamily,
-          onEvent: eventHandler,
+          onEvent: onRigEvent,
           ...(images.length > 0 ? { images } : {}),
         });
       } else {
-        adapter = getAdapterForSession(sid, agentId);
         await editorIoService.flushAutoSaves();
         if (!isCurrent()) return;
         pauseWatcher();
         paused = true;
-        adapter.onEvent(eventHandler);
-        await adapter.start({ cliPath: path, workingDir });
-        if (!isCurrent()) return;
-        // 合并当前输入模式（ask/agent/…）的 permissionMode/systemPrompt 等到 send options。
-        const sendOptions = resolveSendOptions(sendMode, { resumeSessionId });
-        if (useBrowser) {
-          if (!supportsAgentBrowser(sendMode, adapter.id) || adapter.id !== cliAdapter) {
-            throw new Error(t('browser:startFailed'));
-          }
-          const turn = await startBrowserTurn(sid, activeVaultId);
-          try {
-            if (!isCurrent()) return;
-            const instruction = 'For this turn use the folyn MCP browser tool to open and interact with the requested page in Folyn. If unavailable or taken over, stop browser work. Never substitute another browser.';
-            await adapter.send(`${instruction}\n\n${prompt}`, { ...sendOptions, browser: turn.browser });
-          } finally {
-            await turn.stop();
-          }
+        if (parallel.length > 0) {
+          await dispatchParallel(sid, parallel, prompt);
         } else {
-          await adapter.send(prompt, sendOptions);
+          if (!targetSession.messages.length) recordLaunch(agentId);
+          const ensured = useAiStore.getState().ensureParticipant(sid, agentId);
+          if (!ensured) return;
+          const instruction = 'For this turn use the folyn MCP browser tool to open and interact with the requested page in Folyn. If unavailable or taken over, stop browser work. Never substitute another browser.';
+          await runAgentTurn({
+            sessionId: sid,
+            agentId,
+            participantId: ensured.id,
+            prompt: useBrowser ? `${instruction}\n\n${prompt}` : prompt,
+            mode: sendMode,
+            prepare: useBrowser ? async () => {
+              const turn = await startBrowserTurn(sid, activeVaultId);
+              return { browser: turn.browser, cleanup: turn.stop };
+            } : undefined,
+          });
         }
       }
     } catch (err) {
-      if (isCurrent() && !errorAlreadyShown) {
-        appendToLastMessage(t('ai:errors.streamError', { error: errorMessage(err) }), sid);
+      rigFailed = true;
+      const current = useAiStore.getState().getSession(sid);
+      if (!current) return;
+      if (rigMessageId) {
+        if (isCurrent()) {
+          useAiStore.getState().appendMessageText(sid, rigMessageId, t('ai:errors.streamError', { error: errorMessage(err) }));
+        }
+      } else {
+        const id = useAiStore.getState().addMessage('assistant', t('ai:errors.streamError', { error: errorMessage(err) }), sid, undefined, undefined, undefined, sendMode, agentId);
+        if (id) useAiStore.getState().endTurn(sid, id, 'error');
       }
     } finally {
-      adapter?.offEvent(eventHandler);
-      if (isCurrent()) setSessionStreaming(sid, false);
+      if (rigMessageId) {
+        if (isCurrent()) useAiStore.getState().endTurn(sid, rigMessageId, rigFailed ? 'error' : 'done');
+      } else {
+        const current = useAiStore.getState().getSession(sid);
+        if (current && current.activeTurns.length === 0) useAiStore.getState().setSessionStreaming(sid, false);
+      }
       if (paused) {
         try {
           if (vault && useVaultStore.getState().currentVault === vault) {
@@ -647,8 +656,14 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
   const handleStop = async () => {
     if (!activeSessionId) return;
     if (browserTurn?.sessionId === activeSessionId) void endBrowserTurn(browserTurn.label);
-    setSessionStreaming(activeSessionId, false);
-    await releaseAdapter(activeSessionId);
+    const session = useAiStore.getState().getSession(activeSessionId);
+    await cancelParticipants((session?.participants ?? []).map((p) => p.id));
+    const after = useAiStore.getState().getSession(activeSessionId);
+    if (after?.isStreaming) {
+      for (const turnId of [...after.activeTurns]) {
+        useAiStore.getState().endTurn(activeSessionId, turnId, 'done');
+      }
+    }
   };
 
   const handleNewSession = () => {
@@ -703,8 +718,11 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
                 >
                   <span className="truncate min-w-0 flex-1 flex items-center gap-1.5">
                     {s.isStreaming && <span className="ai-session-streaming" />}
-                    {s.cliAdapter && isAdapterId(s.cliAdapter) && (
-                      <img src={ADAPTER_ICON[s.cliAdapter]} alt={s.cliAdapter} className="w-3.5 h-3.5" />
+                    {(s.participants.find((p) => p.id === s.activeParticipantId) ?? s.participants[0])?.agentId && (
+                      <AgentIcon
+                        id={(s.participants.find((p) => p.id === s.activeParticipantId) ?? s.participants[0]).agentId}
+                        size={14}
+                      />
                     )}
                     {s.title}
                   </span>
@@ -734,7 +752,7 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
       </div>
 
       <ChatMessageList
-        messages={messages}
+        messages={visibleMessages}
         streaming={isStreaming}
         streamingIndicator="dots"
         renderPairTag={renderPairTag}
@@ -766,9 +784,9 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
         </div>
       )}
 
-      {needsCli && cliUnconfigured && (
+      {needsCli && (cliUnconfigured || askBlocked) && (
         <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-t border-brd2 bg-surf2/40 text-[12px] text-t3">
-          <span className="flex-1 min-w-0 truncate">{t('ai:cliPath.bannerText')}</span>
+          <span className="flex-1 min-w-0 truncate">{askBlocked ? t('settings:cli.askUnavailable') : t('ai:cliPath.bannerText')}</span>
           <button
             type="button"
             className="text-acc text-[12px] hover:underline whitespace-nowrap cursor-pointer bg-transparent border-none"
@@ -797,11 +815,31 @@ export function AiPanel({ embedded = false, showClose = false }: AiPanelProps = 
         </div>
       )}
 
+      {needsCli && activeSession && !terminal && (
+        <CollaborationBar
+          sessionId={activeSession.id}
+          session={activeSession}
+          activeAgentId={cliAdapter}
+          parallelTargets={parallelTargets}
+          onToggleParallel={(agentId) => setParallelTargets((prev) =>
+            prev.includes(agentId) ? prev.filter((id) => id !== agentId) : [...prev, agentId])}
+          disabled={isStreaming || cliUnconfigured || askBlocked}
+        />
+      )}
+
       <ChatInput
+        launchSlot={terminal && launch?.path && !askBlocked && (
+          <button type="button" className="btn btn-p flex-1 min-w-0" onClick={() => openAgentTerminal(launch.agent, launch.path)}>
+            <span className="truncate">{t('settings:cli.openTerminal', { agent: launch.agent.displayName })}</span>
+          </button>
+        )}
         onSend={handleSend}
         onStop={handleStop}
         isStreaming={isStreaming}
-        disabled={(needsPair && !hasPair) || (needsCli && cliUnconfigured)}
+        disabled={(needsPair && !hasPair) || (needsCli && (cliUnconfigured || terminal || askBlocked))}
+        placeholderOverride={needsCli && parallelTargets.length > 0
+          ? t('ai:collab.parallelActive', { count: parallelTargets.length })
+          : undefined}
       />
 
       {pendingSave && (

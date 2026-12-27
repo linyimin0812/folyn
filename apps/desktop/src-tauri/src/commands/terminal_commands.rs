@@ -28,24 +28,29 @@ static TERMINALS: LazyLock<Mutex<HashMap<String, TerminalSession>>> =
 #[tauri::command]
 pub fn terminal_create(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
     id: String,
     cwd: Option<String>,
     shell: Option<String>,
+    agent_args: Option<Vec<String>>,
     cols: Option<u16>,
     rows: Option<u16>,
     theme: Option<String>,
 ) -> Result<String, String> {
-    // Reopening a collapsed terminal must preserve the original shell, not
-    // spawn a fresh one. If a session with this id is still alive, return it
-    // untouched; if its child has exited, drop it and respawn below.
-    if let Some(shell_path) = {
+    if agent_args.is_some() {
+        super::chrome_bookmarks::require_app_view(&webview)?;
+    }
+    // Only explicit restarts (a fresh tab ID) may re-run an agent or installer.
+    // Its exit event could have arrived while the view was unmounted.
+    {
         let mut guard = TERMINALS.lock().unwrap();
-        guard.get_mut(&id).and_then(|session| match session.child.try_wait() {
-            Ok(Some(_)) => None,
-            _ => Some(session.shell_path.clone()),
-        })
-    } {
-        return Ok(shell_path);
+        if let Some(session) = guard.get_mut(&id) {
+            match session.child.try_wait() {
+                Ok(Some(_)) if agent_args.is_some() => return Err("Agent exited".into()),
+                Ok(Some(_)) => {}
+                _ => return Ok(session.shell_path.clone()),
+            }
+        }
     }
 
     let pty_system = native_pty_system();
@@ -79,7 +84,12 @@ pub fn terminal_create(
         .next()
         .unwrap_or("")
         .to_string();
-    if matches!(shell_base.as_str(), "zsh" | "bash" | "sh" | "dash" | "ksh") {
+    if let Some(args) = agent_args {
+        // Start the agent itself as the PTY child. Never type a command into a shell.
+        for arg in args {
+            cmd.arg(arg);
+        }
+    } else if matches!(shell_base.as_str(), "zsh" | "bash" | "sh" | "dash" | "ksh") {
         cmd.arg("-i");
     } else if matches!(shell_base.as_str(), "cmd.exe" | "cmd") {
         cmd.arg("/Q");

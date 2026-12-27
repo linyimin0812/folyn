@@ -1,20 +1,21 @@
 import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAiConfigStore } from '@/store/aiConfigStore';
-import { listAdapters } from '@folyn/cli-adapter';
-import { ADAPTER_ICON } from './adapterIcons';
-
-const adapters = listAdapters();
+import { Terminal } from 'lucide-react';
+import { supportsAsk } from '@folyn/cli-adapter';
+import { surfaceFor } from '@/services/agentCatalog';
+import { useAgents } from '@/services/agentRuntime';
+import { AgentIcon } from './AgentIcon';
 
 interface AdapterSelectorProps {
   value: string;
   onChange: (id: string) => void;
   disabled: boolean;
+  ask?: boolean;
 }
 
-export function AdapterSelector({ value, onChange, disabled }: AdapterSelectorProps) {
+export function AdapterSelector({ value, onChange, disabled, ask }: AdapterSelectorProps) {
   const { t } = useTranslation();
-  const paths = useAiConfigStore(s => s.cliPaths);
+  const { list, resolve, settings } = useAgents();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -27,35 +28,32 @@ export function AdapterSelector({ value, onChange, disabled }: AdapterSelectorPr
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  // No choice to make — don't render.
-  if (adapters.length < 2) return null;
-
-  const current = adapters.find((a) => a.id === value);
-
+  const current = list.find(a => a.id === value);
   return (
-    <div className="relative" ref={ref}>
-      <button
-        className="px-1.5 h-7 flex items-center gap-1 rounded text-[11px] cursor-pointer border-none transition-all duration-[120ms] bg-transparent text-t3 hover:bg-hov hover:text-t1 disabled:opacity-40 disabled:cursor-not-allowed"
-        onClick={() => setOpen((v) => !v)}
-        disabled={disabled}
-        title={current?.displayName} aria-expanded={open}
+    <div className="relative" ref={ref} onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+      <button type="button"
+        className="px-1.5 h-7 flex items-center gap-1 rounded text-[11px] text-t3 hover:bg-hov disabled:opacity-40"
+        onClick={() => setOpen(v => !v)} disabled={disabled} title={current?.displayName}
+        aria-label={current?.displayName ?? 'CLI'} aria-expanded={open}
       >
-        {current ? <img src={ADAPTER_ICON[current.id]} alt={current.displayName} className="w-4 h-4" /> : 'CLI'}
+        {current ? <AgentIcon id={current.id} size={16} /> : 'CLI'}
       </button>
       {open && !disabled && (
-        <div className="absolute bottom-full left-0 mb-1 min-w-[120px] bg-panel border border-brd rounded-md shadow-[0_4px_16px_rgba(0,0,0,.12)] z-[100] py-0.5">
-          {adapters.map((a) => {
-            const active = a.id === value;
+        <div className="absolute bottom-full left-0 mb-1 min-w-[178px] max-h-[min(42vh,350px)] overflow-y-auto bg-panel border border-brd rounded-lg shadow-lg z-[100] p-1">
+          {list.filter(a => !settings.preferences[a.id]?.hidden).map(a => {
+            const terminal = surfaceFor(a, settings) === 'terminal';
+            const blocked = ask && (terminal || !supportsAsk(a.id));
+            const { path } = resolve(a);
             return (
-              <button type="button"
-                key={a.id}
-                className={`w-full border-none bg-transparent flex items-center gap-1.5 py-1.5 px-3 text-[12px] cursor-pointer whitespace-nowrap ${active ? 'bg-accdim text-acc font-semibold' : 'text-t2 hover:bg-hov hover:text-t1'}`}
-                title={paths[a.id] || a.executable}
+              <button type="button" key={a.id} aria-label={a.displayName} disabled={blocked}
+                className={`w-full rounded flex items-center gap-2 py-1.5 px-2 text-[12px] whitespace-nowrap disabled:opacity-50 ${a.id === value ? 'bg-accdim text-acc font-semibold' : 'text-t2 hover:bg-hov'}`}
+                title={blocked ? t('settings:cli.askUnavailable') : path || a.executable}
                 onClick={() => { onChange(a.id); setOpen(false); }}
               >
-                <img src={ADAPTER_ICON[a.id]} alt="" className="w-4 h-4" />
+                <AgentIcon id={a.id} size={16} />
                 <span>{a.displayName}</span>
-                {!paths[a.id]?.trim() && <span className="ml-auto text-t3 text-[10px]">{t('ai:cliPath.bannerText')}</span>}
+                {terminal && <Terminal size={13} />}
+                {!path && <span className="ml-auto text-t3 text-[10px]">{t('settings:cli.missing')}</span>}
               </button>
             );
           })}

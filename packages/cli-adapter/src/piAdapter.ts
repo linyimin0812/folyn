@@ -1,9 +1,7 @@
-import type { CliAdapterConfig, CliSendOptions, CommandEntry, CliStreamEvent, SkillEntry } from './types';
-import { Command } from '@tauri-apps/plugin-shell';
+import type { CliSendOptions, CommandEntry, CliStreamEvent, SkillEntry } from './types';
 import { readTextFile } from '@tauri-apps/plugin-fs';
-import { BaseCliAdapter } from './baseAdapter';
-import { quoteShellArg, splitJsonlLines } from './shell';
-import { ADAPTERS, resolveExecutable } from './catalog';
+import { SessionAdapter } from './sessionAdapter';
+import { ADAPTERS } from './catalog';
 import {
   collectCommands,
   collectSkills,
@@ -127,10 +125,7 @@ export function mapClaudeToolsToPi(tools: string[] | undefined | null): string[]
  *
  * Mapping:
  * - base: `--mode rpc`.
- * - session: `--no-session` default; `--session-id <id>` when resumeSessionId
- *   (pi: "use exact project session id, creating if missing").
- * - trust: `--approve` so project-local AGENTS.md/CLAUDE.md load without a
- *   prompt (mirrors claude's bare:false cwd discovery).
+ * - session: --session-id creates or reopens the current project session.
  * - system prompt: prefer the feature-agent body `agents[agent].prompt` over
  *   `options.systemPrompt`; emit `--append-system-prompt <body>` (pi appends
  *   to its default coding-assistant prompt, like claude's --append).
@@ -140,15 +135,7 @@ export function mapClaudeToolsToPi(tools: string[] | undefined | null): string[]
  *   dropped — see ADR/plan for the addDir gap.
  */
 export function buildPiSpawnArgs(options?: CliSendOptions): string[] {
-  const args = ['--mode', 'rpc'];
-
-  if (options?.resumeSessionId) {
-    args.push('--session-id', options.resumeSessionId);
-  } else {
-    args.push('--no-session');
-  }
-
-  args.push('--approve');
+  const args = ['--mode', 'rpc', '--session-id', options?.resumeSessionId ?? crypto.randomUUID()];
 
   const agentDef = options?.agent && options.agents ? options.agents[options.agent] : undefined;
   const body = agentDef?.prompt ?? options?.systemPrompt;
@@ -172,54 +159,32 @@ export function buildPromptCommand(prompt: string): { type: 'prompt'; message: s
   return { type: 'prompt', message: prompt };
 }
 
-/** Keep stdin open for RPC. Run the executable itself so native binaries,
- * shell launchers and JS shebangs all work. For nvm, put the executable's
- * bin directory first so /usr/bin/env node picks that installation. */
-export function buildPiShellCommand(cliPath: string, workingDir: string, args: string[]): string {
-  const dir = cliPath.startsWith('/') ? cliPath.slice(0, cliPath.lastIndexOf('/')) : '';
-  const path = dir ? `PATH=${quoteShellArg(dir)}:"$PATH" ` : '';
-  const command = [cliPath, ...args].map(quoteShellArg).join(' ');
-  const cd = workingDir ? `cd ${quoteShellArg(workingDir)} && ` : '';
-  return `${cd}${path}exec ${command}`;
-}
-
-/** Tauri shell extension message shape (subset we use). */
-interface ShellChild {
-  write(data: string | number[]): Promise<void>;
-  kill(): Promise<void>;
-}
-
-/** pi `--mode rpc` sidecar adapter.
- *
- * Lifecycle: `start(config)` stores cliPath/workingDir. `send(prompt, opts)`
- * spawns `pi --mode rpc <buildPiSpawnArgs(opts)>` in workingDir on first call
- * (long-lived), writes a `prompt` command to stdin, and translates the
- * streamed JSONL events to `CliStreamEvent`s via `translatePiEvent`. Later
- * sends reuse the child (writing new prompt commands); session resume is via
- * `--session-id`. `stop()` kills the child.
- *
- * Line splitting is `\n`-only (NOT a Unicode-aware reader) per rpc.md —
- * generic readline splits on U+2028/U+2029 which are valid inside JSON strings.
- *
- * file_change synthesis (for edit/write tools) needs fs + workingDir and is a
- * follow-up; slice-1 `translatePiEvent` already emits tool_end with output so
- * the UI shows tool activity.
- */
-export class PiAdapter extends BaseCliAdapter {
+export class PiAdapter extends SessionAdapter {
   readonly id = 'pi';
-  private child: ShellChild | null = null;
-  private generation = 0;
-  private pending?: () => void;
+  readonly displayName = ADAPTERS.pi.displayName;
+  readonly description = ADAPTERS.pi.description;
+  private initialId?: string;
 
-  isRunning() { return !!this.pending; }
-
-  async start(config: CliAdapterConfig) {
-    if (this.isRunning()) throw new Error('Adapter is busy');
-    if (this.child && (config.workingDir !== this.config?.workingDir || config.cliPath !== this.config?.cliPath)) {
-      await this.stop();
-    }
-    this.config = config;
+  protected args(options: CliSendOptions) {
+    this.initialId = options.resumeSessionId ?? crypto.randomUUID();
+    return buildPiSpawnArgs({ ...options, resumeSessionId: this.initialId });
   }
+
+  protected prompt(text: string, _options: CliSendOptions, fresh: boolean) {
+    if (fresh && this.initialId) this.bind(this.initialId);
+    this.ready();
+    return this.sendJson(buildPromptCommand(text));
+  }
+
+  protected receive(line: string) {
+    if (!line.trim().startsWith('{')) return;
+    for (const event of translatePiEvent(JSON.parse(line))) {
+      if (event.type === 'done') this.complete();
+      else if (this.active) this.emit(event);
+    }
+  }
+
+  protected interrupt() { return this.sendJson({ type: 'abort' }); }
 
   /** List discoverable Pi skills (Agent Skills standard). Reads the on-disk
    *  sources from the research file: `~/.pi/agent/skills/` (rootMd),
@@ -290,84 +255,5 @@ export class PiAdapter extends BaseCliAdapter {
   private async packagePromptDirs(): Promise<string[]> {
     const { prompts } = await this.readSettings();
     return prompts ?? [];
-  }
-
-  private settle(error?: string) {
-    const resolve = this.pending;
-    if (!resolve) return;
-    this.pending = undefined;
-    if (error) this.emit({ type: 'error', content: error });
-    resolve();
-    this.emit({ type: 'done' });
-  }
-
-  async stop() {
-    this.generation++;
-    const child = this.child;
-    this.child = null;
-    this.settle();
-    await child?.kill().catch(() => {});
-  }
-
-  async send(prompt: string, options?: CliSendOptions) {
-    if (!this.config) throw new Error('Adapter not started');
-    if (this.pending) throw new Error('Adapter is busy');
-    if (options?.browser) throw new Error('Browser unsupported');
-    const generation = this.generation;
-    // A fast RPC response can arrive before write() returns.
-    const settled = new Promise<void>(resolve => { this.pending = resolve; });
-    try {
-      if (!this.child) {
-        const cliPath = resolveExecutable(this.id, this.config.cliPath);
-        const shell = buildPiShellCommand(cliPath, this.config.workingDir, buildPiSpawnArgs(options));
-        const command = Command.create(ADAPTERS.pi.sidecar, ['-l', '-c', shell]);
-        let buffer = '';
-        command.stdout.on('data', chunk => {
-          if (generation !== this.generation) return;
-          const parts = splitJsonlLines(buffer, chunk);
-          buffer = parts.buffer;
-          for (const line of parts.lines) {
-            if (!this.pending || generation !== this.generation) break;
-            let record: unknown;
-            try { record = JSON.parse(line); } catch { continue; }
-            for (const event of translatePiEvent(record)) {
-              if (event.type === 'done') this.settle();
-              else this.emit(event);
-            }
-          }
-        });
-        command.stderr.on('data', line => {
-          if (generation === this.generation && this.pending && line.trim()) {
-            this.emit({ type: 'error', content: line.trim() });
-          }
-        });
-        const disconnect = (error: string) => {
-          if (generation !== this.generation) return;
-          this.generation++;
-          this.child = null;
-          this.settle(error);
-        };
-        command.on('close', () => disconnect('Pi exited before the turn settled'));
-        command.on('error', error => {
-          if (generation !== this.generation) return;
-          const child = this.child;
-          disconnect(error);
-          void child?.kill().catch(() => {});
-        });
-        const child = await command.spawn();
-        if (generation !== this.generation) {
-          await child.kill().catch(() => {});
-          return;
-        }
-        this.child = child;
-      }
-      await this.child.write(JSON.stringify(buildPromptCommand(prompt)) + '\n');
-      await settled;
-    } catch (error) {
-      if (generation === this.generation) {
-        this.emit({ type: 'error', content: String(error) });
-        await this.stop();
-      }
-    }
   }
 }

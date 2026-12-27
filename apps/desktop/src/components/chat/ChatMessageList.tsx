@@ -371,7 +371,9 @@ function DefaultMessageRow({
   // indicator mode other than 'none'. 'dots' ALSO renders the list-level
   // 3-dot block (see ChatMessageList body); 'cursor' renders only this
   // per-bubble cursor (matches the pet); 'none' renders neither.
-  const showCursor = streaming && isLast && isAssistant && streamingIndicator !== 'none';
+  const streamingTurn = msg.turnStatus === 'streaming'
+    || (msg.turnStatus === undefined && streaming && isLast);
+  const showCursor = streamingTurn && isAssistant && streamingIndicator !== 'none';
 
   // ── User bubble: right-aligned accent gradient, white text, timestamp
   //    meta at the bottom-right. Multi-line input preserved via pre-wrap. ──
@@ -415,7 +417,7 @@ function DefaultMessageRow({
   return (
     <div className="chat-msg-row">
       <div className="flex flex-col flex-1 min-w-0">
-        {msg.provider && msg.model && renderPairTag ? (
+        {renderPairTag && ((msg.provider && msg.model) || msg.participantId) && renderPairTag(msg) ? (
           <span className="chat-pair-tag mb-1 px-0.5" data-testid="msg-pair-tag">
             {renderPairTag(msg)}
           </span>
@@ -431,7 +433,7 @@ function DefaultMessageRow({
         >
 
         {msg.thinking && (
-          <details className="msg-thinking" open={streaming && isLast}>
+          <details className="msg-thinking" open={streamingTurn}>
             <summary className="msg-thinking-label">Thinking</summary>
             <div className="msg-thinking-body">{msg.thinking}</div>
           </details>

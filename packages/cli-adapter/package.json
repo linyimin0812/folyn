@@ -6,9 +6,9 @@
   "main": "./index.ts",
   "types": "./index.ts",
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-fs": "^2.2.0",
-    "@tauri-apps/plugin-shell": "^2.2.0",
     "yaml": "^2.9.0"
   }
 }

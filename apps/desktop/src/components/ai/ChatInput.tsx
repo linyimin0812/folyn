@@ -1,9 +1,9 @@
+import { useAgents } from '@/services/agentRuntime';
 import { useState, useRef, useEffect, useMemo, useCallback, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAiStore } from '@/store/aiStore';
 import { useVaultStore } from '@/store/vaultStore';
 import { useEditorStore } from '@/store/editorStore';
-import { useAiConfigStore } from '@/store/aiConfigStore';
 import { flattenFileTree } from '@/utils/treeUtils';
 import { FileIcon } from '@/components/icons/FileIcon';
 import { listInputModes, isRigMode } from './inputModes';
@@ -95,14 +95,17 @@ export function splitSlashTokens(
 }
 
 interface ChatInputProps {
+  launchSlot?: ReactNode;
   onSend: (text: string, attachments: PendingAttachment[]) => void;
   onStop: () => void;
   isStreaming: boolean;
   /** Disable the textarea + send button (e.g. no provider/model pair picked). */
   disabled?: boolean;
+  /** Override the textarea placeholder (e.g. parallel-send hint). */
+  placeholderOverride?: string;
 }
 
-export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputProps) {
+export function ChatInput({ onSend, onStop, isStreaming, disabled, launchSlot, placeholderOverride }: ChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
@@ -167,10 +170,14 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   // would re-render on every aiStore change (zustand compares Object.is).
   const sessions = useAiStore((s) => s.sessions);
   const activeSessionId = useAiStore((s) => s.activeSessionId);
-  const selectedId = sessions?.find(x => x.id === activeSessionId)?.cliAdapter;
-  const defaultId = useAiConfigStore(s => s.cliAdapter);
+  const activeSession = sessions?.find((x) => x.id === activeSessionId);
+  const activeParticipant = activeSession?.participants.find((p) => p.id === activeSession.activeParticipantId)
+    ?? activeSession?.participants[0];
+  const selectedId = activeParticipant?.agentId;
+  const { defaultId, list, resolve } = useAgents(false, !rigMode);
   const adapterId = selectedId ?? defaultId;
-  const cliPath = useAiConfigStore(s => s.cliPaths[adapterId]?.trim() ?? '');
+  const agent = list.find(entry => entry.id === adapterId);
+  const cliPath = agent ? resolve(agent).path : '';
   const setSessionPair = useAiStore((s) => s.setSessionPair);
   const activeSessionPair = useMemo<Pair | null>(() => {
     const sess = sessions?.find((x) => x.id === activeSessionId);
@@ -719,7 +726,7 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
   }, [slashEnabled, input]);
 
 
-  const leadingSlot = (
+  const modeAndAgent = (
     <>
       {inputModes.length > 1 && (
         <div className="relative" ref={modeMenuRef}>
@@ -783,12 +790,18 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
           onOpenSettings={handleOpenModelSettings}
         />
       ) : (
-        <AdapterSelector value={adapterId} disabled={isStreaming || (sessionStarted && !!selectedId)}
+        <AdapterSelector value={adapterId} ask={inputMode === 'ask'} disabled={isStreaming}
           onChange={id => {
             const store = useAiStore.getState();
-            store.setSessionAdapter(activeSessionId ?? store.createSession(), id);
+            store.ensureParticipant(activeSessionId ?? store.createSession(), id);
           }} />
       )}
+    </>
+  );
+
+  const leadingSlot = (
+    <>
+      {modeAndAgent}
       <button className="w-7 h-7 flex items-center justify-center rounded-md text-t3 cursor-pointer transition-all duration-[120ms] hover:bg-hov hover:text-t1 disabled:opacity-40 disabled:cursor-not-allowed" onClick={handleFileSelect} disabled={isStreaming} title={t('ai:chat.attachFile')}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
@@ -823,6 +836,10 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
     </>
   );
 
+  if (launchSlot) {
+    return <div className="flex items-center gap-2 p-3 border-t border-brd">{modeAndAgent}{launchSlot}</div>;
+  }
+
   return (
     <>
       <ChatInputBox
@@ -833,7 +850,7 @@ export function ChatInput({ onSend, onStop, isStreaming, disabled }: ChatInputPr
         streaming={isStreaming}
         disabled={disabled}
         canSend={input.trim().length > 0 || attachments.length > 0}
-        placeholder={t('ai:chat.placeholder')}
+        placeholder={placeholderOverride ?? t('ai:chat.placeholder')}
         textareaRows={2}
         onPaste={handlePaste}
         inputRef={textareaRef}

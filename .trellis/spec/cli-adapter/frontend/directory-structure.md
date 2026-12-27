@@ -15,18 +15,18 @@ packages/cli-adapter/
     ├── types.ts          # CliAdapter interface, CliMessage, CliStreamEvent,
     │                     #   FileChange, ToolCallInfo, CliAdapterConfig, etc.
     ├── baseAdapter.ts    # BaseCliAdapter abstract class (event handler management)
-    ├── catalog.ts        # Adapter IDs, executables, sidecars, capabilities and settings
+    ├── catalog.ts        # Adapter IDs, executables, ACP launch arguments, capabilities and settings
     ├── registry.ts       # Factories keyed by AdapterId
-    ├── shell.ts          # Shell quoting and newline framing
-    ├── probes.ts         # Executable discovery and version checks
-    ├── oneShotAdapter.ts # Process lifecycle for one-shot CLIs
+    ├── agentProcess.ts   # Native session IPC
+    ├── sessionAdapter.ts # Turn lifecycle, interrupt, idle and disposal
+    ├── acpAdapter.ts     # SDK-backed ACP connection
     └── *Adapter.ts       # Provider-specific arguments, protocol and discovery
 ```
 
 ## Adding an adapter
 
 1. Add an entry in `catalog.ts` and a matching factory in `registry.ts`. Keep both Qoder editions distinct.
-2. Extend `OneShotAdapter` for an NDJSON process or `BaseCliAdapter` for a different transport. Keep shared interfaces in `types.ts` and exports in `index.ts`.
-3. Check the desktop shell capability, icon map and localized settings descriptions. Verify program lookup, arguments, resume and lifecycle with fixtures.
+2. Reuse `AcpAdapter` for ACP. Extend `SessionAdapter` for a distinct protocol. Keep shared interfaces in `types.ts` and exports in `index.ts`.
+3. Check the desktop launch catalog, icon map and localized settings descriptions. Verify program lookup, arguments, resume and lifecycle with fixtures.
 
 See [Adapter guidelines](./component-guidelines.md).

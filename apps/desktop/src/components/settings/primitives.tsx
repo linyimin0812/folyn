@@ -17,15 +17,16 @@ import { Monitor, SquarePen, Keyboard, FileText, PawPrint, Bell, Puzzle, Sparkle
  * control boundary survives the dark theme, where the previous `--brd2`
  * track was 1.4:1. State is carried by the knob position as well as color.
  */
-export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({ value, onChange, label, disabled }: { disabled?: boolean; value: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button
       type="button"
       role="switch"
+      disabled={disabled}
       aria-checked={value}
       aria-label={label}
       onClick={() => onChange(!value)}
-      className={`sw2 w-9 h-5 shrink-0 rounded-[10px] cursor-pointer relative transition-[background] duration-200 border-0 p-0 after:content-[''] after:absolute after:left-0 after:right-0 after:-top-[2px] after:-bottom-[2px] ${value ? 'bg-acc' : 'bg-[var(--sw-off)]'}`}
+      className={`sw2 disabled:opacity-30 disabled:cursor-not-allowed w-9 h-5 shrink-0 rounded-[10px] cursor-pointer relative transition-[background] duration-200 border-0 p-0 after:content-[''] after:absolute after:left-0 after:right-0 after:-top-[2px] after:-bottom-[2px] ${value ? 'bg-acc' : 'bg-[var(--sw-off)]'}`}
     >
       <span className={`absolute w-4 h-4 rounded-full bg-white top-0.5 left-0.5 transition-transform duration-200 ${value ? 'translate-x-4' : ''}`} />
     </button>

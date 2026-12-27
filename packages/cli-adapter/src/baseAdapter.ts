@@ -1,4 +1,3 @@
-import { ADAPTERS, type AdapterId } from './catalog';
 import type { CliAdapter, CliAdapterConfig, CliEventHandler, CliStreamEvent, CommandEntry, SkillEntry } from './types';
 
 /**
@@ -10,9 +9,9 @@ import type { CliAdapter, CliAdapterConfig, CliEventHandler, CliStreamEvent, Com
  * directly); `onEvent`/`offEvent`/`emit` live here.
  */
 export abstract class BaseCliAdapter implements CliAdapter {
-  abstract readonly id: AdapterId;
-  get displayName() { return ADAPTERS[this.id].displayName; }
-  get description() { return ADAPTERS[this.id].description; }
+  abstract readonly id: string;
+  abstract readonly displayName: string;
+  abstract readonly description: string;
 
   protected handlers: CliEventHandler[] = [];
   protected config: CliAdapterConfig | null = null;
@@ -23,6 +22,7 @@ export abstract class BaseCliAdapter implements CliAdapter {
   }
 
   abstract send(prompt: string, options?: import('./types').CliSendOptions): Promise<void>;
+  abstract cancel(): Promise<void>;
   abstract stop(): Promise<void>;
   abstract isRunning(): boolean;
 

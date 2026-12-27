@@ -1,118 +1,160 @@
-import type { CliSendOptions, CliStreamEvent } from './types';
-import { OneShotAdapter } from './oneShotAdapter';
+import { ADAPTERS } from './catalog';
+import { SessionAdapter } from './sessionAdapter';
+import type { CliSendOptions } from './types';
 
-/** Codex CLI raw event shape (subset we parse). The actual wire format is
- *  flat JSONL — one event per line — with `event.type` dispatch. Only the
- *  fields the adapter reads are typed; everything else passes through
- *  untouched. See `research/codex-streaming-and-resume.md` for the full
- *  taxonomy. */
-interface CodexStreamEvent {
+export function buildCodexArgs({ browser, collab, permissionMode }: CliSendOptions = {}) {
+  const args = ['app-server'];
+  if (browser) {
+    args.push('-c', `mcp_servers.folyn.url=${JSON.stringify(browser.endpoint)}`,
+      '-c', 'mcp_servers.folyn.bearer_token_env_var="FOLYN_BROWSER_TOKEN"');
+  }
+  if (collab && permissionMode !== 'plan') {
+    args.push('-c', `mcp_servers.folyn_collab.url=${JSON.stringify(collab.endpoint)}`,
+      '-c', 'mcp_servers.folyn_collab.bearer_token_env_var="FOLYN_COLLAB_TOKEN"');
+  }
+  return args;
+}
+
+interface Item {
+  id: string;
   type: string;
-  thread_id?: string;
-  error?: { message?: string };
-  item?: {
-    id: string;
-    type: string;
-    text?: string;
-    command?: string;
-    aggregated_output?: string;
-    exit_code?: number | null;
-    status?: string;
+  text?: string;
+  summary?: string[];
+  command?: string;
+  tool?: string;
+  aggregatedOutput?: string;
+  status?: string;
+  changes?: { path: string }[];
+}
+interface Message {
+  id?: number | string;
+  method?: string;
+  result?: { thread?: { id: string }; turn?: { id: string }; sandbox?: { type: string } };
+  error?: { message: string };
+  params?: {
+    threadId: string; turnId?: string; itemId: string; item?: Item; delta?: string;
+    turn?: { id: string; status: string; error?: { message: string } };
+    error?: { message: string }; willRetry?: boolean; command?: string; reason?: string; grantRoot?: string;
   };
 }
 
-/** Pure seam: map a parsed Codex CLI JSONL event into zero or more
- *  `CliStreamEvent`s for the Folyn adapter event bus.
- *
- * Codex event taxonomy (per `research/codex-streaming-and-resume.md`):
- * - `thread.started` `{thread_id}` → `session_id` (first event; persist id for resume).
- * - `turn.started` `{}` → no payload, skip.
- * - `item.started` `{item:{id, type, command?}}` → `tool_start` (unless the
- *   item is `agent_message`, which has no useful start payload — text arrives
- *   only at `item.completed`).
- * - `item.completed` `{item:{id, type, text? | aggregated_output?}}`:
- *   - `item.type === 'agent_message'` → `text` (whole message, NOT a delta).
- *   - any other type (`command_execution`, `apply_patch`, `mcp_call`, …) →
- *     `tool_end` with `aggregated_output` (empty string when absent).
- * - `turn.completed` `{usage:{...}}` → `done` (terminal).
- *
- * Unknown `event.type` or `item.type` → []. The adapter class relies on
- * `command.on('close')` as a fallback `done` signal so a process that exits
- * without `turn.completed` still resolves the send promise. */
-export function translateCodexEvent(event: unknown): CliStreamEvent[] {
-  if (!event || typeof event !== 'object') return [];
-  const e = event as CodexStreamEvent;
-
-  if (e.type === 'turn.failed' && typeof e.error?.message === 'string') {
-    return [{ type: 'error', content: e.error.message }];
-  }
-
-  if (e.type === 'thread.started' && typeof e.thread_id === 'string') {
-    return [{ type: 'session_id', sessionId: e.thread_id }];
-  }
-
-  if (e.type === 'item.started' && e.item && typeof e.item.id === 'string') {
-    const item = e.item;
-    if (item.type === 'agent_message') return [];
-    return [{
-      type: 'tool_start',
-      toolName: item.type,
-      toolId: item.id,
-      toolInput: typeof item.command === 'string' ? { command: item.command } : {},
-    }];
-  }
-
-  if (e.type === 'item.completed' && e.item && typeof e.item.id === 'string') {
-    const item = e.item;
-    if (item.type === 'agent_message' && typeof item.text === 'string') {
-      return [{ type: 'text', content: item.text }];
-    }
-    const output = typeof item.aggregated_output === 'string' ? item.aggregated_output : '';
-    return [{ type: 'tool_end', toolId: item.id, toolOutput: output }];
-  }
-
-  if (e.type === 'turn.completed') {
-    return [{ type: 'done' }];
-  }
-
-  return [];
-}
-
-/** Build the raw `codex` CLI argument vector (before shell-quoting).
- *
- * Two shapes, switched by `options.resumeSessionId`:
- * - First send: `codex exec --json --skip-git-repo-check
- *   --dangerously-bypass-approvals-and-sandbox <prompt>` — prompt as the
- *   trailing positional, stdin closed (`< /dev/null` added by the shell
- *   wrapper) so Codex does NOT block waiting on stdin.
- * - Resume: `codex exec resume <SESSION_ID> <prompt> --json
- *   --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox` —
- *   per `codex exec resume --help`, positionals come first (SESSION_ID then
- *   PROMPT), then flags.
- *
- * Sandbox + approval flags mirror pi's `--approve` / claude's
- * `--permission-mode bypassPermissions`: full-tool autonomy with no
- * interactive approval prompt (the Tauri sidecar has no TTY anyway).
- * `--skip-git-repo-check` is required because Folyn's working dirs (vault
- * roots, temp probe dirs) are not always git repos. */
-export function buildCodexArgs(prompt: string, options?: CliSendOptions): string[] {
-  const flags = ['--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox'];
-  if (options?.browser) {
-    flags.push('-c', `mcp_servers.folyn.url=${JSON.stringify(options.browser.endpoint)}`,
-      '-c', 'mcp_servers.folyn.bearer_token_env_var="FOLYN_BROWSER_TOKEN"');
-  }
-  if (options?.resumeSessionId) {
-    return ['exec', 'resume', options.resumeSessionId, prompt, ...flags];
-  }
-  return ['exec', ...flags, prompt];
-}
-
-export class CodexAdapter extends OneShotAdapter {
+export class CodexAdapter extends SessionAdapter {
   readonly id = 'codex';
-  protected buildArgs = buildCodexArgs;
-  protected isNoise(line: string) { return line.startsWith('Reading additional input from stdin'); }
+  readonly displayName = ADAPTERS.codex.displayName;
+  readonly description = ADAPTERS.codex.description;
+  protected args = buildCodexArgs;
+  private nextId = 0;
+  private pending = new Map<number, (result: NonNullable<Message['result']>) => void>();
+  private turnId?: string;
+  private streamed = new Set<string>();
+  private items = new Map<string, Item>();
+  private failure?: string;
 
-  protected handleRecord(record: unknown) {
-    for (const event of translateCodexEvent(record)) this.emit(event);
+  private request(method: string, params: object, onResult: (result: NonNullable<Message['result']>) => void) {
+    const id = ++this.nextId;
+    this.pending.set(id, onResult);
+    return this.sendJson({ id, method, params });
+  }
+
+  protected reset() {
+    this.pending.clear();
+    this.turnId = undefined;
+    this.items.clear();
+  }
+
+  protected prompt(text: string, options: CliSendOptions, fresh: boolean) {
+    this.failure = undefined;
+    this.streamed.clear();
+    this.items.clear();
+    const start = () => this.request('turn/start', {
+      threadId: this.session, input: [{ type: 'text', text, text_elements: [] }],
+      ...(this.readOnly ? { sandboxPolicy: { type: 'readOnly', networkAccess: false }, approvalPolicy: 'never' } : {}),
+    }, ({ turn }) => {
+      if (!turn?.id) throw new Error('Missing Codex turn');
+      this.turnId = turn.id;
+      this.ready();
+    });
+    if (!fresh) return start();
+    return this.request('initialize', { clientInfo: { name: 'folyn', title: 'Folyn', version: '1' } }, () => {
+      const threadId = options.resumeSessionId;
+      this.dispatch(this.sendJson({ method: 'initialized' }));
+      this.dispatch(this.request(threadId ? 'thread/resume' : 'thread/start', {
+        threadId, cwd: this.config?.workingDir || undefined, approvalPolicy: this.readOnly ? 'never' : 'on-request',
+        sandbox: this.readOnly ? 'read-only' : 'workspace-write',
+        ...(options.systemPrompt ? { developerInstructions: options.systemPrompt } : {}),
+      }, ({ thread, sandbox }) => {
+        if (!thread?.id || (threadId && threadId !== thread.id)) throw new Error('Invalid Codex thread');
+        if (this.readOnly && sandbox?.type !== 'readOnly') throw new Error('Codex did not grant a read-only sandbox');
+        this.bind(thread.id);
+        this.dispatch(start());
+      }));
+    });
+  }
+
+  protected interrupt() {
+    return this.request('turn/interrupt', { threadId: this.session, turnId: this.turnId }, () => {});
+  }
+
+  private async respond(id: string | number, method: string, p: NonNullable<Message['params']>) {
+    const turn = this.currentTurn;
+    const owned = this.active && this.session === p.threadId && this.turnId === p.turnId;
+    if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
+      const paths = this.items.get(p.itemId)?.changes?.map(c => c.path).join('\n');
+      const detail = [p.command || paths || p.grantRoot || method, p.reason].filter(Boolean).join('\n');
+      const allowed = owned && await this.approve(detail);
+      if (turn === this.currentTurn) await this.sendJson({ id, result: { decision: allowed ? 'accept' : 'decline' } });
+    } else if (method === 'item/permissions/requestApproval') {
+      await this.sendJson({ id, result: { permissions: {}, scope: 'turn' } });
+    } else if (method === 'mcpServer/elicitation/request') {
+      await this.sendJson({ id, result: { action: 'decline' } });
+    } else {
+      await this.sendJson({ id, error: { code: -32601, message: 'Unsupported client request' } });
+    }
+  }
+
+  protected receive(line: string) {
+    if (!line.trim().startsWith('{')) return;
+    const { id, method, params: p, error, result } = JSON.parse(line) as Message;
+    if (!method && typeof id === 'number') {
+      const resolve = this.pending.get(id);
+      if (!resolve) return;
+      this.pending.delete(id);
+      if (error) throw new Error(error.message);
+      resolve(result ?? {});
+      return;
+    }
+    if (!method || !p) return;
+    if (id != null) {
+      this.dispatch(this.respond(id, method, p));
+      return;
+    }
+    if (!this.turnId || p.threadId !== this.session || (p.turnId ?? p.turn?.id) !== this.turnId) return;
+    if (method === 'turn/completed') {
+      this.turnId = undefined;
+      this.complete(p.turn?.error?.message || this.failure || (p.turn?.status === 'failed' ? 'Codex turn failed' : undefined));
+      return;
+    }
+    if (!this.active) return;
+    if (method === 'error' && !p.willRetry) this.failure = p.error?.message;
+    if (method === 'item/agentMessage/delta' || method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta') {
+      this.streamed.add(p.itemId);
+      this.emit({ type: method === 'item/agentMessage/delta' ? 'text' : 'thinking', content: p.delta });
+    }
+    const item = p.item;
+    if (!item) return;
+    if (item.type === 'agentMessage' || item.type === 'reasoning') {
+      const content = item.text ?? item.summary?.join('\n');
+      if (method === 'item/completed' && content && !this.streamed.has(item.id)) {
+        this.emit({ type: item.type === 'agentMessage' ? 'text' : 'thinking', content });
+      }
+    } else if (!['userMessage', 'turnPlan', 'plan'].includes(item.type)) {
+      if (method === 'item/started') {
+        this.items.set(item.id, item);
+        this.emit({ type: 'tool_start', toolId: item.id, toolName: item.tool || item.type, toolInput: { ...item } });
+      } else if (method === 'item/completed') {
+        this.items.delete(item.id);
+        this.emit({ type: 'tool_end', toolId: item.id, toolOutput: item.aggregatedOutput ?? item.status });
+      }
+    }
   }
 }

@@ -15,7 +15,7 @@
     "appearance": "Appearance",
     "editor": "Editor",
     "shortcuts": "Shortcuts",
-    "cli": "CLI Tools",
+    "cli": "Agents",
     "models": "Model Services",
     "voice": "Voice Input",
     "templates": "File Templates",
@@ -228,11 +228,45 @@
     }
   },
   "cli": {
-    "title": "CLI Tools",
-    "description": "Configure AI CLI tools for smart document editing",
-    "cliAdapter": "Default CLI",
-    "detectMissing": "Detect missing CLIs",
-    "adapterHint": "New sessions use the default CLI. Choose a different tool before the first message to use it throughout that session.",
+    "title": "Agents",
+    "count": "{{count}}",
+    "sort": "Sort",
+    "frequent": "Most used",
+    "manual": "Manual",
+    "refresh": "Rescan",
+    "runInstall": "Run install command in terminal",
+    "refreshHint": "Rescan and check npm versions and Codex usage",
+    "account": "Account / Key",
+    "thinking": "Thinking",
+    "menu": "Menu",
+    "default": "Default",
+    "missing": "Not found",
+    "failed": "Check failed",
+    "noData": "No reading",
+    "scanning": "Checking…",
+    "upgrade": "Update",
+    "install": "Install",
+    "details": "Details",
+    "add": "Add agent",
+    "addHint": "Choose from the ACP registry or enter a launch command",
+    "catalog": "Browse ACP registry",
+    "catalogError": "Registry unavailable. Enter the command manually.",
+    "trust": "First launch may download and run a package. Review the command and trust its source before adding.",
+    "name": "Name",
+    "args": "Arguments (one per line)",
+    "cancel": "Cancel",
+    "setDefault": "Set default",
+    "apply": "Save and check",
+    "openTerminal": "Open {{agent}} in terminal",
+    "surfaceHint": "Applies to new sessions. Thinking controls the display of reasoning in Chat.",
+    "terminalOnly": "This command runs in the terminal. Add an ACP command for Chat.",
+    "askUnavailable": "Select a Chat agent supporting read-only Ask mode.",
+    "permission": "Allow {{agent}} to run “{{tool}}” once?",
+    "copy": "Copy command",
+    "copied": "Copied",
+    "instructions": "Install guide",
+    "remove": "Remove agent",
+    "confirmRemove": "Confirm removal",
     "adapters": {
       "claude": {
         "description": "Anthropic's official CLI; supports conversational editing and multi-tool calls"
@@ -254,38 +288,44 @@
       },
       "gemini": {
         "description": "Sends tasks to Gemini CLI and resumes sessions."
+      },
+      "dsh": {
+        "description": "DeepSeek Harness · ACP"
+      },
+      "kimi": {
+        "description": "Moonshot AI · ACP"
+      },
+      "zcode": {
+        "description": "Z.ai · CLI"
+      },
+      "minimax": {
+        "description": "MiniMax · CLI"
+      },
+      "antigravity": {
+        "description": "Google Antigravity · ACP"
+      },
+      "qwen": {
+        "description": "Qwen-Coder · ACP"
+      },
+      "grok": {
+        "description": "xAI · Grok Build · ACP"
       }
     },
     "cliPath": {
-      "label": "CLI path",
-      "detect": "Detect",
-      "detectTitle": "Auto-detect path",
-      "hint": "Path or command name of the CLI executable; click \"Detect\" to auto-find",
-      "notInstalled": "Not installed",
-      "cannotRun": "Cannot detect: {{error}}",
-      "detected": "Detected: {{path}}"
+      "label": "CLI path"
     },
     "settingsFile": {
-      "title": "Open this adapter's config file in the Folyn editor",
       "missing": "Not found: {{path}}",
-      "missingHint": "The settings file hasn't been created yet (the CLI usually creates it on first run).",
-      "create": "Create",
-      "createTitle": "Write a minimal valid template and open it"
+      "create": "Create"
     },
-    "test": {
-      "testing": "Testing…",
-      "label": "Check version",
-      "success": "Executable found",
-      "exitCode": "Exit code {{code}}",
-      "cannotRun": "Cannot run CLI: {{error}}"
-    },
-    "usage": {
-      "title": "Usage",
-      "description": "Install and sign in to the CLI, then detect its path or enter a command name. The version check only verifies startup. Review tool permissions before running it."
-    },
-    "result": {
-      "copy": "Copy result"
-    }
+    "installedCount": "{{count}} installed",
+    "refreshDone": "Check complete: {{count}} installed agents found",
+    "sourceManual": "Using a custom path. Automatic checks keep it unchanged.",
+    "sourceAuto": "Detected automatically. Enter a command or absolute path to override.",
+    "resetAuto": "Reset to automatic detection",
+    "savedOk": "Path saved and re-checked",
+    "savedMissing": "Saved, but no executable was found at this path",
+    "copyPath": "Copy path"
   },
   "scriptRuntime": {
     "title": "Script Runtimes",

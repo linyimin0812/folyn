@@ -18,7 +18,7 @@
 
 | Pattern | Why | Alternative |
 |---------|-----|-------------|
-| Raw `child_process.spawn` | Not available in Tauri webview | Tauri shell plugin `Command` API |
+| Raw `child_process.spawn` | Not available in Tauri webview | `openAgent` and the native agent session host |
 | Synchronous stream processing | Blocks event loop | Async event handling |
 | Leaking child process handles | Prevents cleanup | Null references in `stop()` |
 | Direct state mutation from event handlers | Bypasses store | Emit events, let consumer update state |
@@ -28,7 +28,7 @@
 ## Testing
 
 Run focused tests with `node_modules/.bin/vitest run --project cli-adapter`.
-- Mock the Tauri shell plugin `Command` API
+- Mock the `openAgent` and the native agent session host
 - Test NDJSON parsing with fixture streams
 - Verify event emission order and content
 

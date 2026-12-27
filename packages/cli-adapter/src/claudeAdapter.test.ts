@@ -1,8 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { createAdapter } from './registry';
 import { listAdapters } from './catalog';
 import { ClaudeAdapter, buildClaudeArgs } from './claudeAdapter';
-import { quoteShellArg, buildOneShotCommand } from './shell';
 
 describe('cli-adapter registry module functions', () => {
   it('listAdapters includes the "claude" adapter with display metadata', () => {
@@ -58,236 +57,30 @@ describe('ClaudeAdapter event bus', () => {
   });
 });
 
-describe('buildClaudeArgs (PR9: --agent / --agents / --add-dir)', () => {
-  const baseArgs = [
-    '-p',
-    '--output-format', 'stream-json',
-    '--verbose',
-    '--thinking', 'enabled',
-    '--permission-mode', 'bypassPermissions',
-    '--bare',
-  ];
-
-  it('基础参数以 --bare 开头，prompt 在最后', () => {
-    const args = buildClaudeArgs('hello');
-    expect(args.slice(0, baseArgs.length)).toEqual(baseArgs);
-    expect(args[args.length - 1]).toBe('hello');
+describe('Claude stream transport', () => {
+  it('keeps the prompt off argv and enables protocol approvals and partial messages', () => {
+    const args = buildClaudeArgs();
+    expect(args).toEqual(expect.arrayContaining(['-p', '--input-format', '--output-format',
+      '--include-partial-messages', '--permission-prompt-tool', 'stdio', '--bare']));
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('default');
     expect(args).not.toContain('--resume');
+    expect(buildClaudeArgs({ systemPrompt: '' })).not.toContain('--append-system-prompt');
   });
 
-  it('resumeSessionId 在 prompt 之前、--bare 之后', () => {
-    const args = buildClaudeArgs('hi', { resumeSessionId: 'rs-1' });
-    const bareIdx = args.indexOf('--bare');
-    const resumeIdx = args.indexOf('--resume');
-    const promptIdx = args.length - 1;
-    expect(resumeIdx).toBeGreaterThan(bareIdx);
-    expect(promptIdx).toBeGreaterThan(resumeIdx);
-    expect(args[resumeIdx + 1]).toBe('rs-1');
-  });
-
-  it('agent/agents/addDir 在 --bare 之后、--resume 之前', () => {
-    const args = buildClaudeArgs('p', {
-      agent: 'study',
-      agents: { study: { prompt: 'be study' } },
-      addDir: ['/tmp/extra'],
-      resumeSessionId: 'rs',
-    });
-    const bareIdx = args.indexOf('--bare');
-    const agentIdx = args.indexOf('--agent');
-    const agentsIdx = args.indexOf('--agents');
-    const addDirIdx = args.indexOf('--add-dir');
-    const resumeIdx = args.indexOf('--resume');
-    expect(agentIdx).toBeGreaterThan(bareIdx);
-    expect(agentsIdx).toBeGreaterThan(bareIdx);
-    expect(addDirIdx).toBeGreaterThan(bareIdx);
-    expect(resumeIdx).toBeGreaterThan(agentIdx);
-    expect(args[agentIdx + 1]).toBe('study');
-    expect(args[agentsIdx + 1]).toBe(JSON.stringify({ study: { prompt: 'be study' } }));
-    expect(args[addDirIdx + 1]).toBe('/tmp/extra');
-  });
-
-  it('agents 被序列化为 JSON 字符串（双引号、不含单引号）', () => {
-    const args = buildClaudeArgs('p', { agents: { study: { prompt: 'hi', tools: ['Read'] } } });
-    const json = args[args.indexOf('--agents') + 1];
-    expect(json).toContain('"study"');
-    expect(json).not.toContain("'");
-    const parsed = JSON.parse(json);
-    expect(parsed.study.prompt).toBe('hi');
-    expect(parsed.study.tools).toEqual(['Read']);
-  });
-
-  it('多个 addDir 各自带 --add-dir 前缀', () => {
-    const args = buildClaudeArgs('p', { addDir: ['/a', '/b'] });
-    const dirs = args.filter((_, i) => args[i - 1] === '--add-dir');
-    expect(dirs).toEqual(['/a', '/b']);
-  });
-
-  it('addDir 去重（保序），重复目录只出现一次', () => {
-    const args = buildClaudeArgs('p', { addDir: ['/a', '/b', '/a', '/c', '/b'] });
-    const dirs = args.filter((_, i) => args[i - 1] === '--add-dir');
-    expect(dirs).toEqual(['/a', '/b', '/c']);
-  });
-
-  it('addDir 忽略空字符串项', () => {
-    const args = buildClaudeArgs('p', { addDir: ['', '/a', ''] });
-    const dirs = args.filter((_, i) => args[i - 1] === '--add-dir');
-    expect(dirs).toEqual(['/a']);
-  });
-
-  it('无 agent/agents/addDir 时不出现这些 flag', () => {
-    const args = buildClaudeArgs('p');
-    expect(args).not.toContain('--agent');
-    expect(args).not.toContain('--agents');
-    expect(args).not.toContain('--add-dir');
-  });
-});
-
-describe('buildClaudeArgs (PR1: bare 可选)', () => {
-  const baseArgsNoBare = [
-    '-p',
-    '--output-format', 'stream-json',
-    '--verbose',
-    '--thinking', 'enabled',
-    '--permission-mode', 'bypassPermissions',
-  ];
-
-  it('默认含 --bare（保持现有隔离行为）', () => {
-    const args = buildClaudeArgs('hello');
-    expect(args).toContain('--bare');
-    expect(args.slice(0, baseArgsNoBare.length)).toEqual(baseArgsNoBare);
-  });
-
-  it('bare:true 显式含 --bare', () => {
-    const args = buildClaudeArgs('hello', { bare: true });
-    expect(args).toContain('--bare');
-  });
-
-  it('bare:false 省略 --bare（启用 cwd agent 发现 + CLAUDE.md/hooks）', () => {
-    const args = buildClaudeArgs('hello', { bare: false });
+  it('preserves custom instructions, agents and distinct directories on resume', () => {
+    const agents = { study: { prompt: 'be precise', tools: ['Read'] } };
+    const args = buildClaudeArgs({ bare: false, agent: 'study', agents, systemPrompt: 'hello',
+      addDir: ['/a', '/b', '/a', ''], resumeSessionId: 'old' });
     expect(args).not.toContain('--bare');
-    expect(args.slice(0, baseArgsNoBare.length)).toEqual(baseArgsNoBare);
-    expect(args[args.length - 1]).toBe('hello');
+    expect(args.slice(args.indexOf('--append-system-prompt'))).toEqual([
+      '--append-system-prompt', 'hello', '--agent', 'study', '--agents', JSON.stringify(agents),
+      '--add-dir', '/a', '--add-dir', '/b', '--resume', 'old',
+    ]);
   });
 
-  it('bare:false + agent → 含 --agent 且不含 --bare', () => {
-    const args = buildClaudeArgs('p', { bare: false, agent: 'study' });
-    expect(args).not.toContain('--bare');
-    expect(args).toContain('--agent');
-    expect(args[args.indexOf('--agent') + 1]).toBe('study');
-  });
-
-  it('bare:false 与 --agents/--add-dir/--resume 组合正确', () => {
-    const args = buildClaudeArgs('p', {
-      bare: false,
-      agent: 'study',
-      agents: { study: { prompt: 'be study' } },
-      addDir: ['/tmp/extra'],
-      resumeSessionId: 'rs',
-    });
-    expect(args).not.toContain('--bare');
-    const agentIdx = args.indexOf('--agent');
-    const agentsIdx = args.indexOf('--agents');
-    const addDirIdx = args.indexOf('--add-dir');
-    const resumeIdx = args.indexOf('--resume');
-    const promptIdx = args.length - 1;
-    expect(agentIdx).toBeGreaterThan(-1);
-    expect(agentsIdx).toBeGreaterThan(agentIdx);
-    expect(addDirIdx).toBeGreaterThan(agentsIdx);
-    expect(resumeIdx).toBeGreaterThan(addDirIdx);
-    expect(promptIdx).toBeGreaterThan(resumeIdx);
-  });
-});
-
-describe('buildClaudeArgs (input mode: permissionMode / systemPrompt)', () => {
-  const baseArgsNoBare = [
-    '-p',
-    '--output-format', 'stream-json',
-    '--verbose',
-    '--thinking', 'enabled',
-    '--permission-mode', 'bypassPermissions',
-  ];
-
-  it('缺省 permissionMode 仍为 bypassPermissions（向后兼容）', () => {
-    const args = buildClaudeArgs('hello');
-    expect(args.slice(0, baseArgsNoBare.length)).toEqual(baseArgsNoBare);
-    expect(args).not.toContain('--append-system-prompt');
-  });
-
-  it('permissionMode=plan 输出 --permission-mode plan', () => {
-    const args = buildClaudeArgs('hi', { permissionMode: 'plan' });
-    const idx = args.indexOf('--permission-mode');
-    expect(idx).toBeGreaterThan(-1);
-    expect(args[idx + 1]).toBe('plan');
-    expect(args).not.toContain('bypassPermissions');
-  });
-
-  it('systemPrompt 透传为 --append-system-prompt <text>', () => {
-    const args = buildClaudeArgs('p', { systemPrompt: 'be concise' });
-    const idx = args.indexOf('--append-system-prompt');
-    expect(idx).toBeGreaterThan(-1);
-    expect(args[idx + 1]).toBe('be concise');
-  });
-
-  it('空 systemPrompt 不输出 --append-system-prompt', () => {
-    expect(buildClaudeArgs('p', { systemPrompt: '' })).not.toContain('--append-system-prompt');
-    expect(buildClaudeArgs('p', { systemPrompt: undefined })).not.toContain('--append-system-prompt');
-  });
-
-  it('--append-system-prompt 在 --bare 之后、--resume 之前', () => {
-    const args = buildClaudeArgs('p', {
-      systemPrompt: 's',
-      agent: 'study',
-      resumeSessionId: 'rs',
-    });
-    const bareIdx = args.indexOf('--bare');
-    const spIdx = args.indexOf('--append-system-prompt');
-    const agentIdx = args.indexOf('--agent');
-    const resumeIdx = args.indexOf('--resume');
-    const promptIdx = args.length - 1;
-    expect(spIdx).toBeGreaterThan(bareIdx);
-    expect(agentIdx).toBeGreaterThan(spIdx);
-    expect(resumeIdx).toBeGreaterThan(agentIdx);
-    expect(promptIdx).toBeGreaterThan(resumeIdx);
-  });
-
-  it('permissionMode=plan + systemPrompt + bare:false 组合', () => {
-    const args = buildClaudeArgs('p', {
-      permissionMode: 'plan',
-      systemPrompt: 'read-only',
-      bare: false,
-    });
-    expect(args).not.toContain('--bare');
-    expect(args[args.indexOf('--permission-mode') + 1]).toBe('plan');
-    expect(args[args.indexOf('--append-system-prompt') + 1]).toBe('read-only');
-    expect(args[args.length - 1]).toBe('p');
-  });
-});
-
-describe('quoteShellArg / buildOneShotCommand', () => {
-  it('单引号包裹参数，内部单引号转义', () => {
-    expect(quoteShellArg('abc')).toBe("'abc'");
-    expect(quoteShellArg("a'b")).toBe("'a'\\''b'");
-  });
-
-  it('JSON 参数（含双引号、无单引号）原样保留，可从引号内还原', () => {
-    const json = JSON.stringify({ study: { prompt: 'hi "quoted"' } });
-    const quoted = quoteShellArg(json);
-    // 去掉首尾单引号即得原 JSON
-    expect(quoted.slice(1, -1)).toBe(json);
-    expect(JSON.parse(quoted.slice(1, -1)).study.prompt).toBe('hi "quoted"');
-  });
-
-  it('buildOneShotCommand: 有 workingDir 时 cd + exec，并重定向 stdin', () => {
-    const args = buildClaudeArgs('p', { agent: 'study' });
-    const cmd = buildOneShotCommand('claude', '/vault', args);
-    expect(cmd.startsWith("cd '/vault' && exec ")).toBe(true);
-    expect(cmd).toContain('--agent');
-    expect(cmd.endsWith(' < /dev/null')).toBe(true);
-  });
-
-  it('buildOneShotCommand: 无 workingDir 时仅 exec', () => {
-    const cmd = buildOneShotCommand('claude', '', ['p']);
-    expect(cmd.startsWith('exec ')).toBe(true);
-    expect(cmd).not.toContain('cd ');
+  it('restricts Ask tools even if the caller requests project extensions', () => {
+    const args = buildClaudeArgs({ permissionMode: 'plan', bare: false });
+    expect(args).toEqual(expect.arrayContaining(['--bare', '--strict-mcp-config', '--permission-mode', 'plan']));
+    expect(args[args.indexOf('--tools') + 1]).toBe('Read,Glob,Grep');
   });
 });

@@ -29,6 +29,18 @@
       "cancel": "Cancel"
     }
   },
+  "collab": {
+    "noParticipants": "No agents yet",
+    "addAgent": "Add agent",
+    "allAdded": "All agents added",
+    "handoff": "Hand off",
+    "handoffTitle": "Hand this conversation off to another agent",
+    "noTargets": "No agents to hand off to",
+    "parallel": "Parallel",
+    "parallelTitle": "Pick agents to handle the next message in parallel",
+    "parallelActive": "Next message goes to {{count}} agents in parallel (click to cancel)",
+    "parallelClear": "Cancel parallel"
+  },
   "chat": {
     "placeholder": "Type a message; @ to mention a file...",
     "placeholderFallback": "Type a message...",

@@ -17,12 +17,9 @@ export type {
 } from './src/types';
 
 export { ClaudeAdapter } from './src/claudeAdapter';
-export { CodexAdapter, translateCodexEvent, buildCodexArgs } from './src/codexAdapter';
-export { GeminiAdapter, translateGeminiEvent, buildGeminiArgs, buildGeminiShellCommand } from './src/geminiAdapter';
-export { OpencodeAdapter, translateOpencodeEvent, buildOpencodeArgs } from './src/opencodeAdapter';
-export { PiAdapter, translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand, buildPiShellCommand } from './src/piAdapter';
-export { QoderAdapter, translateQoderEvent, buildQoderArgs } from './src/qoderAdapter';
+export { CodexAdapter, buildCodexArgs } from './src/codexAdapter';
+export { PiAdapter, translatePiEvent, mapClaudeToolsToPi, buildPiSpawnArgs, buildPromptCommand } from './src/piAdapter';
 export { createAdapter } from './src/registry';
-export { ADAPTERS, listAdapters, isAdapterId, resolveExecutable, type AdapterId } from './src/catalog';
-export { buildAdapterVersionCommand, buildAdapterDetectCommand, detectedExecutables } from './src/probes';
-export { buildOneShotCommand, splitJsonlLines } from './src/shell';
+export { ADAPTERS, listAdapters, supportsAsk, supportsCollab, isAdapterId, type AdapterId } from './src/catalog';
+export { AcpAdapter } from './src/acpAdapter';
+export { openAgent } from './src/agentProcess';
