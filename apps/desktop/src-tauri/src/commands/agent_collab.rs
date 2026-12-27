@@ -65,6 +65,7 @@ pub async fn start_collab_bridge(
         }
         bridges.insert(owner.clone(), bridge.clone());
     }
+    let thread_owner = owner.clone();
     let result = std::thread::Builder::new()
         .name("collab-mcp".into())
         .spawn(move || {
@@ -142,7 +143,7 @@ pub async fn start_collab_bridge(
                     let _ = req.respond(Response::empty(202));
                 }
             }
-            revoke(&owner);
+            revoke(&thread_owner);
             // Dropping the bridge releases any waiting callers.
             if let Ok(mut state) = bridge.lock() {
                 state.stopped = true;
