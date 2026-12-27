@@ -130,10 +130,6 @@
       "label": "Automatisch speichern",
       "description": "Aktuelles Dokument alle 5s speichern"
     },
-    "markdownLiveMode": {
-      "label": "Live-Bearbeitungsmodus",
-      "description": "Einspaltige Live-Bearbeitungsansicht für Markdown aktivieren"
-    },
     "markdownSplitMode": {
       "label": "Geteilte Ansicht",
       "description": "Markdown-Quelltext und Vorschau nebeneinander anzeigen"

@@ -45,7 +45,7 @@ export function buildDefaultShortcuts(primaryMod: '⌘' | 'Ctrl'): ShortcutItem[
     // Rebindable: read from prefsStore at match time. Not OS-registered.
     { id: 'cycleViewMode', name: '切换视图模式', keys: [primaryMod, 'Shift', 'Space'] },
     // DOCUMENT-level shortcuts — handled in usePreviewZoom's keydown listener
-    // (markdown reading + live view zoom). Rebindable: usePreviewZoom reads these
+    // (markdown reading view zoom). Rebindable: usePreviewZoom reads these
     // from prefsStore at match time. Not OS-registered.
     { id: 'previewZoomIn', name: '预览放大', keys: [primaryMod, '='] },
     { id: 'previewZoomOut', name: '预览缩小', keys: [primaryMod, '-'] },

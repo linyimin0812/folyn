@@ -38,15 +38,6 @@
     "emptyPanel": "Wähle oben rechts „Block auswählen“, um zu kommentieren.",
     "relinkHint": "Klicke auf „Block auswählen“, wähle einen Block und bestätige die Verknüpfung."
   },
-  "livePreview": {
-    "editSource": "Quelltext bearbeiten",
-    "deleteCodeBlock": "Codeblock löschen",
-    "tablePreview": "Tabellenvorschau",
-    "renderError": "Die Vorschau konnte nicht gerendert werden",
-    "tableConflict": "Diese Tabelle wurde geändert. Kopiere oder verwerfe deinen Entwurf, um fortzufahren.",
-    "tableDiscard": "Zellenentwurf verwerfen",
-    "tableCell": "Zeile {{row}}, Spalte {{column}}"
-  },
   "export": {
     "title": "Exportieren",
     "source": {
@@ -351,8 +342,7 @@
   },
   "presentation": {
     "enter": "Präsentationsmodus (Strg/Cmd+Umschalt+F5)",
-    "exitHint": "Drücken Sie ESC, um den Vollbildmodus zu verlassen",
-    "exitHintLive": "Drücke Esc, um den Vollbild-Editor zu verlassen"
+    "exitHint": "Drücken Sie ESC, um den Vollbildmodus zu verlassen"
   },
   "markmap": {
     "mindmap": "Mindmap-Ansicht",

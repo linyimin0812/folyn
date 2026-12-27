@@ -110,7 +110,6 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
   const wrapColumn = useEditorPrefsStore((s) => s.wrapColumn);
   const editorFont = useEditorPrefsStore((s) => s.editorFont);
   const editorFontSize = useEditorPrefsStore((s) => s.editorFontSize);
-  const markdownLiveEnabled = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
   const markdownSplitEnabled = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
   const vaultRoot = useVaultStore((s) => s.currentVault?.basePath ?? '');
 
@@ -182,7 +181,6 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
     // viewMode already belongs to the new tab while the old one is still shown.
     if (activeTabId && handler && shownTabId === activeTabId) {
       const supported = resolveSupportedModes(handler, {
-        markdownLive: markdownLiveEnabled,
         markdownSplit: markdownSplitEnabled,
       });
       if (supported.length > 0 && !supported.includes(viewMode)) {
@@ -193,7 +191,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
         setViewMode(getDefaultMode(handler)!);
       }
     }
-  }, [activeTabId, shownTabId, handler, viewMode, setViewMode, activeTab, markdownLiveEnabled, markdownSplitEnabled]);
+  }, [activeTabId, shownTabId, handler, viewMode, setViewMode, activeTab, markdownSplitEnabled]);
 
   // Pane resize (editor vs preview split ratio)
   const [editorFlex, setEditorFlex] = useState(1);
@@ -311,14 +309,6 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       selection,
       effects: EditorView.scrollIntoView(from, { y: 'start' }),
     });
-    // A find match, outline heading or doc link may sit inside a rendered
-    // live block (table, fence, container, image, formula). Only these
-    // navigation paths reveal that block's source; ordinary pointer
-    // selection keeps it rendered. The live editor ignores targets that are
-    // already visible.
-    const revealFrom = matchStart ?? from;
-    const revealTo = matchEnd ?? revealFrom;
-    editorRef.current?.revealLiveSource?.(revealFrom, revealTo);
   }, []);
 
   // Outline heading click (spec 4.4): record the current reading position
@@ -336,7 +326,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       );
       navigateToHeadingLine(container, line);
     }
-    if (!container || useEditorStore.getState().viewMode === 'split') scrollEditorToLine(line);
+    if (useEditorStore.getState().viewMode === 'split') scrollEditorToLine(line);
   }, [scrollEditorToLine]);
 
   // ── Presentation resolution ─────────────────────────────────────────────
@@ -385,24 +375,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
     && isVersionableTab(activeTab);
 
   const editorVisible = showCodeMirror || showCodeMirrorInSplit;
-  const markdownLive = activeTab?.fileType === 'markdown' && shownViewMode === 'live';
-  // PRD §13.2 — presenting from live mode makes the mounted editor pane
-  // itself the fullscreen surface (editable), instead of the read-only
-  // PresentationOverlay deck. Reading-mode presentation keeps the deck.
-  const liveFullscreen = presentationMode && markdownLive;
-  // The editor stays the ACTIVE controller during a live fullscreen (find
-  // routing / docLineJump / activeEditorHandle keep working); only the
-  // read-only deck presentation deactivates it, as before.
-  const editorActive = editorVisible && shownTabId === activeTabId && !showVersionHistoryDiff && !(presentationMode && !markdownLive);
-  // Markmap is strictly a reading-view state (PRD §12): only the reading pane
-  // renders MarkmapCanvas. The Topbar's markmap button ENTERS it from live
-  // (sets the flag, then switches the mode), so the flag must not linger on after the
-  // shown mode leaves `preview` — reset it there, else live mode shows a
-  // highlighted rail button for a state it cannot display. Runs when
-  // shownViewMode changes (not on every markmapMode write: the enter path
-  // sets the flag first, and the subsequent mode switch to preview must NOT
-  // clear it). File-type-agnostic on purpose — markmap only ever renders for
-  // markdown, and the check is cheap.
+  const editorActive = editorVisible && shownTabId === activeTabId && !showVersionHistoryDiff && !presentationMode;
   useEffect(() => {
     if (shownViewMode !== 'preview' && useEditorViewStateStore.getState().markmapMode) {
       useEditorViewStateStore.getState().setMarkmapMode(false);
@@ -439,10 +412,10 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
       pendingModeAnchorRef.current = null;
       const generation = ++anchorGenerationRef.current;
       let anchor: ReadingAnchor | undefined;
-      if (next.viewMode === 'preview' && (previous.viewMode === 'edit' || previous.viewMode === 'live')) {
+      if (next.viewMode === 'preview' && previous.viewMode === 'edit') {
         const view = getEditorView();
         if (view) anchor = editorReadingAnchor(view);
-      } else if (previous.viewMode === 'preview' && (next.viewMode === 'edit' || next.viewMode === 'live')) {
+      } else if (previous.viewMode === 'preview' && next.viewMode === 'edit') {
         const body = previewBodyRef.current;
         // A return without reader input keeps the editor's exact position,
         // including when a short preview cannot scroll to that line.
@@ -713,12 +686,11 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
 
       {/* The outline is the leftmost pane and shares the content row with
           the editor and preview, so its width changes resize both panes. */}
-      {(showPreview || markdownLive) && activeTab?.fileType === 'markdown' && (
+      {showPreview && activeTab?.fileType === 'markdown' && (
         <OutlineSidebar
           panelRef={outlineRef}
           content={activeTab.content}
           previewBodyRef={previewBodyRef}
-          getEditorView={markdownLive ? getEditorView : undefined}
           minAreaWidth={shownViewMode === 'split' ? 1280 : 1040}
           onHeadingClick={handleOutlineHeadingClick}
         />
@@ -733,8 +705,6 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           onContentChange={updateTabContent}
           onSave={saveFile}
           active={editorVisible}
-          markdownLive={markdownLive}
-          fullscreen={liveFullscreen}
           externalContentVersion={externalContentVersion}
           showLineNumbers={showLineNumbers}
           tabSize={settingsTabSize}
@@ -859,7 +829,6 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
             setFindMarks(null);
             if (!showPreview) editorRef.current?.getView()?.focus();
           }}
-          elevated={liveFullscreen}
         />
       )}
 
@@ -883,12 +852,7 @@ export function WorkArea({ focusMode }: { focusMode?: boolean }) {
           itself no-ops when the active tab is not a Versionable File. */}
       <VersionHistoryPanel activeTab={activeTab} />
 
-      {/* Presentation mode (演示模式) — fixed fullscreen overlay above the
-          whole work area. Entry: command palette / preview toolbar / rebindable
-          shortcut (default Cmd/Ctrl+Shift+F5). Esc exits. Reading mode gets the
-          read-only deck; LIVE mode presents the fullscreen editor pane itself
-          (PRD §13.2) and skips this overlay entirely. */}
-      {presentationMode && activeTab?.fileType === 'markdown' && !markdownLive && (
+      {presentationMode && activeTab?.fileType === 'markdown' &&  (
         <PresentationOverlay
           content={activeTab.content}
           filePath={activeTab.path}

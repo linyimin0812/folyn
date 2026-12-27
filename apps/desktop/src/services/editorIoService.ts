@@ -65,8 +65,7 @@ async function writeRawContent(filePath: string, content: string): Promise<void>
 }
 
 /** Normalize a persisted per-tab viewMode against the handler's current
- *  modes. A saved mode can outlive the provider that offered it (markdown's
- *  `split` was removed — every pre-upgrade split-mode md tab persists it);
+ *  modes. A saved mode can outlive the provider that offered it, and
  *  an unsupported mode resolves to NO mode in WorkArea (blank pane), so the
  *  restore/open paths map it to the handler's default. Undefined (legacy
  *  sessions before per-tab modes) also lands on the default — the same
@@ -105,7 +104,7 @@ export async function openFile(
      *  background is false. */
     insertAfterTabId?: string;
     /** Initial view mode for a NEW tab — overrides the handler's default
-     *  (e.g. a freshly created .md opens in live mode). Only
+     *  (e.g. a newly created .md opens with the editor visible). Only
      *  consulted when the tab is created; re-opening an existing tab always
      *  restores that tab's saved viewMode. */
     viewMode?: ViewMode;
@@ -226,9 +225,6 @@ export async function openFile(
     const activation = canActivate();
     if (activation !== true && !(await activation)) return;
     assertVault();
-    // PRD 11-28: initial mode = caller override ?? handler default. Opening an
-    // existing md file defaults to preview (handler default); a freshly
-    // created md passes `viewMode: 'live'` (SidebarActions.confirmNewItem).
     const requestedMode = options?.viewMode;
     const initialMode = requestedMode && getSupportedModes(handler).includes(requestedMode)
       ? requestedMode

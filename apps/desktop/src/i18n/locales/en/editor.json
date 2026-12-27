@@ -38,15 +38,6 @@
     "emptyPanel": "Use Pick a block at the top right of the preview to add a comment.",
     "relinkHint": "Choose Pick a block, click a block, then confirm the new link."
   },
-  "livePreview": {
-    "editSource": "Edit source",
-    "deleteCodeBlock": "Delete code block",
-    "tablePreview": "Preview table",
-    "renderError": "Unable to render the preview",
-    "tableConflict": "This table changed. Copy your draft or discard it to continue.",
-    "tableDiscard": "Discard cell draft",
-    "tableCell": "Row {{row}}, column {{column}}"
-  },
   "export": {
     "title": "Export",
     "source": {
@@ -358,8 +349,7 @@
   },
   "presentation": {
     "enter": "Presentation mode (Ctrl/Cmd+Shift+F5)",
-    "exitHint": "Press ESC to exit full-screen mode",
-    "exitHintLive": "Press Esc to exit fullscreen editing"
+    "exitHint": "Press ESC to exit full-screen mode"
   },
   "markmap": {
     "mindmap": "Mindmap view",

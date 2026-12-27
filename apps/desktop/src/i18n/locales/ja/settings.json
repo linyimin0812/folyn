@@ -130,10 +130,6 @@
       "label": "自動保存",
       "description": "現在のドキュメントを5秒ごとに自動保存"
     },
-    "markdownLiveMode": {
-      "label": "ライブ編集モード",
-      "description": "Markdown の 1 列ライブ編集ビューを有効にする"
-    },
     "markdownSplitMode": {
       "label": "分割表示",
       "description": "Markdown のソースとプレビューを左右に並べて表示"

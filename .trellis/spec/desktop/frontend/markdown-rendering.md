@@ -83,7 +83,7 @@ Image resize via the drag handle writes width back to the source line as an HTML
 
 Diagram fences fill the available reading column by default. Live Mermaid uses the same rule. An explicit `width=N` sizes the wrapper up to the available width, and the diagram scales proportionally inside it. Resetting the resize handle restores the full width.
 
-Marker contract (`mediaResize.ts`; reading view = `ResizableMedia`, live view = `MarkdownLiveBlocksExtension` image branch):
+Marker contract (`mediaResize.ts` and `ResizableMedia` in the reading view):
 
 - **Writes are always integers.** `getResizedMediaWidth` rounds AFTER clamping — the clamp bound comes from `getBoundingClientRect().width` and is fractional (e.g. `737.796875`); rounding before the clamp let the fractional bound leak into the marker. `applyImageSize` also rounds the width it writes.
 - **Reads tolerate polluted lines.** The pre-fix fractional markers survived the then integer-only strip regex, so every resize appended another marker (`<!-- width=720 --><!-- width=720.859375 --><!-- width=737.796875 -->`). `readSourceWidth('img')` matches ALL fractional-tolerant markers on the line and returns the LAST (most recent write); `applyImageSize` strips ALL markers (fractional included) before writing one rounded marker.
@@ -212,11 +212,11 @@ The preview pipeline enables `remarkBreaks` only with cursor sync, when `blankGa
 
 `remarkSourceListNumbers` promotes a whole-line `~~N. text~~` continuation at the same indentation as its ordered list item. A whole-line struck bullet such as `~~- text~~` may also start a list. A Setext heading becomes a list only when every content line is a struck bullet and the underline is a single dash. The dash remains an empty item. Keep struck bullets with adjacent list items when chunking.
 
-The plugin moves the opening tildes behind the marker in the parser input and keeps line and character offsets intact. Each item has its own source line for cursor sync and ordered markers use the source number. Live editing uses the same prefix rule to align the marker and item text. A keyboard-placed collapsed caret on that line reveals its original Markdown. Pointer placement keeps the rendered marker.
+The plugin moves the opening tildes behind the marker in the parser input and keeps line and character offsets intact. Each item has its own source line for cursor sync and ordered markers use the source number.
 
 `rehypeProseAlignment` sets `data-justify-cjk` on ordinary root paragraphs, quotation paragraphs, tight list text and individual paragraphs in loose lists when more than half their letters are Han or kana. Count each block independently of the app's UI language. Preserve explicitly aligned paragraphs, literal raw-tag blocks and preformatted `blockquote.run-result` output. Nested lists start with normal alignment and opt in independently. An unaligned table body cell needs at least 16 Han or kana characters and a two-thirds majority to keep short labels compact. Column alignment declared in Markdown takes precedence. Use CSS `text-autospace` for mixed-script spacing so selection, copy and search offsets still match the rendered text.
 
-Use `text-wrap-style: pretty` only on ordinary root paragraphs without `data-justify-cjk`. In WebKit the extra words moved to the last line can leave large gaps between Han characters in the preceding justified line. Keep the reading page inset scoped to the standalone preview and live editor. Split preview uses the editor grid and embedded previews use their host spacing.
+Use `text-wrap-style: pretty` only on ordinary root paragraphs without `data-justify-cjk`. In WebKit the extra words moved to the last line can leave large gaps between Han characters in the preceding justified line. Keep the reading page inset scoped to the standalone preview. Split preview uses the editor grid and embedded previews use their host spacing.
 
 In justified preview paragraphs and list items, let inline code wrap with `word-break: break-all`, including inside links and emphasis. With `overflow-wrap: anywhere` alone, WebKit can move an entire identifier to the next line and stretch the preceding CJK text across the column. Keep this rule local to the marked block so nested lists choose their own wrapping behavior.
 
@@ -362,104 +362,6 @@ PreviewPane `.prev-body`, the knowledge `TopicReader` root `.kb-reader` (reading
 and edit views share it), and the extension file view (`fileViewCapability.tsx`
 editor wrapper + markdown `.prev-body`; non-markdown previews stay unstyled);
 `exportService.ts` `LIGHT_THEME_VARS` / `DARK_THEME_VARS` must define them too.
-
-### Live caret sizing
-
-Keep fixed caret heights and vertical translations scoped to editors without
-`.cm-markdown-live`. CodeMirror measures each caret via `coordsAtPos` and
-counter-scales the cursor layer under zoom. A forced `1em` height stays
-constant on screen while the text grows. In WebKit, verify the visible
-caret's top and height against the measured rectangle within 1 CSS pixel
-at a wrapped prose line end, inside code and in a heading at 100% and 150%.
-
-### Opening a live code block
-
-Keep the preview header, gutter and bottom inset aligned with the opening
-fence, numbered source lines and closing fence. Reserve the preview's height
-while its React root is empty. Otherwise switching between two blocks can
-temporarily collapse the one above the pointer.
-
-Use CodeMirror's scroll handler for the edit button's selection only. Compare
-the widget and opening fence in viewport coordinates and divide the offset
-by `view.scaleY` before changing `scrollTop`. A separate measurement write can
-be undone by CodeMirror's subsequent scroll anchoring. Verify the block top
-and first code glyph in WebKit, including a previously selected blank line,
-switching between blocks at 150% zoom and a partially visible header.
-
-### Live selection paints rendered blocks, not source
-
-Do not gate rendered block/table widgets or inline source markers on pointer
-selection. Pointer placement and pointer selections are a reading gesture: they
-must not replace a widget with raw Markdown, reveal syntax markers, or change
-document height. Inline marker reveal is gated by the inline reveal mode (see
-`file-type-editors.md` → "Live editing and reading share"): `pointer` hides all
-markers, `keyboard` reveals only collapsed carets, and `format` (an explicit
-formatting command owning a contained selection) may reveal that selection.
-A range selection never reveals source in pointer/keyboard mode.
-
-Rendered blocks are atomic replacements, so CodeMirror's selection layer paints
-underneath them. Block/table/inline-preview hosts carry `data-live-from` /
-`data-live-to`; the shared live-source extension toggles `.cm-live-selected`
-when a non-empty selection overlaps, and CSS paints one inert `::after` veil in
-`--rd-sel` at `z-index: 0`. Controls inside a block (edit buttons, table menu,
-code actions) keep a higher z-index. The inline-preview host uses the same
-selection token as a background.
-
-- The effective selection color is `--rd-sel` for inline text, widgets and
-  reading preview. An unfocused live editor dims selection by tone only
-  (`color-mix` background / veil opacity); never by changing geometry or
-  content.
-- Hide the native DOM-selection mirror across the live `.cm-content` with a
-  transparent `::selection !important`. CodeMirror's own `hideNativeSelection`
-  only covers descendants of `.cm-line`; block widget hosts are not inside one,
-  so a copied CM selection also highlighted the rendered table/callout/code
-  interiors and produced patchy selection. Re-enable native selection only
-  inside a focused descendant (`.cm-content :focus::selection,
-  .cm-content :focus ::selection`) so selecting text inside a focused rendered
-  code block still shows, matching CM's policy. The visible flow selection is
-  CM's drawn layer plus the block veil.
-- The inline-decoration ViewPlugin skips selection-only refreshes while the
-  reveal mode is `pointer`; a mode change or an active reveal mode refreshes.
-  Selection-only transactions do not rebuild block/table state fields. Focus
-  changes never recompute live decorations.
-- The selected veil is pointer-transparent. Do not use it to block cell edits
-  or block action buttons.
-
-### Live line surfaces must paint below CM's selection layer
-
-`drawSelection()` (always on) paints selection rectangles in
-`.cm-selectionLayer` at **z-index -1** inside `.cm-scroller` (`position:
-relative; z-index: 0` — the stacking context; layer order formula in
-@codemirror/view 6.41: `(above ? 150 : -1) - pos`). CSS painting order puts any
-**in-flow line `background` ABOVE that layer** — so an opaque background painted
-directly on a live-mode `.cm-line` (`.cm-live-code-source`, `.cm-live-quote`)
-fully hides the selection highlight over those lines. State is correct but
-visually broken: the first Mod-a inside a code block selected the whole block
-invisibly (only the caret visibly jumped to the block's last line), and the
-fall-through `selectAll` highlighted everything EXCEPT the block — the exact
-"Cmd+A 不能全选/选中代码块之外的内容" bug.
-
-Rules for live-mode line surfaces:
-
-- Paint the surface on the line's `::before` — `content: '';
-  `position: absolute; inset: 0; z-index: -2` — with `position: relative` and
-  **z-index auto** on the line itself. A z-indexed line would create its own
-  stacking context and trap the `::before` above the selection layer,
-  re-hiding the selection.
-- Move the line's borders onto the `::before` too (they paint with the
-  surface) and compensate the padding the old border reserved
-  (`padding-inline: calc(16px + 1px)` etc.) so text offsets stay identical.
-  `.cm-live-rule::before` is the line-level pseudo-element precedent.
-- **Any** line-level background paints above the selection layer, including
-  CodeMirror's own `.cm-activeLine` tint — keep
-  `index.css`'s `.cm-wrapper .cm-activeLine { background: transparent !important; }`
-  covering quote/code lines (an earlier `:not(.cm-live-quote,
-  .cm-live-code-source)` exclusion existed only to protect the line-level fills
-  this pattern removed; leaving it in lets the active-line tint re-hide the
-  selection on the caret's line).
-- Known ceiling: inline token/chip backgrounds (`.cm-live-code` chips, math
-  tokens) still paint above the selection layer over their small inline box.
-  Accepted — CM's drawSelection design for inline decorations.
 
 ### Preview double-click word selection
 

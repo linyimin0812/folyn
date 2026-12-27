@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react';
+import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { EditorState, Compartment, StateEffect, StateField, RangeSetBuilder } from '@codemirror/state';
 import {
   EditorView,
@@ -82,10 +82,8 @@ import { lintKeymap, linter, lintGutter, type Diagnostic } from '@codemirror/lin
 import { indentationMarkers } from '@replit/codemirror-indentation-markers';
 import { useEditorViewStateStore } from '@/store/editorViewState';
 import { useEditorStore } from '@/store/editorStore';
-import { useAppearanceStore } from '@/store/appearanceStore';
 import { getHandlerByExtension } from '@/components/file-types/registry';
 import { usePrefsStore, type ShortcutItem } from '@/store/prefsStore';
-import { usePreviewZoom } from '@/components/file-types/markdown/usePreviewZoom';
 import {
   computeSlashMenuState,
   type SlashMenuState,
@@ -104,11 +102,6 @@ import { mathExtension } from './extensions/MarkdownMathExtension';
 import { listEnterExtension } from './extensions/ListEnterExtension';
 import { listTabExtension } from './extensions/ListTabExtension';
 import { markdownTableExtension } from './extensions/MarkdownTableExtension';
-import { markdownLivePreviewExtension } from './extensions/MarkdownLivePreviewExtension';
-import { commitMarkdownLiveTableCell, markdownLiveTableExtension } from './extensions/MarkdownLiveTableExtension';
-import { markdownLiveBlocksExtension } from './extensions/MarkdownLiveBlocksExtension';
-import { hasMarkdownLiveSource, markdownLiveSourceExtension, setMarkdownLiveSource } from './extensions/markdownLiveSource';
-import { revealRangeForSource } from './extensions/markdownLiveSourceReveal';
 import { escExitExtension } from './extensions/EscExitExtension';
 import { headingFoldExtension } from './extensions/headingFoldExtension';
 import { json as jsonLanguage } from '@codemirror/lang-json';
@@ -200,9 +193,6 @@ function buildMarkdownKeymap(
       v.dispatch({
         changes: { from, to, insert: `[${sel}](url)` },
         selection: { anchor: from + sel.length + 3, head: from + sel.length + 6 },
-        // The selected placeholder is hidden link-destination source, not
-        // visible label text; live mode must reveal it for typing.
-        userEvent: 'input.format',
       });
       return true;
     },
@@ -277,19 +267,14 @@ export interface FolynEditorHandle {
   getView: () => EditorView | null;
   getScrollDOM: () => HTMLElement | null;
   replaceContent: (content: string) => void;
-  /** Waits for any active input-method composition before committing a draft. */
+  /** Waits for any active input-method composition before saving. */
   commitPendingEdit?: () => boolean | Promise<boolean>;
-  /** Reveal raw source for a navigation target hidden inside a rendered live
-   *  block (table, fence, container, image or formula). Ordinary selection
-   *  never calls this — only FindBar/navigation jumps do. */
-  revealLiveSource?: (from: number, to: number) => boolean;
 }
 
 interface FolynEditorProps {
   initialContent?: string;
   filePath?: string;
   tabId?: string;
-  markdownLive?: boolean;
   active?: boolean;
   /** Initial cursor line (1-based) to restore on mount */
   initialCursorLine?: number;
@@ -331,32 +316,16 @@ function sourceLineBreak(content: string): string {
 }
 
 export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
-  function FolynEditor({ initialContent = '', filePath = '', tabId, markdownLive, active = true, initialCursorLine, initialCursorCol, initialScrollTop, onChange, onSlashMenuChange, onCodeBlockMenuChange, onSave, onImagePaste, readOnly, persistTabScroll = true, pathSource, findMarks }, ref) {
+  function FolynEditor({ initialContent = '', filePath = '', tabId, active = true, initialCursorLine, initialCursorCol, initialScrollTop, onChange, onSlashMenuChange, onCodeBlockMenuChange, onSave, onImagePaste, readOnly, persistTabScroll = true, pathSource, findMarks }, ref) {
     const editorRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const pendingEditRef = useRef<{ commit: NonNullable<FolynEditorHandle['commitPendingEdit']>; cancel: () => void } | null>(null);
     const tabSizeCompartment = useRef(new Compartment());
     const markdownKeymapCompartment = useRef(new Compartment());
-    const markdownLiveCompartment = useRef(new Compartment());
     const langCompartment = useRef(new Compartment());
     const lineBreakRef = useRef('\n');
     const activeRef = useRef(active);
     activeRef.current = active;
-    const liveExtensions = useMemo(() => markdownLive && !readOnly ? [
-      // Keep the insertion caret, but don't chase a drag with a blinking cursor.
-      drawSelection({ drawRangeCursor: false }),
-      markdownLiveSourceExtension,
-      markdownLivePreviewExtension(filePath),
-      markdownLiveTableExtension,
-      markdownLiveBlocksExtension(filePath),
-    ] : [drawSelection()], [filePath, markdownLive, readOnly]);
-    // Live-mode zoom (PRD §12): the live view's scroll container is the CM
-    // scroller (view.scrollDOM) — the counterpart of the reading pane's
-    // `.prev-body`. Element STATE, not a ref: the scroller only exists after
-    // the mount effect below creates the EditorView, and it is recreated when
-    // the editor remounts (settings key change) — state re-runs the zoom
-    // effect on both transitions.
-    const [liveScrollEl, setLiveScrollEl] = useState<HTMLElement | null>(null);
     const setCursorPosition = useEditorViewStateStore((s) => s.setCursorPosition);
     const setWordCount = useEditorViewStateStore((s) => s.setWordCount);
     const setCursorViewportY = useEditorViewStateStore((s) => s.setCursorViewportY);
@@ -469,14 +438,6 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       getView: () => viewRef.current,
       getScrollDOM: () => viewRef.current?.scrollDOM ?? null,
       commitPendingEdit: () => pendingEditRef.current?.commit() ?? true,
-      revealLiveSource: (from: number, to: number) => {
-        const view = viewRef.current;
-        if (!view || !hasMarkdownLiveSource(view.state)) return false;
-        const range = revealRangeForSource(view.state, from, to);
-        if (!range) return false;
-        view.dispatch({ effects: setMarkdownLiveSource.of(range) });
-        return true;
-      },
       replaceContent: (content: string) => {
         const view = viewRef.current;
         if (!view) return;
@@ -739,7 +700,7 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
         }),
         ...(showLineNumbers ? [lineNumbers()] : []),
         highlightActiveLineGutter(),
-        ...(isMarkdown ? [] : [drawSelection()]),
+        drawSelection(),
         history(),
         foldGutter(),
         dropCursor(),
@@ -786,7 +747,6 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
           keymap.of(buildMarkdownKeymap(shortcuts, onSaveRef)),
         ),
         markdown({ base: markdownLanguage, codeLanguages }),
-        markdownLiveCompartment.current.of(liveExtensions),
         ...codeBlockExtension,
         ...orderedListExtension,
         ...listEnterExtension,
@@ -910,7 +870,7 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       });
     }, [
       editorFontSize, editorFont, showLineNumbers, readOnly, settingsTabSize,
-      handleUpdate, liveExtensions, shortcuts, onSaveRef,
+      handleUpdate, shortcuts, onSaveRef,
     ]);
 
     // Reconfigure the language compartment for a (non-markdown) file path.
@@ -982,28 +942,6 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       });
 
       viewRef.current = view;
-      // Live-mode zoom: publish the scroller to the zoom hook (element state
-      // — see the setLiveScrollEl comment above).
-      setLiveScrollEl(view.scrollDOM);
-      // Live zoom sits on the .cm-scroller itself with NO size
-      // compensation (markdown-preview.css): standardized zoom (WebKit
-      // ≥16.4) resolves a zoomed element's own percentage/auto sizes
-      // against the containing block converted to local units, so the
-      // visual box stays W×H WITHOUT any calc — it never changes
-      // mid-gesture: CM's own scrollDOM observer and the
-      // scroll-driven remeasure (no scroll events at scrollTop=0) can both
-      // stay quiet while the zoom eases, leaving CM's scale detection
-      // (scaleX/scaleY, which the cursor/selection layers rely on) stale
-      // for the frames in between. Observing the content DOM catches the
-      // zoom frames where its rendered box changes (engines report
-      // ResizeObserver sizes in different spaces; the mdPreviewZoom commit
-      // effect below covers the settled state). Same jsdom guard as CM's
-      // own ResizeObserver usage.
-      const contentRO = typeof ResizeObserver === 'undefined'
-        ? undefined
-        : new ResizeObserver(() => view.requestMeasure());
-      contentRO?.observe(view.contentDOM);
-
       let composing = false;
       let compositionFrame: number | null = null;
       let pendingEdit: { promise: Promise<boolean>; resolve: (committed: boolean) => void } | null = null;
@@ -1016,12 +954,12 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
         }
         const edit = pendingEdit;
         pendingEdit = null;
-        edit?.resolve(commitMarkdownLiveTableCell(view));
+        edit?.resolve(true);
       };
       const startComposition = () => { composing = true; };
       const endComposition = () => {
         composing = false;
-        // Let CodeMirror and the table input process the final input first.
+        // Let CodeMirror process the final input first.
         if (compositionFrame === null) compositionFrame = requestAnimationFrame(finishComposition);
       };
       const cancelPendingEdit = () => {
@@ -1034,7 +972,7 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       pendingEditRef.current = {
         commit: () => {
           if (!composing && !view.compositionStarted && compositionFrame === null) {
-            return commitMarkdownLiveTableCell(view);
+            return true;
           }
           if (!pendingEdit) {
             let resolve!: (committed: boolean) => void;
@@ -1066,12 +1004,8 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
         view.dom.removeEventListener('compositionend', endComposition, true);
         cancelPendingEdit();
         pendingEditRef.current = null;
-        contentRO?.disconnect();
         view.destroy();
         viewRef.current = null;
-        // Live-mode zoom: drop the scroller with the view (the zoom effect
-        // removes --md-zoom from it on detach).
-        setLiveScrollEl(null);
         // ponytail: drop any pending debounced count — the view is gone and
         //  the flush would publish a count for a destroyed editor.
         scheduleWordCountRef.current?.cancel();
@@ -1111,33 +1045,6 @@ export const FolynEditor = forwardRef<FolynEditorHandle, FolynEditorProps>(
       view.requestMeasure();
       scheduleCursorMeasure();
     }, [active, scheduleCursorMeasure]);
-
-    useEffect(() => {
-      const view = viewRef.current;
-      if (!view) return;
-      const current = markdownLiveCompartment.current.get(view.state);
-      if (current !== undefined && current !== liveExtensions) {
-        const reconfigure = markdownLiveCompartment.current.reconfigure(liveExtensions);
-        view.dispatch({ effects: activeRef.current && view.inView ? [reconfigure, view.scrollSnapshot()] : reconfigure });
-      }
-    }, [liveExtensions]);
-
-    // Live-mode zoom (PRD §12): same gesture/keyboard interaction and the
-    // same persisted value as the reading view (appearanceStore.mdPreviewZoom,
-    // clamp 0.5–3) — the value survives a reading ⇄ live round trip. The hook
-    // writes --md-zoom on the scroller; markdown-preview.css applies `zoom`
-    // to the .cm-scroller itself (it reads its own var), so source mode
-    // (no .cm-markdown-live) is unaffected and keeps the editor font size.
-    usePreviewZoom(!!markdownLive && active, liveScrollEl);
-    // Remeasure when the shared zoom value changes while live (debounced
-    // wheel commit / keyboard jump): the CSS var write alone doesn't
-    // invalidate CM's heightmap (see the contentRO comment in the mount
-    // effect).
-    const mdPreviewZoom = useAppearanceStore((s) => s.mdPreviewZoom);
-    useEffect(() => {
-      if (!markdownLive) return;
-      viewRef.current?.requestMeasure();
-    }, [mdPreviewZoom, markdownLive]);
 
     // Dynamically update tabSize when settings change
     useEffect(() => {

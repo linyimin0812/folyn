@@ -19,7 +19,6 @@ export const PERSIST_KEYS_EDITOR_PREFS = [
   'autoSave',
   'spellCheck',
   'tablePasteMode',
-  'enableMarkdownLiveMode',
   'enableMarkdownSplitMode',
   'readingWidth',
 ] as const;
@@ -34,12 +33,10 @@ export interface EditorPrefsState {
   autoSave: boolean;
   spellCheck: boolean;
   tablePasteMode: TablePasteMode;
-  /** Show Markdown's single-column live editing mode. */
-  enableMarkdownLiveMode: boolean;
   /** Show Markdown's side-by-side source + preview split mode. */
   enableMarkdownSplitMode: boolean;
-  /** Text column width in the Markdown reading (preview-only) view. Split,
-   *  live and presentation modes keep their own measure. */
+  /** Text column width in the Markdown reading (preview-only) view. Split
+   *  and presentation modes keep their own measure. */
   readingWidth: ReadingWidth;
 
   setEditorFont: (v: string) => void;
@@ -51,7 +48,6 @@ export interface EditorPrefsState {
   setAutoSave: (v: boolean) => void;
   setSpellCheck: (v: boolean) => void;
   setTablePasteMode: (v: TablePasteMode) => void;
-  setEnableMarkdownLiveMode: (v: boolean) => void;
   setEnableMarkdownSplitMode: (v: boolean) => void;
   setReadingWidth: (v: ReadingWidth) => void;
 
@@ -69,7 +65,6 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
   autoSave: true,
   spellCheck: false,
   tablePasteMode: 'ask',
-  enableMarkdownLiveMode: true,
   enableMarkdownSplitMode: true,
   readingWidth: 'standard',
 
@@ -82,7 +77,6 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
   setAutoSave: (v) => { set({ autoSave: v }); persist(); },
   setSpellCheck: (v) => { set({ spellCheck: v }); persist(); },
   setTablePasteMode: (v) => { set({ tablePasteMode: v }); persist(); },
-  setEnableMarkdownLiveMode: (v) => { set({ enableMarkdownLiveMode: v }); persist(); },
   setEnableMarkdownSplitMode: (v) => { set({ enableMarkdownSplitMode: v }); persist(); },
   setReadingWidth: (v) => { set({ readingWidth: v }); persist(); },
 
@@ -97,7 +91,6 @@ export const useEditorPrefsStore = create<EditorPrefsState>((set) => ({
     if (blob.autoSave !== undefined) patch.autoSave = blob.autoSave as boolean;
     if (blob.spellCheck !== undefined) patch.spellCheck = blob.spellCheck as boolean;
     if (blob.tablePasteMode !== undefined) patch.tablePasteMode = blob.tablePasteMode as TablePasteMode;
-    if (blob.enableMarkdownLiveMode !== undefined) patch.enableMarkdownLiveMode = blob.enableMarkdownLiveMode as boolean;
     if (blob.enableMarkdownSplitMode !== undefined) patch.enableMarkdownSplitMode = blob.enableMarkdownSplitMode as boolean;
     if (READING_WIDTHS.includes(blob.readingWidth as ReadingWidth)) patch.readingWidth = blob.readingWidth as ReadingWidth;
     if (Object.keys(patch).length > 0) set(patch);

@@ -40,7 +40,7 @@ export function resolveDemoTemplate(language: string): string {
 
 /** Generate (write-if-missing) `~/.folyn/examples/folyn-demo.md` with the
  *  current UI language's template, then open it via the unified external
- *  open route in Markdown live editing mode.
+ *  open route with the Markdown editor visible.
  *
  *  An existing file is NEVER overwritten: once generated the demo is the
  *  user's document (their edits, their first-generation language). Deleting

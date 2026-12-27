@@ -299,19 +299,9 @@ html.is-resizing::after { content: ''; position: fixed; inset: 0; z-index: 99999
 .cm-wrapper .cm-gutters { background: var(--surf); border-right: none !important; color: var(--t3); }
 .cm-wrapper .cm-lineNumbers .cm-gutterElement { padding: 0 2px 0 8px !important; }
 .cm-wrapper .cm-activeLineGutter { background: var(--surf2) !important; }
-/* Active-line transparency must cover .cm-live-quote/.cm-live-code-source
-   lines too: their block surfaces now paint on line-level ::before
-   pseudo-elements (z-index -2, below CM's selection layer), so there is no
-   line fill left to protect — and any line-level background (CM's own
-   .cm-activeLine tint) paints ABOVE the selection layer and re-hides it.
-   The :not() exclusion here used to protect the line-level fills. */
 .cm-wrapper .cm-activeLine { background: transparent !important; }
 .cm-wrapper .cm-selectionBackground { background: var(--rd-sel, #b3d4fc) !important; }
 [data-theme="dark"] .cm-wrapper .cm-selectionBackground { background: var(--rd-sel, #3a5da8) !important; }
-/* Inactive selection recedes by tone only — no geometry changes on blur. */
-.cm-wrapper .cm-markdown-live:not(.cm-focused) .cm-selectionBackground {
-  background: color-mix(in srgb, var(--rd-sel) 58%, transparent) !important;
-}
 /* ⌘F match mirror (FindBar → findMarksField decorations): all matches tinted
    with the accent, the current one stronger + outlined. Browsers give a
    mark decoration a subtle dark tint by default; explicit colors keep light/
@@ -325,9 +315,7 @@ html.is-resizing::after { content: ''; position: fixed; inset: 0; z-index: 99999
    [data-theme]. */
 [data-theme="dark"] .cm-wrapper .cm-indent-markers { --indent-marker-bg-color: #1c2136; --indent-marker-active-bg-color: #252d4a; }
 .cm-wrapper .cm-cursor { border-left-color: var(--acc); }
-/* Only fixed-size editors use a one-em caret. Live Markdown needs the
-   per-position height and top CodeMirror measures in zoomed coordinates. */
-.cm-wrapper .cm-editor:not(.cm-markdown-live) .cm-cursor {
+.cm-wrapper .cm-editor .cm-cursor {
   height: 1em !important;
   transform: translateY(0.13em);
 }

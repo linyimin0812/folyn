@@ -1,14 +1,15 @@
 /**
  * The extension-hosted file view: mode publishing for the top bar's segment,
- * which panes a mode mounts, the split divider, and the live-mode mind-map
- * hand-off. The panes themselves are mocked — their own behaviour (the rail,
- * preview zoom, outline scroll-spy) is covered by the work-area tests; what is
- * under test here is the wiring that puts them together for an extension page.
+ * which panes a mode mounts, the split divider, and mind-map state.
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { createElement, forwardRef } from 'react';
+import { createElement, forwardRef, useImperativeHandle } from 'react';
+import { EditorView } from '@codemirror/view';
+
+const editor = vi.hoisted(() => ({ getView: vi.fn() }));
+const preview = vi.hoisted(() => ({ onHeadingClick: undefined as ((line: number) => void) | undefined }));
 
 const handlers = vi.hoisted(() => ({
   markdown: {
@@ -18,7 +19,6 @@ const handlers = vi.hoisted(() => ({
     defaultMode: 'preview',
     modes: [
       { id: 'edit', kind: 'shell-editor' },
-      { id: 'live', kind: 'shell-editor' },
       { id: 'split', kind: 'split', split: { left: 'edit', right: 'preview' } },
       { id: 'preview', kind: 'component', component: () => null },
     ],
@@ -36,8 +36,6 @@ const handlers = vi.hoisted(() => ({
   },
 }));
 
-const captured = vi.hoisted(() => ({ editor: undefined as any, preview: undefined as any }));
-
 vi.mock('@/components/file-types/registry', () => ({
   getHandlerById: (id: string) => (handlers as Record<string, unknown>)[id],
   getSupportedModes: (handler: { modes: { id: string; hidden?: boolean }[] } | undefined) =>
@@ -54,15 +52,15 @@ vi.mock('@/store/editorStore', async importOriginal => ({
 }));
 
 vi.mock('@/components/work-area/EditorPane', () => ({
-  EditorPane: forwardRef((props: { markdownLive?: boolean }, _ref) => {
-    captured.editor = props;
+  EditorPane: forwardRef((_props, ref) => {
+    useImperativeHandle(ref, () => ({ getView: editor.getView }));
     return createElement('div', { 'data-testid': 'editor' });
   }),
 }));
 
 vi.mock('@/components/work-area/PreviewPane', () => ({
-  PreviewPane: forwardRef((props: unknown, _ref) => {
-    captured.preview = props;
+  PreviewPane: forwardRef((props: { onHeadingClick?: (line: number) => void }, _ref) => {
+    preview.onHeadingClick = props.onHeadingClick;
     return createElement('div', { 'data-testid': 'preview' });
   }),
 }));
@@ -78,8 +76,8 @@ import { useEditorViewStateStore } from '@/store/editorViewState';
 const FileView = buildExtensionFileView({ id: 'demo', name: 'Demo' } as never).component();
 
 beforeEach(() => {
-  captured.editor = undefined;
-  captured.preview = undefined;
+  editor.getView.mockReset();
+  preview.onHeadingClick = undefined;
   useExtensionFileViewStore.setState({ modes: [], mode: 'preview', current: null, presenting: null });
   useEditorViewStateStore.setState({ markmapMode: false, outlineVisible: false });
 });
@@ -92,7 +90,7 @@ describe('extension file view', () => {
     useExtensionFileViewStore.setState({ mode: 'edit' });
     render(createElement(FileView, { path: 'a.md', content: '# hi' }));
 
-    expect(useExtensionFileViewStore.getState().modes).toEqual(['edit', 'live', 'split', 'preview']);
+    expect(useExtensionFileViewStore.getState().modes).toEqual(['edit', 'split', 'preview']);
     expect(useExtensionFileViewStore.getState().mode).toBe('edit');
     expect(screen.getByTestId('editor')).toBeTruthy();
     expect(screen.queryByTestId('preview')).toBeNull();
@@ -106,14 +104,6 @@ describe('extension file view', () => {
     expect(screen.queryByTestId('editor')).toBeNull();
     // The outline is the rail button's target, mounted for markdown reading.
     expect(screen.getByTestId('outline')).toBeTruthy();
-  });
-
-  it('passes live mode to the editor', () => {
-    render(createElement(FileView, { path: 'a.md', content: '# hi' }));
-    act(() => useExtensionFileViewStore.getState().setMode('live'));
-
-    expect(captured.editor?.markdownLive).toBe(true);
-    expect(useExtensionFileViewStore.getState().mode).toBe('live');
   });
 
   it('drops markmap when the mode leaves reading, as the Vault does', () => {
@@ -136,13 +126,28 @@ describe('extension file view', () => {
     expect(screen.getByRole('separator', { name: '调整预览宽度' })).toBeTruthy();
   });
 
+  it('moves the source cursor when a preview heading is clicked in split mode', () => {
+    const view = new EditorView({ doc: '# Title\n\n## Section' });
+    editor.getView.mockReturnValue(view);
+    useExtensionFileViewStore.setState({ mode: 'split' });
+    try {
+      render(createElement(FileView, { path: 'a.md', content: view.state.doc.toString() }));
+
+      expect(preview.onHeadingClick).toBeTypeOf('function');
+      act(() => preview.onHeadingClick?.(3));
+      expect(view.state.selection.main.head).toBe(view.state.doc.line(3).from);
+    } finally {
+      view.destroy();
+    }
+  });
+
   it('falls back to a mode the document offers when the previous one does not apply', () => {
     // e.g. reading a markdown file, then opening a PDF in the same page.
-    useExtensionFileViewStore.setState({ mode: 'live' });
+    useExtensionFileViewStore.setState({ mode: 'split' });
     render(createElement(FileView, { path: 'a.pdf', content: '# hi' }));
 
     const { modes, mode } = useExtensionFileViewStore.getState();
-    expect(modes).not.toContain('live');
+    expect(modes).not.toContain('split');
     expect(mode).toBe(modes[0] ?? 'preview');
   });
 });

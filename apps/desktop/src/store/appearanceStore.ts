@@ -82,7 +82,7 @@ export interface AppearanceState {
   linkOpenMode: LinkOpenMode;
   vaultName: string;
   showTrayIcon: boolean;
-  /** Markdown visual zoom — shared by the reading and live views. 1 = 100%. */
+  /** Markdown reading-view zoom. 1 = 100%. */
   mdPreviewZoom: number;
   /** Persisted order of reorderable Activity Bar entries (see ActivityBar). */
   activityBarOrder: string[];

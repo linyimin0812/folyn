@@ -77,9 +77,6 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
     // the next tab while the work area still shows this one (it trails the
     // switch by a frame) and while the trailing debounce is pending.
     const bodyRef = useRef<HTMLDivElement | null>(null);
-    // Element state twin of bodyRef (usePreviewZoom takes an element, not a
-    // ref — the live view's CM scroller only exists after mount, so the hook
-    // shares the element-state shape between both call sites).
     const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
     const setBodyRef = useCallback((el: HTMLDivElement | null) => {
       const prev = bodyRef.current;
@@ -296,24 +293,17 @@ export const PreviewPane = forwardRef<HTMLDivElement, PreviewPaneProps>(
       runNavRestore(nav);
     }, [pendingNavRestore, active, activeTab.id, activeTab.path, runNavRestore]); // eslint-disable-line react-hooks/exhaustive-deps
     // Markmap preview toggle (markdown only). Default false = normal preview.
-    // Store-lifted (PRD §12) so the live view's rail can ENTER markmap
-    // (switch here + turn it on); WorkArea resets it when leaving reading.
     const markmapMode = useEditorViewStateStore((s) => s.markmapMode);
     const [markmapAssetBase, setMarkmapAssetBase] = useState<string | null>(null);
     // In-document find (spec 5.3) lives at the WorkArea level now — editor
     // and preview share the one FindBar, and its Cmd+F listener is bound
     // there. The pane only exposes the markmap flag for that listener
     // (data-markmap on the root below).
-    // ponytail: visual zoom (pinch/ctrl+wheel + Cmd±/0) — shared with the
-    // live editing view (same persisted appearanceStore.mdPreviewZoom, so
-    // the value survives a reading ⇄ live round trip). Split mode still
-    // must stay 1:1 with the editor so the cursor-sync / gap-compensation
-    // line grid stays exact.
+    // Split mode needs a 1:1 line grid for cursor sync.
     const zoomEnabled = active && viewMode === 'preview' && activeTab.fileType === 'markdown' && !markmapMode;
     usePreviewZoom(zoomEnabled, bodyEl);
     // Reading measure (Settings › Editor › Reading width). Reading view only:
-    // split shares the editor's grid and the live/presentation views keep
-    // their own column, so the attribute is dropped outside `preview`.
+    // Split shares the editor grid and presentation has its own column.
     const readingWidth = useEditorPrefsStore((s) => s.readingWidth);
 
     // Resolve the markdown file's asset base so markmap nodes can inline

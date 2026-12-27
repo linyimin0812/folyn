@@ -3,15 +3,15 @@
  * extension as one component.
  *
  * The pieces are the Vault work area's own, not a second implementation:
- * `EditorPane` (the CodeMirror editor, live markdown mode), `PreviewPane`
+ * `EditorPane` (the CodeMirror editor), `PreviewPane`
  * (the file type's preview, reading zoom, markmap) and `OutlineSidebar` (the
  * outline the Topbar's markdown tool button opens). They are wired to the
  * extension's document instead of a file tab, so keybindings, highlighting,
  * the user's editor preferences, the markdown tools and the preview's pinch /
  * ⌘± zoom all behave as they do in the Vault.
  *
- * The edit / live / split / preview switch is NOT drawn here either: this
- * publishes the modes it supports to {@link useExtensionFileViewStore} so the
+ * This publishes the edit / split / preview modes it supports to
+ * {@link useExtensionFileViewStore} so the
  * top bar's single mode segment drives it, exactly as it drives the Vault
  * editor.
  */
@@ -25,8 +25,8 @@ import type {
 } from '@folyn/extension-host';
 import type { PreviewProps } from '@/components/file-types/types';
 import type { FolynEditorHandle } from '@/editor/EditorView';
-import type { FileTab } from '@/store/editorStore';
 import { EditorView } from '@codemirror/view';
+import type { FileTab } from '@/store/editorStore';
 import { detectFileType } from '@/store/editorStore';
 import { getHandlerById, getMode, getModeComponent } from '@/components/file-types/registry';
 import { resolveSupportedModes } from '@/components/file-types/modeAvailability';
@@ -42,7 +42,7 @@ import { PreviewPane } from '@/components/work-area/PreviewPane';
 import { OutlineSidebar } from '@/components/work-area/OutlineSidebar';
 
 /** Mode order in the top bar. */
-const ORDER: ViewMode[] = ['edit', 'live', 'split', 'preview'];
+const ORDER: ViewMode[] = ['edit', 'split', 'preview'];
 
 /** Below this split-area width the outline folds itself away (the Vault's
  *  1040px reading rule; this view has no split markdown, so one value). */
@@ -60,26 +60,24 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
   const Preview = useMemo(() => (
     fileType === 'unsupported' ? undefined : getModeComponent(handler, 'preview') as unknown as ComponentType<PreviewProps> | undefined
   ), [fileType, handler]);
-  const markdownLiveEnabled = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
   const markdownSplitEnabled = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
 
   // Only modes this view can actually render, and only those the handler
   // declares: a shell-editor on the left, the type's preview on the right.
   const modes = useMemo<ViewMode[]>(() => {
     const declared = resolveSupportedModes(handler, {
-      markdownLive: markdownLiveEnabled,
       markdownSplit: markdownSplitEnabled,
     });
     const shell = (id: ViewMode) => getMode(handler, id)?.kind === 'shell-editor';
     return ORDER.filter(mode => {
       if (!declared.includes(mode)) return false;
-      if (mode === 'edit' || mode === 'live') return shell(mode);
+      if (mode === 'edit') return shell(mode);
       if (mode === 'split') return !!Preview && shell('edit');
       return !!Preview;
     });
-  }, [handler, Preview, markdownLiveEnabled, markdownSplitEnabled]);
+  }, [handler, Preview, markdownSplitEnabled]);
   const modesKey = modes.join(',');
-  const hasEditor = modes.includes('edit') || modes.includes('live');
+  const hasEditor = modes.includes('edit');
 
   const mode = useExtensionFileViewStore((s) => s.mode);
   const markmapMode = useEditorViewStateStore((s) => s.markmapMode);
@@ -138,28 +136,22 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
   }, [path, text, resolveAsset]);
   useEffect(() => () => { useExtensionFileViewStore.setState({ current: null }); }, []);
 
-  // Markmap is a reading-view state: leaving reading drops it, as in the
-  // Vault (otherwise live mode would show nothing and the flag would linger).
+  // Markmap is a reading-view state: leaving reading drops it.
   useEffect(() => {
     if (mode !== 'preview' && markmapMode) setMarkmapMode(false);
   }, [mode, markmapMode, setMarkmapMode]);
 
   const scrollEditorToLine = useCallback((line: number) => {
     const view = editorRef.current?.getView();
-    if (!view) return;
-    const doc = view.state.doc;
-    if (line < 1 || line > doc.lines) return;
-    const from = doc.line(line).from;
+    if (!view || line < 1 || line > view.state.doc.lines) return;
+    const from = view.state.doc.line(line).from;
     view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: 'start' }) });
   }, []);
 
-  // Outline click: in live mode move the editor to the heading; in reading
-  // mode reveal it in the preview (headingNav opens far-windowed chunks).
   const handleOutlineHeadingClick = useCallback((line: number) => {
-    if (mode === 'live') return scrollEditorToLine(line);
     const container = previewBodyRef.current;
     if (container) navigateToHeadingLine(container, line);
-  }, [mode, scrollEditorToLine]);
+  }, []);
 
   // Split resize: drag the divider, clamped the Vault's way. Measured from the
   // outline's right edge so the outline never counts as editor width.
@@ -193,11 +185,10 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
     return <Notice text={`Folyn 没有可显示 .${ext || '?'} 文件的视图。`}/>;
   }
 
-  const markdownLive = isMarkdown && mode === 'live';
   const showEditor = mode !== 'preview' && !!text && hasEditor;
-  const showPreview = mode !== 'edit' && mode !== 'live' && !!Preview;
+  const showPreview = mode !== 'edit' && !!Preview;
   const showSplit = showEditor && showPreview;
-  const showOutline = isMarkdown && (showPreview || markdownLive);
+  const showOutline = isMarkdown && showPreview;
 
   // The Vault editor tabs are host-owned; this synthetic one carries the
   // extension's document through the same panes (id is namespaced so scroll
@@ -223,7 +214,6 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
             panelRef={outlineRef}
             content={text}
             previewBodyRef={previewBodyRef}
-            getEditorView={markdownLive ? () => editorRef.current?.getView() ?? null : undefined}
             onHeadingClick={handleOutlineHeadingClick}
             minAreaWidth={OUTLINE_MIN_AREA}
           />
@@ -234,7 +224,6 @@ function ExtensionFileView({ path, content = '', onChange, onSave, resolveAsset,
             activeTab={tab}
             onContentChange={(_id, next) => handleChange(next)}
             onSave={() => onSave?.(text)}
-            markdownLive={markdownLive}
             externalContentVersion={0}
             showLineNumbers={showLineNumbers}
             tabSize={tabSize}

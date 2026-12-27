@@ -38,15 +38,6 @@
     "emptyPanel": "Usa «Elegir bloque» arriba a la derecha para comentar.",
     "relinkHint": "Pulsa «Elegir bloque», selecciona un bloque y confirma el enlace."
   },
-  "livePreview": {
-    "editSource": "Editar código fuente",
-    "deleteCodeBlock": "Eliminar bloque de código",
-    "tablePreview": "Vista previa de la tabla",
-    "renderError": "No se pudo renderizar la vista previa",
-    "tableConflict": "Esta tabla cambió. Copia o descarta el borrador para continuar.",
-    "tableDiscard": "Descartar borrador de la celda",
-    "tableCell": "Fila {{row}}, columna {{column}}"
-  },
   "export": {
     "title": "Exportar",
     "source": {
@@ -351,8 +342,7 @@
   },
   "presentation": {
     "enter": "Modo presentación (Ctrl/Cmd+Shift+F5)",
-    "exitHint": "Pulse ESC para salir del modo de pantalla completa",
-    "exitHintLive": "Pulsa Esc para salir de la edición a pantalla completa"
+    "exitHint": "Pulse ESC para salir del modo de pantalla completa"
   },
   "markmap": {
     "mindmap": "Vista de mapa mental",

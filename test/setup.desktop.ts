@@ -27,7 +27,6 @@ vi.mock('@/components/file-types/registry', async () => {
     getAllHandlers: () => instance.getAll(),
     getSupportedModes: (h: { id: string; modes?: Array<{ id: string; hidden?: boolean }> } | undefined) =>
       resolveSupportedModes(h as never, {
-        markdownLive: useEditorPrefsStore.getState().enableMarkdownLiveMode,
         markdownSplit: useEditorPrefsStore.getState().enableMarkdownSplitMode,
       }),
     getDefaultMode: (h: { defaultMode?: string; modes?: Array<{ id: string }> } | undefined) =>

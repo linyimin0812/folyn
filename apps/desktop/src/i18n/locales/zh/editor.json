@@ -38,15 +38,6 @@
     "emptyPanel": "点击预览右上角的「圈选评论」，选择要评论的内容块。",
     "relinkHint": "开启「圈选评论」，点击内容块，再选择「关联到此评论」。"
   },
-  "livePreview": {
-    "editSource": "编辑源码",
-    "deleteCodeBlock": "删除代码块",
-    "tablePreview": "预览表格",
-    "renderError": "无法渲染预览",
-    "tableConflict": "表格已更改。复制或放弃草稿后继续。",
-    "tableDiscard": "放弃单元格草稿",
-    "tableCell": "第 {{row}} 行，第 {{column}} 列"
-  },
   "export": {
     "title": "导出",
     "source": {
@@ -358,8 +349,7 @@
   },
   "presentation": {
     "enter": "演示模式 (Ctrl/Cmd+Shift+F5)",
-    "exitHint": "若要退出全屏模式，请按 ESC",
-    "exitHintLive": "按 Esc 退出全屏编辑"
+    "exitHint": "若要退出全屏模式，请按 ESC"
   },
   "markmap": {
     "mindmap": "思维导图预览",

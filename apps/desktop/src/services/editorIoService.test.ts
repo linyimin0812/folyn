@@ -39,7 +39,7 @@ vi.mock('@/components/file-types/registry', () => ({
   getHandlerById: vi.fn(() => ({ id: 'markdown', needsFileContent: true, deserialize: (r: string) => r, serialize: (c: string) => c })),
   getDefaultMode: () => undefined,
   usesShellEditor: () => false,
-  getSupportedModes: () => ['edit', 'live', 'split', 'preview'],
+  getSupportedModes: () => ['edit', 'split', 'preview'],
 }));
 vi.mock('@/utils/fileWatcher', () => ({ suppressWatcherFor: vi.fn() }));
 vi.mock('@/store/editorAutoSave', () => ({ scheduleAutoSave: vi.fn(), flushAllAutoSaves: vi.fn() }));
@@ -288,7 +288,7 @@ describe('editorIoService.openExternalPaths', () => {
   });
 
   // PRD 11-28-editor-empty-open-and-demo — opts.viewMode forwarding.
-  it('forwards opts.viewMode to openFile for the FILE branch (new tab opens live)', async () => {
+  it('forwards opts.viewMode to openFile for the FILE branch (new tab opens in split)', async () => {
     const { externalFileProvider } = await import('@/services/externalFileProvider');
     (externalFileProvider.readFile as ReturnType<typeof vi.fn>).mockResolvedValue('# demo');
     // Earlier tests may spy this to undefined — re-stub (see comment in
@@ -298,13 +298,13 @@ describe('editorIoService.openExternalPaths', () => {
       id: 'markdown', needsFileContent: true, deserialize: (r: string) => r, serialize: (c: string) => c,
     });
 
-    const n = await openExternalPaths(['/Users/x/demo.md'], { viewMode: 'live' });
+    const n = await openExternalPaths(['/Users/x/demo.md'], { viewMode: 'split' });
 
     expect(n).toBe(1);
     expect(editorState.addTab).toHaveBeenCalledTimes(1);
     const tab = (editorState.addTab as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(tab.viewMode).toBe('live');
-    expect(setStateMock).toHaveBeenCalledWith({ viewMode: 'live' });
+    expect(tab.viewMode).toBe('split');
+    expect(setStateMock).toHaveBeenCalledWith({ viewMode: 'split' });
   });
 
   it('without opts, openFile receives no options object (legacy behavior byte-identical)', async () => {

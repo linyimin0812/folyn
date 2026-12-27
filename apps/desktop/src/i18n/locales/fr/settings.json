@@ -130,10 +130,6 @@
       "label": "Enregistrement auto",
       "description": "Enregistrer le document courant toutes les 5s"
     },
-    "markdownLiveMode": {
-      "label": "Mode édition en direct",
-      "description": "Activer la vue d’édition en direct sur une colonne pour Markdown"
-    },
     "markdownSplitMode": {
       "label": "Mode fractionné",
       "description": "Afficher le code source et l’aperçu Markdown côte à côte"

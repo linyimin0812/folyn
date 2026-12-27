@@ -194,14 +194,14 @@ function mk(id: string, path = `${id}.md`, pinned = false) {
 }
 
 it('applies requested mode and tab switches after the active editor finishes composition', async () => {
-  useEditorStore.setState({ tabs: [mk('t1'), mk('t2')], activeTabId: 't1', viewMode: 'live' });
+  useEditorStore.setState({ tabs: [mk('t1'), mk('t2')], activeTabId: 't1', viewMode: 'split' });
   let finish!: (committed: boolean) => void;
   const pending = new Promise<boolean>((resolve) => { finish = resolve; });
   setActiveEditorHandle({ getView: () => null, getScrollDOM: () => null, replaceContent: vi.fn(), commitPendingEdit: () => pending }, 't1');
 
   useEditorStore.getState().setViewMode('edit');
   useEditorStore.getState().setActiveTab('t2');
-  expect(useEditorStore.getState()).toMatchObject({ activeTabId: 't1', viewMode: 'live' });
+  expect(useEditorStore.getState()).toMatchObject({ activeTabId: 't1', viewMode: 'split' });
 
   finish(true);
   await pending;

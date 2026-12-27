@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Round-trip anchors (PRD §3: 往返不同视图时以原文位置保留光标或阅读锚点).
 // These are the pure measurements WorkArea's mode-switch subscription uses
-// (editorReadingAnchor before leaving edit/live, previewReadingAnchor before
+// (editorReadingAnchor before leaving edit, previewReadingAnchor before
 // leaving preview), kept unit-testable so the coordinate math — CM document
 // space via documentTop/block.top on one side, [data-source-line] DOM rects
 // on the other — cannot silently drift.

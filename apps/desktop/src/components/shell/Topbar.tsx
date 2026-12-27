@@ -87,10 +87,8 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   // Resolve the whole toolbar state from a ToolbarContext — no per-file-type
   // if/else. Modes come straight from the active provider's `modes`.
   const provider = activeTab ? getHandlerById(activeTab.fileType) : undefined;
-  const markdownLiveEnabled = useEditorPrefsStore((s) => s.enableMarkdownLiveMode);
   const markdownSplitEnabled = useEditorPrefsStore((s) => s.enableMarkdownSplitMode);
   const providerModes = resolveSupportedModes(provider, {
-    markdownLive: markdownLiveEnabled,
     markdownSplit: markdownSplitEnabled,
   });
   // An extension page that mounts api.fileView publishes its modes, so the one
@@ -99,7 +97,7 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
   const extensionMode = useExtensionFileViewStore((s) => s.mode);
   const setExtensionMode = useExtensionFileViewStore((s) => s.setMode);
   // The document the page shows decides the glyph set + labels: a markdown
-  // document keeps 源码 / 实时编辑 / 阅读 and the markdown icons, exactly as
+  // document keeps 源码 / 分屏 / 阅读 and the markdown icons, exactly as
   // the same document does in the Vault editor.
   const extensionPath = useExtensionFileViewStore((s) => s.current?.path);
   const onExtensionPage = currentPage.startsWith('ext:');
@@ -189,7 +187,7 @@ export function Topbar({ isMobile, onToggleSidebar }: TopbarProps) {
         <>
         {markdownTools && (
           <>
-            <MarkdownTools activeMode={activeMode} onModeChange={setActiveMode} />
+            <MarkdownTools />
             {showViewMode && <div className="top-div w-px h-[18px] bg-brd2 mx-[3px] shrink-0" />}
           </>
         )}

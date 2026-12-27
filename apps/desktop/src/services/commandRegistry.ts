@@ -295,7 +295,6 @@ export function registerBuiltinCommands(): void {
 
     // ── Editor view modes ──
     viewModeCommand('preview', 'Preview Only', 'Reading'),
-    viewModeCommand('live', 'Live Editing'),
     viewModeCommand('edit', 'Edit Only', 'Source'),
     viewModeCommand('split', 'Split'),
 

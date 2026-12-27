@@ -106,7 +106,7 @@ export function useSidebarActions({ handleFileClick, setExpandedDirs, revealItem
     if (newItemType === 'file') {
       // New Markdown files open for writing. Use the resolved provider so an
       // Open With preference still selects that provider's own default mode;
-      // the mode honors the live/split enable preferences.
+      // the mode honors the split mode preference.
       const openOpts = detectFileType(fullPath) === 'markdown'
         ? { viewMode: preferredMarkdownWriteMode() }
         : undefined;

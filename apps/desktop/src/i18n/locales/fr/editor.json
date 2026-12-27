@@ -38,15 +38,6 @@
     "emptyPanel": "Pour commenter, utilisez « Choisir un bloc » en haut à droite.",
     "relinkHint": "Cliquez sur « Choisir un bloc », sélectionnez le bloc puis confirmez le lien."
   },
-  "livePreview": {
-    "editSource": "Modifier la source",
-    "deleteCodeBlock": "Supprimer le bloc de code",
-    "tablePreview": "Aperçu du tableau",
-    "renderError": "Impossible d’afficher l’aperçu",
-    "tableConflict": "Ce tableau a été modifié. Copiez ou abandonnez votre brouillon pour continuer.",
-    "tableDiscard": "Abandonner le brouillon de la cellule",
-    "tableCell": "Ligne {{row}}, colonne {{column}}"
-  },
   "export": {
     "title": "Exporter",
     "source": {
@@ -351,8 +342,7 @@
   },
   "presentation": {
     "enter": "Mode présentation (Ctrl/Cmd+Maj+F5)",
-    "exitHint": "Appuyez sur ÉCHAP pour quitter le mode plein écran",
-    "exitHintLive": "Appuie sur Échap pour quitter l'édition plein écran"
+    "exitHint": "Appuyez sur ÉCHAP pour quitter le mode plein écran"
   },
   "markmap": {
     "mindmap": "Vue en carte mentale",

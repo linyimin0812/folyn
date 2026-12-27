@@ -243,14 +243,7 @@ interface EditorViewState {
   /** Set presentation mode explicitly (used by the overlay's Esc/× exit). */
   setPresentationMode: (v: boolean) => void;
 
-  /** Markmap reading view (思维导图): the markdown reading pane swaps its
-   *  rendered body for a mind map of the same document. Lifted out of
-   *  PreviewPane's local state (PRD §12) so the LIVE view's rail button
-   *  can enter it (switch to reading + turn it on) and WorkArea can reset
-   * it when the view leaves reading mode — otherwise live mode would show
-   * a highlighted rail button for a state it cannot display. Runtime-only,
-   * strictly reading-view: false whenever the shown mode is not `preview`.
-   *  The derived asset base etc. stay local to PreviewPane. */
+  /** Runtime-only mind map toggle shared by the top bar and preview pane. */
   markmapMode: boolean;
   /** Set markmap mode directly (no-op when equal, mirrors setOutlineVisible). */
   setMarkmapMode: (v: boolean) => void;

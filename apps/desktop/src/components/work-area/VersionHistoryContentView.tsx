@@ -39,9 +39,8 @@ export function VersionHistoryContentView() {
 
   const activeTabId = useEditorStore((s) => s.activeTabId);
   const tabs = useEditorStore((s) => s.tabs);
-  const activeViewMode = useEditorStore((s) => s.viewMode);
+  const viewMode = useEditorStore((s) => s.viewMode);
   const activeTab = tabs.find((t) => t.id === activeTabId);
-  const viewMode = activeTab?.fileType === 'markdown' && activeViewMode === 'live' ? 'preview' : activeViewMode;
 
   const showLineNumbers = useEditorPrefsStore((s) => s.showLineNumbers);
   const tabSize = useEditorPrefsStore((s) => s.tabSize);

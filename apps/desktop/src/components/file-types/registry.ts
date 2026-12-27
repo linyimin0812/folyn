@@ -76,7 +76,6 @@ export function getSupportedModes(h: FileTypeProvider | undefined): Presentation
   if (!h) return [];
   const prefs = useEditorPrefsStore.getState();
   return resolveSupportedModes(h, {
-    markdownLive: prefs.enableMarkdownLiveMode,
     markdownSplit: prefs.enableMarkdownSplitMode,
   });
 }

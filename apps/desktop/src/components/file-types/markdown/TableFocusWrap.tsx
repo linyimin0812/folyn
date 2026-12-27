@@ -25,11 +25,10 @@ interface TableFocusViewProps {
   sourceLine: number | undefined;
   onClose: () => void;
   children?: ReactNode;
-  liveTable?: HTMLTableElement;
 }
 
 /** A single scrollport keeps sticky headers and the pinned column in sync. */
-export function TableFocusView({ sourceLine, onClose, children, liveTable }: TableFocusViewProps) {
+function TableFocusView({ sourceLine, onClose, children }: TableFocusViewProps) {
   const { t } = useTranslation('editor', { keyPrefix: 'table.focusView' });
   const active = usePreviewActive();
   const [copied, setCopied] = useState(false);
@@ -40,13 +39,6 @@ export function TableFocusView({ sourceLine, onClose, children, liveTable }: Tab
   useLayoutEffect(() => {
     const el = frame.current;
     if (!active || !el) return;
-    if (liveTable) {
-      // The editor owns the interactive cells. Only copy the sanitized,
-      // committed display, without listeners or keyboard navigation stops.
-      const clone = liveTable.cloneNode(true) as HTMLTableElement;
-      for (const cell of clone.querySelectorAll('[tabindex]')) cell.removeAttribute('tabindex');
-      el.replaceChildren(clone);
-    }
     const table = el.querySelector('table');
     if (!table) return;
     applyTableLayout(table);
@@ -63,7 +55,7 @@ export function TableFocusView({ sourceLine, onClose, children, liveTable }: Tab
       removeSelection?.();
       observer?.disconnect();
     };
-  }, [active, children, liveTable]);
+  }, [active, children]);
 
   const handleCopy = async () => {
     const table = frame.current?.querySelector('table');

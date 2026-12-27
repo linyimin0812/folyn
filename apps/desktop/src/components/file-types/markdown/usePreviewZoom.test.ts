@@ -27,19 +27,10 @@ describe('capWheelFactor', () => {
   });
 });
 
-// PRD §13.1 (layer fix) — the anchor compensation divides the measured
-// VISUAL delta by the scroll container's OWN effective zoom, measured the
-// way CM's getScale does it (rect.width / offsetWidth): live mode zooms
-// the `.cm-scroller` itself, so scrollTop is in the element's local css
-// units while the anchor rect delta is in visual px. Reading's `.prev-body`
-// has own zoom 1, so the division is a no-op there. jsdom has no layout, so
-// the anchor rect is a per-element stub (findAnchorEl walks children rects)
-// and the container's own zoom is stubbed via its offsetWidth + rect
-// (750 / 500 = 1.5).
-describe('usePreviewZoom anchor compensation (own-zoom division)', () => {
+describe('usePreviewZoom anchor compensation', () => {
   afterEach(() => cleanup());
 
-  it('writes delta / ownZoom to scrollTop when the container rect/offset ratio is 1.5', async () => {
+  it('adjusts scrollTop by the measured anchor displacement', async () => {
     useAppearanceStore.getState().setMdPreviewZoom(1);
     const el = document.createElement('div');
     const anchor = document.createElement('div');
@@ -66,19 +57,6 @@ describe('usePreviewZoom anchor compensation (own-zoom division)', () => {
       value: anchorRect,
     });
 
-    // The container's own zoom (the scroller's `zoom: var(--md-zoom)`),
-    // measured the way CM's getScale does it: getBoundingClientRect is in
-    // visual (outer) px while offsetWidth is local css px — 750 / 500 = 1.5.
-    Object.defineProperty(el, 'offsetWidth', { configurable: true, value: 500 });
-    const elRect = (): DOMRect => ({
-      top: 0, bottom: 600, left: 0, right: 750, width: 750, height: 600,
-      x: 0, y: 0, toJSON: () => ({}),
-    });
-    Object.defineProperty(el, 'getBoundingClientRect', {
-      configurable: true,
-      value: elRect,
-    });
-
     function Probe() {
       usePreviewZoom(true, el);
       return null;
@@ -92,20 +70,12 @@ describe('usePreviewZoom anchor compensation (own-zoom division)', () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     });
 
-    // Measured delta 30 visual px / own zoom 1.5 = 20 local css units.
-    expect(el.scrollTop).toBe(20);
+    expect(el.scrollTop).toBe(30);
 
     el.remove();
     useAppearanceStore.getState().setMdPreviewZoom(1);
   });
 
-  // research/live-zoom-cursor-fix.md 追加三 — the containment-only anchor walk
-  // pinned the DOC TOP whenever the wheel point fell in a block gap / beside
-  // the column / in the end-of-document padding (no child rect contains the
-  // point → the whole `.cm-content`). findAnchorEl now falls back to the
-  // NEAREST child rect, and the pin is fractional WITHIN the anchor so
-  // off-rect points extrapolate (bounded gap-sized drift) instead of
-  // snapping to the element top.
   it('pins the nearest element and extrapolates frac when the point is below the anchor', async () => {
     useAppearanceStore.getState().setMdPreviewZoom(1);
     const el = document.createElement('div');
@@ -136,17 +106,6 @@ describe('usePreviewZoom anchor compensation (own-zoom division)', () => {
       value: anchorRect,
     });
 
-    // The container's own zoom: rect width 1000 / offsetWidth 500 = 2.
-    Object.defineProperty(el, 'offsetWidth', { configurable: true, value: 500 });
-    const elRect = (): DOMRect => ({
-      top: 0, bottom: 600, left: 0, right: 1000, width: 1000, height: 600,
-      x: 0, y: 0, toJSON: () => ({}),
-    });
-    Object.defineProperty(el, 'getBoundingClientRect', {
-      configurable: true,
-      value: elRect,
-    });
-
     function Probe() {
       usePreviewZoom(true, el);
       return null;
@@ -158,8 +117,7 @@ describe('usePreviewZoom anchor compensation (own-zoom division)', () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     });
 
-    // delta = 220 + 1.5 · 100 − 350 = 20 visual px; own zoom 2 → 10 local.
-    expect(el.scrollTop).toBeCloseTo(10, 5);
+    expect(el.scrollTop).toBeCloseTo(20, 5);
 
     el.remove();
     useAppearanceStore.getState().setMdPreviewZoom(1);
@@ -195,17 +153,6 @@ describe('usePreviewZoom anchor compensation (own-zoom division)', () => {
       value: anchorRect,
     });
 
-    // The container's own zoom: rect width 750 / offsetWidth 500 = 1.5.
-    Object.defineProperty(el, 'offsetWidth', { configurable: true, value: 500 });
-    const elRect = (): DOMRect => ({
-      top: 0, bottom: 600, left: 0, right: 750, width: 750, height: 600,
-      x: 0, y: 0, toJSON: () => ({}),
-    });
-    Object.defineProperty(el, 'getBoundingClientRect', {
-      configurable: true,
-      value: elRect,
-    });
-
     function Probe() {
       usePreviewZoom(true, el);
       return null;
@@ -217,8 +164,7 @@ describe('usePreviewZoom anchor compensation (own-zoom division)', () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     });
 
-    // delta = 130 + 0.3 · 600 − 250 = 60 visual px; own zoom 1.5 → 40 local.
-    expect(el.scrollTop).toBe(40);
+    expect(el.scrollTop).toBe(60);
 
     el.remove();
     useAppearanceStore.getState().setMdPreviewZoom(1);

@@ -30,14 +30,7 @@ export function capWheelFactor(factor: number): number {
  * beside the column, or in the end-of-document padding, the NEAREST
  * descendant by rect distance. Containment-first keeps exact pinning for
  * points on text; the nearest fallback is what keeps zoom centered when
- * the anchor point falls between reading blocks — without it the walk
- * returns the whole `.cm-content` (or null → firstElementChild), pinning
- * the DOC TOP, and the point drifts by tens of px (gap → nearest line
- * leaves only gap-size × Δz px). Walking rects instead of elementFromPoint
- * because WebKit returns ancestor containers for points inside zoomed
- * subtrees. Zero-area rects (CM's cursor/selection layers are 0×0 absolute
- * boxes) are skipped — they can neither contain a point nor be a
- * meaningful "nearest".
+ * the pointer falls in a gap. Skip zero-area elements.
  */
 function findAnchorEl(root: Element, x: number, y: number): Element | null {
   let best: Element | null = null;
@@ -64,40 +57,7 @@ function findAnchorEl(root: Element, x: number, y: number): Element | null {
   return best;
 }
 
-/**
- * The scroll container's OWN effective zoom, measured the way CodeMirror's
- * getScale does it: getBoundingClientRect is in visual (outer) px while
- * offsetWidth is the element's local css px — the ratio is the applied
- * zoom. Live mode zooms the `.cm-scroller` itself, so its scrollTop is
- * written in the element's LOCAL css units while the measured anchor delta
- * is in visual px — the anchor compensation divides by this ratio.
- * Reading's `.prev-body` has own zoom 1 (the zoom sits on `.md-preview`
- * inside), so the division is a no-op there. Hidden/collapsed (0-width)
- * elements and non-finite ratios fall back to 1.
- */
-function ownZoom(el: HTMLElement): number {
-  const w = el.offsetWidth;
-  if (!w) return 1;
-  const z = el.getBoundingClientRect().width / w;
-  return Number.isFinite(z) && z > 0 ? z : 1;
-}
-
-/**
- * Pinch/ctrl+wheel + Cmd±/0 zoom for the markdown reading + live views.
- * `el` is the scroll container — the reading view's `.prev-body` or the
- * live view's `.cm-scroller`. Live mode zooms the scroller itself (it
- * reads its own `--md-zoom` var, see markdown-preview.css); reading zooms
- * `.md-preview` inside `.prev-body` — NO extra wrapper div: cursor-sync/
- * gap-compensation walk `.md-preview`.parentElement for the scroll
- * container. Because scrollTop is in the scroll container's LOCAL css
- * units while the anchor delta is measured in visual px, the compensation
- * divides by the element's own effective zoom, measured as rect.width /
- * offsetWidth (1 in reading → no-op).
- *
- * Element STATE (not a ref): the live view's scroller only exists after
- * CodeMirror mounts, so the caller captures it via state and this effect
- * (deps `[enabled, el]`) attaches once it is set.
- *
+/** Reading view zoom applies to .md-preview inside the scroll container.
  * Smoothness + no-jump model (measured, see research/zoom-jump-traces.md):
  * CSS zoom re-wraps text in discrete line steps (zoom divides the available
  * width, so heights move NON-linearly) — a linear `(scrollTop+anchor)·ratio`
@@ -109,8 +69,6 @@ function ownZoom(el: HTMLElement): number {
  * Store commit is debounced so Tauri persistence isn't hammered mid-gesture.
  */
 export function usePreviewZoom(enabled: boolean, el: HTMLElement | null) {
-  const zoom = useAppearanceStore((s) => s.mdPreviewZoom);
-
   useEffect(() => {
     if (!enabled) return;
     if (!el) return;
@@ -118,8 +76,7 @@ export function usePreviewZoom(enabled: boolean, el: HTMLElement | null) {
     // React also rendering it (from the store) would overwrite the var with
     // the committed target mid-animation on every debounced store commit —
     // the visible snap-back flicker. On disable the property is removed so
-    // the CSS var fallback (1) restores 1:1 geometry (the reading pane's
-    // split cursor-sync; the live view falls back to editor font size).
+    // the CSS fallback restores the 1:1 grid needed for split cursor sync.
     let cur = clampMdPreviewZoom(useAppearanceStore.getState().mdPreviewZoom);
     let target = cur;
     el.style.setProperty('--md-zoom', String(cur));
@@ -151,7 +108,7 @@ export function usePreviewZoom(enabled: boolean, el: HTMLElement | null) {
       if (anchorEl && anchorEl.isConnected) {
         const r = anchorEl.getBoundingClientRect();
         const delta = r.top + anchorFrac * r.height - anchorY;
-        if (Math.abs(delta) > 0.01) el.scrollTop += delta / ownZoom(el);
+        if (Math.abs(delta) > 0.01) el.scrollTop += delta;
       }
       cur = next;
       if (target !== cur) raf = requestAnimationFrame(frame);
@@ -186,7 +143,7 @@ export function usePreviewZoom(enabled: boolean, el: HTMLElement | null) {
       if (anchorEl && anchorEl.isConnected) {
         const r = anchorEl.getBoundingClientRect();
         const delta = r.top + anchorFrac * r.height - anchorY;
-        if (Math.abs(delta) > 0.01) el.scrollTop += delta / ownZoom(el);
+        if (Math.abs(delta) > 0.01) el.scrollTop += delta;
       }
       cur = target;
       anchorEl = null;
@@ -229,6 +186,4 @@ export function usePreviewZoom(enabled: boolean, el: HTMLElement | null) {
       el.style.removeProperty('--md-zoom');
     };
   }, [enabled, el]);
-
-  return zoom;
 }

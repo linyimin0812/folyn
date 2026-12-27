@@ -110,7 +110,6 @@ registerFileTypeHandler({
   extensions: ['md'],
   modes: [
     { id: 'preview', kind: 'component', component: () => null },
-    { id: 'live', kind: 'shell-editor' },
     { id: 'edit', kind: 'shell-editor' },
   ],
 });
@@ -229,7 +228,6 @@ describe('commandRegistry — registerBuiltinCommands', () => {
       'panel.sessions',
       'panel.knowledge',
       'mode.preview',
-      'mode.live',
       'mode.edit',
       'mode.split',
     ]);
@@ -269,8 +267,8 @@ describe('commandRegistry — registerBuiltinCommands', () => {
     expect(setViewModeMock).not.toHaveBeenCalled();
     await runCommand('mode.preview');
     expect(setViewModeMock).toHaveBeenCalledWith('preview');
-    await runCommand('mode.live');
-    expect(setViewModeMock).toHaveBeenCalledWith('live');
+    await runCommand('mode.edit');
+    expect(setViewModeMock).toHaveBeenCalledWith('edit');
   });
 
   it('action.toggle-focus-mode switches to editor page and toggles focus mode', async () => {

@@ -31,8 +31,7 @@ export function PresentationOverlay({ content, filePath, vaultRoot, onExit }: Pr
     return () => clearTimeout(timer);
   }, []);
 
-  // ponytail: shared with the live fullscreen editor (PRD §13.2) — hides the
-  // pet OS window while the deck is up, restores it on unmount.
+  // Hide the pet OS window while the deck is up and restore it on unmount.
   usePresentationPetHide();
 
   // Focus the scroll container on mount so PgUp/PgDn/Home/End (native
