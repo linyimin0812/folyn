@@ -114,30 +114,28 @@ export function CliSettings() {
                     {check?.scanning && <RefreshCw size={10} className="agent-inline-spin" aria-label={t('settings:cli.scanning')} />}
                   </> : agent.executable}
                 </span>
-                {show && description && <span className="agent-desc">{description}</span>}
+                {description && <span className="agent-desc">{description}</span>}
               </span>
             </button>
             <div className="agent-actions">
-              {show && !pending && path && result?.latest && (
+              {!pending && path && result?.latest && (
                 <button type="button" className="agent-action" disabled={busy} onClick={() => void upgrade(agent)}>
                   {t('settings:cli.upgrade')}
                 </button>
               )}
-              {show && !pending && !path && agent.npm && (
-                <button type="button" className="agent-action" onClick={() => openRow(id, true)}>
+              {!pending && !path && agent.npm && (
+                <button type="button" className="agent-action" disabled={busy} onClick={() => void upgrade(agent)}>
                   {t('settings:cli.install')}
                 </button>
               )}
-              {show && !pending && (
+              {!pending && (
                 <button type="button" className="agent-action" disabled={busy} onClick={() => void refreshRow(agent)}>
                   <RefreshCw size={12} className={busy ? 'agent-spin' : ''} />{t('settings:cli.refresh')}
                 </button>
               )}
-              {!show && (
-                <button type="button" className="agent-more" aria-expanded={show} aria-label={displayName + ' ' + t('settings:cli.details')} onClick={toggle}>
-                  <ChevronRight size={15} />
-                </button>
-              )}
+              <button type="button" className="agent-more" aria-expanded={show} aria-label={displayName + ' ' + t('settings:cli.details')} onClick={toggle}>
+                <ChevronRight size={16} />
+              </button>
             </div>
           </div>
           {visited.includes(id) && <div className="agent-collapse" data-open={show}>

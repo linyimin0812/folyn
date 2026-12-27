@@ -77,23 +77,25 @@ export function AgentDetails({ agent, result, path, error }: { agent: Agent; res
   }
 
   return <div className="agent-details">
-    <div className="flex flex-wrap items-center gap-2.5">
-      <div className="agent-segment" data-index={surface === 'chat' ? 0 : 1}>
-        <i className="agent-seg-thumb" aria-hidden />
-        {(['chat', 'terminal'] as const).map(value => <button key={value} type="button"
-          aria-pressed={surface === value} disabled={value === 'chat' && !supportsChat(agent)}
-          onClick={() => setAgentPreference(id, { surface: value })}>{value === 'chat' ? 'Chat' : 'CLI'}</button>)}
+    <div className="agent-detail-toolbar">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="agent-segment" data-index={surface === 'chat' ? 0 : 1}>
+          <i className="agent-seg-thumb" aria-hidden />
+          {(['chat', 'terminal'] as const).map(value => <button key={value} type="button"
+            aria-pressed={surface === value} disabled={value === 'chat' && !supportsChat(agent)}
+            onClick={() => setAgentPreference(id, { surface: value })}>{value === 'chat' ? 'Chat' : 'CLI'}</button>)}
+        </div>
+        {supportsChat(agent) && <div className="agent-thinking">
+          <span>{t('settings:cli.thinking')}</span>
+          <Toggle label={agent.displayName + ' ' + t('settings:cli.thinking')}
+            value={settings.preferences[id]?.thinking !== false} disabled={surface === 'terminal'}
+            onChange={thinking => setAgentPreference(id, { thinking })} />
+        </div>}
+        {defaultId !== id && <button type="button" className="btn btn-g btn-sm agent-btn-outline" onClick={() => setCliAdapter(id)}>{t('settings:cli.setDefault')}</button>}
       </div>
-      {supportsChat(agent) && <div className="agent-thinking">
-        <span>{t('settings:cli.thinking')}</span>
-        <Toggle label={agent.displayName + ' ' + t('settings:cli.thinking')}
-          value={settings.preferences[id]?.thinking !== false} disabled={surface === 'terminal'}
-          onChange={thinking => setAgentPreference(id, { thinking })} />
-      </div>}
-      {defaultId !== id && <button type="button" className="btn btn-g btn-sm" onClick={() => setCliAdapter(id)}>{t('settings:cli.setDefault')}</button>}
-      <div className="ml-auto flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {path && surface === 'chat' && <button type="button" className="btn btn-p btn-sm" onClick={() => openAgentChat(agent)}>{t('ai:panel.newSession')}</button>}
-        {path && <button type="button" className="btn btn-g btn-sm" onClick={() => openAgentTerminal(agent, path)}>{t('settings:cli.openTerminal', { agent: agent.displayName })}</button>}
+        {path && <button type="button" className="btn btn-g btn-sm agent-btn-outline" onClick={() => openAgentTerminal(agent, path)}>{t('settings:cli.openTerminal', { agent: agent.displayName })}</button>}
       </div>
     </div>
     <p className="agent-hint">{supportsChat(agent) ? t('settings:cli.surfaceHint') : t('settings:cli.terminalOnly')}</p>
@@ -111,7 +113,7 @@ export function AgentDetails({ agent, result, path, error }: { agent: Agent; res
         <input className="fi2 flex-1 min-w-0" value={draft} placeholder={result?.path ?? agent.executable}
           autoCapitalize="off" spellCheck={false} aria-label={agent.displayName + ' ' + t('settings:cli.cliPath.label')}
           onChange={e => { setDraft(e.target.value); setNotice(''); }} />
-        <button type="submit" className="btn btn-g btn-sm" disabled={busy || (draft.trim() === override.trim() && !!path)}>
+        <button type="submit" className="btn btn-g btn-sm agent-btn-outline" disabled={busy || (draft.trim() === override.trim() && !!path)}>
           {t('settings:cli.apply')}
         </button>
       </div>
@@ -121,10 +123,10 @@ export function AgentDetails({ agent, result, path, error }: { agent: Agent; res
     {actionError && path && <span role="alert" className="text-red">{actionError}</span>}
     {path && <div className="agent-resolved">
       <code className="select-text">{path}</code>
-      <button type="button" className="agent-link inline-flex items-center gap-1 text-acc" onClick={() => {
+      <button type="button" className="agent-link inline-flex items-center gap-1.5 text-acc" onClick={() => {
         void navigator.clipboard?.writeText(path);
         setPathCopied(true);
-      }}><Copy size={11} />{t(pathCopied ? 'settings:cli.copied' : 'settings:cli.copyPath')}</button>
+      }}>{pathCopied ? <Check size={12} /> : <Copy size={12} />}{t(pathCopied ? 'settings:cli.copied' : 'settings:cli.copyPath')}</button>
     </div>}
     {custom && <code>{(surface === 'chat' ? agent.acpArgs : agent.args)?.join(' ')}</code>}
     {isAdapterId(id) && <ConfigFile id={id} />}
@@ -134,7 +136,7 @@ export function AgentDetails({ agent, result, path, error }: { agent: Agent; res
         <button type="button" className="btn btn-p btn-sm" disabled={busy} onClick={() => void run(() => installAgent(agent))}>
           {t('settings:cli.runInstall')}
         </button>
-        <button type="button" disabled={busy} className="btn btn-g btn-sm" onClick={() => void run(async () => {
+        <button type="button" disabled={busy} className="btn btn-g btn-sm agent-btn-outline" onClick={() => void run(async () => {
           await navigator.clipboard.writeText(install);
           setCopied(true);
         })}>{t(copied ? 'settings:cli.copied' : 'settings:cli.copy')}</button>
